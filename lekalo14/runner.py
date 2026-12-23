@@ -15,7 +15,7 @@ from pathlib import Path
 from .modules import load_module
 from .read import Fault
 from .scanner import CannotTakeApart
-from .view import Cache, FileView, ViewError
+from .view import Cache, FileView, ViewError, cache_text
 
 
 class ValidatorChild:
@@ -111,7 +111,9 @@ class ValidatorChild:
             return [{"error": self.broken} for _ in items]
         self.counter += 1
         request = {"id": self.counter,
-                   "batch": [{"file": item["file"], "text": item["text"],
+                   "batch": [{"file": item["file"],
+                              **({"text": item["text"]}
+                                 if item.get("text") is not None else {}),
                               "settings": item.get("settings") or {}}
                              for item in items],
                    "files": files}
@@ -241,6 +243,8 @@ def _child_main(root: Path, name: str, req_fd: int, resp_fd: int) -> None:
                 payload = _answer_one(module, name, request, request.get("files", []),
                                       root, temp_root, cache)
                 payload["id"] = ident
+            cache.texts.clear()  # one round trip's texts only; the next reads fresh
+            cache.places.clear()
             try:
                 os.write(resp_fd, (json.dumps(payload) + "\n").encode("utf-8"))
             except OSError:
@@ -274,8 +278,11 @@ def _answer_one(module, name: str, item: dict, files: list[str], root: Path,
             view = _sample_view(sample, temp_root)
         else:
             rel = item.get("file", "")
-            from .view import _key
-            cache.texts[_key(root, rel)] = (item.get("text", ""), None)
+            if item.get("text") is not None:
+                from .view import _key
+                cache.texts[_key(root, rel)] = (item["text"], None)
+            else:
+                cache_text(cache, root, rel)
             view = FileView(root, rel, cache, files)
         result = func(view, **(item.get("settings") or {}))
     except BaseException as exc:  # noqa: BLE001
@@ -419,7 +426,7 @@ def _ask_per_ask(name: str, child: ValidatorChild,
     """One faults list per ask, in ask order, from one child."""
     out: list[list[Fault]] = []
     for start in range(0, len(asks), 100):
-        batch = [{"file": rel, "text": text, "settings": settings or {}}
+        batch = [{"file": rel, "settings": settings or {}}
                  for rel, text in asks[start:start + 100]]
         responses = child.ask_many(batch, files)
         for item, response in zip(batch, responses):

@@ -32,24 +32,6 @@ def _validator_names(infos: list[FileInfo], config: Config) -> list[str]:
     return names
 
 
-def _start_probes(root: Path, infos: list[FileInfo], config: Config, cache: Cache):
-    """Start every validator child at once and probe them while places are judged."""
-    names = _validator_names(infos, config)
-    if not names:
-        return ()
-    from .runner import ValidatorChild
-    samples = {name: _validator_samples(root, name, cache) for name in names}
-    # Fork every child in this thread first: a fork inside a worker thread
-    # can inherit a lock the child then waits on forever.
-    children = {name: ValidatorChild(root, name, config.timeout).start()
-                for name in names}
-    pool = ThreadPoolExecutor(max_workers=_workers(len(names)))
-    started = time.perf_counter()
-    futures = {name: pool.submit(_probe_run, children[name], name, samples[name])
-               for name in names}
-    return pool, children, futures, started
-
-
 def _probe_run(child, name: str, samples):
     """Run the BAD probes and return their faults."""
     from .runner import probe_started
@@ -132,50 +114,62 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
     """Judge every owned file: every matching pattern, places first, then validators."""
     cache = cache or Cache()
     faults, hits, pending = _parallel_place_checks(root, infos, config, cache)
-    probe_run = _start_probes(root, infos, config, cache)
+    cache.places.clear()  # parsed trees are only needed while places are judged
     asks, order = _collect_asks(pending, config)
     if not order:
-        if probe_run:
-            pool, children, futures, started = probe_run
-            for future in futures.values():
-                future.result()
-            for child in children.values():
-                child.close()
-            pool.shutdown(wait=True)
-            ended = time.perf_counter()
-            cache.timings.extend((name, (ended - started) * 1000.0) for name in children)
         return faults, hits, []
-    pool, children, futures, started = probe_run
-    probes = {name: future.result() for name, future in futures.items()}
-    pool.shutdown(wait=True)
-    ends = {name: time.perf_counter() for name in probes}
     by_name: dict[str, list] = {}
     for key in order:
         by_name.setdefault(key[0], []).append((key, asks[key], dict(key[1])))
     files = sorted(info.path for info in infos)
+    budget = max(1, min(8, os.cpu_count() or 1))
+    names = list(by_name)
+    for offset in range(0, len(names), budget):
+        _judge_batch(root, config, cache, names[offset:offset + budget],
+                     by_name, files, faults)
+    return faults, hits, sorted({key[0] for key in order})
+
+
+def _judge_batch(root: Path, config: Config, cache: Cache, names: list[str],
+                 by_name: dict[str, list], files: list[str],
+                 faults: list[Fault]) -> None:
+    """Judge one batch of validators with at most the shared child budget alive.
+
+    Fork every child in this thread first: a fork while a worker thread runs
+    can inherit a lock the child then waits on forever. Extra children are
+    shared over the batch, never eight per validator.
+    """
+    from .runner import ValidatorChild
+    started = time.perf_counter()
+    samples = {name: _validator_samples(root, name, cache) for name in names}
+    children = {name: ValidatorChild(root, name, config.timeout).start()
+                for name in names}
+    pool = ThreadPoolExecutor(max_workers=len(names))
+    futures = {name: pool.submit(_probe_run, children[name], name, samples[name])
+               for name in names}
+    probes = {name: future.result() for name, future in futures.items()}
+    pool.shutdown(wait=True)
     all_children: dict[str, list] = {}
+    live = len(children)
+    for name in names:
+        if probes[name]:
+            continue
+        extra = min(_validator_workers(by_name[name]) - 1, max(0, _judge_budget() - live))
+        live += extra
+        all_children[name] = [children[name]] + [
+            ValidatorChild(root, name, config.timeout).start() for _ in range(extra)]
     try:
-        from .runner import ValidatorChild
-        # Fork every child in this thread first: a fork while a worker thread
-        # runs can inherit a lock the child then waits on forever.
-        for name, work in by_name.items():
-            if probes[name]:
-                continue
-            all_children[name] = [children[name]] + [
-                ValidatorChild(root, name, config.timeout).start()
-                for _ in range(_validator_workers(work) - 1)]
-        with ThreadPoolExecutor(max_workers=_workers(len(by_name))) as ask_pool:
+        with ThreadPoolExecutor(max_workers=len(names)) as ask_pool:
             results = {}
-            for name, work in by_name.items():
+            for name in names:
                 if probes[name]:
-                    results[name] = ask_pool.submit(_ask_probed, probes[name], work)
+                    results[name] = ask_pool.submit(_ask_probed, probes[name], by_name[name])
                 else:
-                    results[name] = ask_pool.submit(_ask_children, name,
-                                                    all_children[name], work, files)
-            for name in by_name:
-                for key, one in results[name].result():
+                    results[name] = ask_pool.submit(
+                        _ask_children, name, all_children[name], by_name[name], files)
+            for name in names:
+                for _key, one in results[name].result():
                     faults.extend(one)
-                ends[name] = time.perf_counter()
     finally:
         for child in children.values():
             child.close()
@@ -183,9 +177,12 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
             for child in group[1:]:
                 child.close()
     ended = time.perf_counter()
-    cache.timings.extend((name, (ends.get(name, ended) - started) * 1000.0)
-                         for name in children)
-    return faults, hits, sorted({key[0] for key in order})
+    cache.timings.extend((name, (ended - started) * 1000.0) for name in names)
+
+
+def _judge_budget() -> int:
+    """The shared child budget: at most eight, at most one per processor."""
+    return max(1, min(8, os.cpu_count() or 1))
 
 
 def _total_asks(work: list) -> int:
