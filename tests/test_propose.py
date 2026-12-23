@@ -296,3 +296,43 @@ def test_code_uses_lists_the_imported_patterns_or_says_none(tmp_path):
     assert data['support']['uses'] == 'none, nothing imported today'
     assert data['two']['uses'] == 'none, nothing imported today'
     assert data['three']['uses'] == 'none, nothing imported today'
+
+
+def test_test_partner_is_found_by_name_in_any_folder(tmp_path):
+    """test_name and name_test in tests/ pair with app/name.py, and both fields are written."""
+    for style in ("test_{name}.py", "{name}_test.py"):
+        root = tmp_path / ("prefix" if style.startswith("test_") else "suffix")
+        paths = []
+        for name in "abcdefghij":
+            code = f"app/{name}.py"
+            test = f"tests/{style.format(name=name)}"
+            (root / code).parent.mkdir(parents=True, exist_ok=True)
+            (root / test).parent.mkdir(parents=True, exist_ok=True)
+            (root / code).write_text(f'"""App {name}."""\n')
+            (root / test).write_text(f"def test_{name}():\n    assert True\n")
+            paths.extend([code, test])
+        model = propose_model(root, sorted(paths))
+        code = next(pattern for pattern in model if pattern['type'] == 'code')
+        test = next(pattern for pattern in model if pattern['type'] == 'test')
+        assert code['test'] == test['path']
+        assert test['tests'] == code['path']
+
+
+def test_test_partner_below_nine_of_ten_leaves_both_fields_empty(tmp_path):
+    """Eight paired files of ten keep both test and tests as TODO."""
+    paths = []
+    for number, name in enumerate("abcdefghij"):
+        code = f"app/{name}.py"
+        (tmp_path / code).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / code).write_text(f'"""App {name}."""\n')
+        paths.append(code)
+        if number < 8:
+            test = f"tests/test_{name}.py"
+            (tmp_path / test).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / test).write_text(f"def test_{name}():\n    assert True\n")
+            paths.append(test)
+    model = propose_model(tmp_path, sorted(paths))
+    code = next(pattern for pattern in model if pattern['type'] == 'code')
+    test = next(pattern for pattern in model if pattern['type'] == 'test')
+    assert code['test'] == 'none, TODO'
+    assert test['tests'] == 'none, TODO'

@@ -38,15 +38,26 @@ def _key(path):
     return (parts[0] if len(parts) > 1 else '.', len(parts), Path(path).suffix, test)
 
 def _partner_pairs(code_files, test_files):
-    """Pairs of a code file and the test file next to it, by suffix or prefix."""
-    tests, pairs = set(test_files), []
+    """Pairs of a code file and its test, by test_ prefix or _test suffix in any folder."""
+    by_name = {}
+    for test in test_files:
+        path = Path(test)
+        stem = path.stem
+        if stem.endswith('_test'):
+            name = stem[:-5]
+        elif stem.startswith('test_'):
+            name = stem[5:]
+        else:
+            continue
+        if name:
+            by_name.setdefault(name, []).append(test)
+    pairs = []
     for code in code_files:
-        path = Path(code)
-        for candidate in (path.with_name(path.stem + '_test' + path.suffix),
-                          path.with_name('test_' + path.stem + path.suffix)):
-            if str(candidate) in tests:
-                pairs.append((code, str(candidate)))
-                break
+        options = by_name.get(Path(code).stem, [])
+        if options:
+            options = sorted(options, key=lambda test: (
+                Path(test).parent != Path(code).parent, test))
+            pairs.append((code, options[0]))
     return pairs
 
 def _assign_names(groups):

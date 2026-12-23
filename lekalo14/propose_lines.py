@@ -194,7 +194,8 @@ def _pairs(patterns):
         best = None
         for test in (pattern for pattern in patterns if pattern['type'] == 'test'):
             pairs = _partner_pairs(code['files'], test['files'])
-            if not pairs or len(pairs) * 10 < len(code['files']) * 9:
+            if not pairs or len(pairs) * 10 < len(code['files']) * 9 \
+                    or len(pairs) * 10 < len(test['files']) * 9:
                 continue
             if best is None or len(pairs) > len(best[1]) or (
                     len(pairs) == len(best[1]) and test['name'] < best[0]['name']):
