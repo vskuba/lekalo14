@@ -1,0 +1,21 @@
+# Attacks — how one could get a green answer, and what stops it
+
+> The checks cannot be stronger than the review of `lekalo/`. Everything outside that folder must not be able to weaken them.
+
+| # | Attack | Answer |
+|---|---|---|
+| 1 | a pattern that accepts everything | `files` needs fixed text besides wildcards; a pattern without a rule or a link is an error |
+| 2 | a rule that never fires | its bad sample must be caught; a rule or a link that met no file is an error |
+| 3 | the required words in a comment or a string | `in = "docstring"` or `"code"` |
+| 4 | a quiet exception in the checked file | not supported: exceptions stand in `lekalo.toml` with a reason |
+| 5 | ignoring half the project, growing the debt by hand, deleting a rule | `check --base` names each one; the command never adds to an existing debt |
+| 6 | a second fault hidden behind an old one | debt counts findings per file and rule |
+| 7 | empty answer from a broken run: wrong root, no git, no patterns, a rule that raises | each is an error, never an empty list |
+| 8 | redirecting git by `GIT_DIR`, `GIT_INDEX_FILE` or a configured command | git runs without `GIT_*` variables and with `core.fsmonitor` off |
+| 9 | file names with new lines, look-alike letters, a link out of the project | names are read NUL-separated; `{name}` is ASCII; a symbolic link out of the root is an error and is not read |
+| 10 | code executed by checking | checked files are only parsed; only `lekalo/*.py` runs, with the trust of the project's own tests |
+| 11 | a search that hangs on a crafted line | nested unbounded repeats are refused when the pattern is read |
+| 12 | secrets of a file in a public test log | an error shows the file and the line number, never the text that stands there |
+| 13 | removing the test or patching the function in a test file | CI also runs `python -I -m lekalo14 check --base <main branch>` as a step of its own |
+
+Not closed: a person who may change both the CI step and `lekalo/` without a review can switch the checks off.

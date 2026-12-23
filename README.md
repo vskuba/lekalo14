@@ -8,3 +8,4 @@ A small package without dependencies that gives every file of a Python project a
 
 - [Principles](docs/principles.md)
 - [Contract](docs/contract.md)
+- [Attacks](docs/attacks.md)
