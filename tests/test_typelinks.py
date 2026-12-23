@@ -236,3 +236,13 @@ shop_test:
     })
     errors = [error for error in lekalo14_check(root) if "-> tests" in error]
     assert errors == []
+
+
+def test_a_missing_test_is_one_fault_at_line_one(tmp_path):
+    """Two docstring requirements make one missing-test fault, at line 1."""
+    patterns = CODE.replace('docstring: "Search: *"', 'docstring:\n    - "Search: *"\n    - "Documentation: {page}"')
+    root = project(tmp_path, patterns, {
+        "tools/db_/db_read.py": '"""Read.\n\nSearch: read\nDocumentation: db_read\n"""\n',
+    })
+    errors = [error for error in lekalo14_check(root) if "-> test" in error]
+    assert len(errors) == 1 and errors[0].startswith("tools/db_/db_read.py:1 ")

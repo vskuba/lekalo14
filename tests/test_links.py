@@ -119,3 +119,14 @@ def test_markdown_target_ends_at_the_bracket_that_closes_it(tmp_path):
     by_file = {fault.file: fault for fault in faults}
     assert by_file["docs/a.md"].expected == "the file ../reference/missing.md"
     assert by_file["docs/two.md"].expected == "the file gone.md"
+
+
+def test_a_missing_link_target_is_one_fault_at_line_one(tmp_path):
+    """Two requirements naming the same missing file give one fault, at line 1."""
+    patterns = PATTERNS.replace('docstring: "Search: *"',
+                                'docstring:\n    - "Search: *"\n    - "Documentation: {page}"')
+    root, config = project(tmp_path, patterns, {
+        "tools/db_/db_read.py": '"""Read.\n\nSearch: read\nDocumentation: db_read\n"""\n',
+    }, links=LINKS)
+    faults = [f for f in run(root, config) if f.name == "tool -> doc"]
+    assert len(faults) == 1 and faults[0].line == 1

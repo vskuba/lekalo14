@@ -47,15 +47,17 @@ def judge_links(root: Path, infos: list[FileInfo], config, names: list[str],
         for info in infos:
             if info.owner != link["from"] or info.text is None or info.symlink_out:
                 continue
+            seen: set[str] = set()
             for line, names in _occurrences(root, info, source, cache):
                 target = link["path"].fill(names) if link["path"] else None
-                if target is None:
+                if target is None or target in seen:
                     continue
+                seen.add(target)
                 hit_links.add(index)
                 targeted.setdefault(index, set()).add(target)
                 label = f"{link['from']} -> {link['to']}"
                 if target not in present:
-                    faults.append(Fault(info.path, line, label,
+                    faults.append(Fault(info.path, 1, label,
                                         f"the file {target}, there is none",
                                         "write it or correct the line in this file", detail=target))
                     continue
@@ -436,13 +438,15 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
                 continue
             if field.get("path") is None:
                 continue
+            seen: set[str] = set()
             for line, names in _occurrences(root, info, pattern, cache):
                 target = field["path"].fill(names)
-                if target is None:
+                if target is None or target in seen:
                     continue
+                seen.add(target)
                 label = f"{info.owner} -> {field_name}"
                 if target not in present:
-                    faults.append(Fault(info.path, line, label,
+                    faults.append(Fault(info.path, 1, label,
                                         f"the file {target}, there is none",
                                         "write it or correct the line in this file", detail=target))
                     continue
