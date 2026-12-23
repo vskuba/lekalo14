@@ -80,21 +80,102 @@ def read_yaml(path: Path):
     return value, []
 
 
+def _quote(value: str) -> str:
+    """The value in double quotes, so YAML reads it as plain text."""
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _is_flow(value: str) -> bool:
+    """A balanced flow list or mapping with a top-level comma or colon."""
+    if value in ("[]", "{}"):
+        return True
+    if len(value) < 2 or value[0] not in "[{" or value[-1] not in "]}":
+        return False
+    depth = 0
+    for index, char in enumerate(value):
+        if char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+            if depth == 0 and index != len(value) - 1:
+                return False
+        elif depth == 1 and char in ",:":
+            return True
+    return False
+
+
+def _fix_tab(match):
+    """Tabs become spaces, in the indent and after a colon or a dash."""
+    line = match.string
+    line = re.sub(r"^[ \t]*", lambda m: m.group(0).replace("\t", "  "), line, count=1)
+    return line.replace(":\t", ": ").replace("-\t", "- ")
+
+
+def _fix_dash(match):
+    """A space after `-` in a list item."""
+    return f"{match.group(1)}- {match.group(2)}"
+
+
+def _fix_colon(match):
+    """A space after `:` in a mapping key."""
+    return f"{match.group(1)}{match.group(2)}: {match.group(3)}"
+
+
+def _fix_quote(match):
+    """Close a quote opened and never closed on the line."""
+    value = match.group(2)
+    if value[0] == '"':
+        closed = sum(1 for i, ch in enumerate(value)
+                     if ch == '"' and (i == 0 or value[i - 1] != "\\"))
+    else:
+        closed = value.count("'")
+    return f"{match.group(1)}{value}{value[0]}" if closed % 2 == 1 else None
+
+
+def _fix_indicator(match):
+    """Quote a value that starts with a YAML indicator: `*`, `{`, `[`, `@`, `%`."""
+    value = match.group(2)
+    if value[0] in "*@%":
+        return f"{match.group(1)}{_quote(value)}"
+    if value[0] in "[{" and len(value) >= 2 and value[-1] in "]}" and not _is_flow(value):
+        return f"{match.group(1)}{_quote(value)}"
+    return None
+
+
+def _fix_colon_inside(match):
+    """Quote a value with a colon in the middle, so it stays one value."""
+    value = match.group(3)
+    if ": " in value:
+        return f"{match.group(1)}{match.group(2)}: {_quote(value)}"
+    return None
+
+
+# Hand slips, in the order they are tried: (line pattern, expected, corrected line).
+_SLIPS = (
+    (r"^(?:[ \t]*\t|.*:\t|.*-\t)", "spaces, not a tab", _fix_tab),
+    (r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)(\S[^\"']*?)\s+#\s*(.*)$", "a value before the #",
+     lambda m: f'{m.group(1)}"{m.group(2)} # {m.group(3)}"'.rstrip()),
+    (r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)#\s*(.*)$", "a value before the #",
+     lambda m: f'{m.group(1)}"{m.group(2)}"'),
+    (r"^(\s*)-([A-Za-z_\"'[{*].*)$", "a space after -", _fix_dash),
+    (r"^(\s*)([A-Za-z_][^:\s]*):(\S.*)$", "a space after :", _fix_colon),
+    (r"^(\s*-\s*)([A-Za-z_][^:\s]*):(\S.*)$", "a space after :", _fix_colon),
+    (r"^(\s*(?:-\s*)?(?:[A-Za-z_][^:\s]*:\s*)?)(['\"].*)$", "a closed quote", _fix_quote),
+    (r"^(\s*(?:-\s*)?(?:[A-Za-z_][^:\s]*:\s*)?)([*{\[@%].*)$", "a quoted value", _fix_indicator),
+    (r"^(\s*)([A-Za-z_][^:]*):\s+([^\"'[{].*)$", "a quoted value", _fix_colon_inside),
+)
+
+
 def _slip_scan(text: str) -> list[YamlFault]:
-    """A `#` after an unquoted value: YAML would take the rest for a comment."""
-    out: list[YamlFault] = []
+    """The first hand slip, with the corrected line written out."""
     for number, line in enumerate(text.splitlines(), 1):
-        match = re.match(r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)(\S[^\"']*?)\s+#\s*(.*)$", line)
-        if match:
-            prefix, value, rest = match.groups()
-            corrected = f'{prefix}"{value} # {rest}"'.rstrip()
-            out.append(YamlFault(number, "a value before the #",
-                                 f"write it as: {corrected}"))
-        elif re.match(r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)#\s*(.*)$", line):
-            prefix, rest = re.match(r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)#\s*(.*)$", line).groups()
-            out.append(YamlFault(number, "a value before the #",
-                                 f'write it as: {prefix}"{rest}"'))
-    return out[:1]
+        for pattern, expected, fix in _SLIPS:
+            match = re.match(pattern, line)
+            if match:
+                corrected = fix(match)
+                if corrected is not None:
+                    return [YamlFault(number, expected, f"write it as: {corrected}")]
+    return []
 
 
 def _parse_events(events):
