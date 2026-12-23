@@ -147,3 +147,29 @@ def test_bare_import_fits_a_proven_root_but_not_an_unproven_folder(tmp_path):
                    + _code("other_use", "tools/other/use.py"),
                    {"tools/folder/api.py": "x = 1\n", "tools/other/use.py": "import api\n"})
     assert lekalo14_check(root) == []
+
+
+def test_a_name_taken_from_a_package_fits_its_init(tmp_path):
+    """from brand_ import brand_api sees the name taken from brand_/__init__.py."""
+    patterns = """brand:
+  type: code
+  why: Brand.
+  files: ".clacoto/tools/brand_/__init__.py"
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
+use:
+  type: code
+  why: Use.
+  files: ".clacoto/tools/other_/use.py"
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
+"""
+    root = project(tmp_path, patterns, {
+        ".clacoto/tools/brand_/__init__.py": "brand_api = 1\n",
+        ".clacoto/tools/other_/use.py": "from brand_ import brand_api\n",
+    })
+    errors = lekalo14_check(root)
+    assert any("imports .clacoto/tools/brand_/__init__.py (brand)" in error
+               for error in errors), errors

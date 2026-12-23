@@ -217,10 +217,15 @@ def judge_uses(root: Path, infos: list[FileInfo], config: Config,
     return faults
 
 
+def _is_init(path: str) -> bool:
+    """Whether a path is a package __init__.py file."""
+    return path == "__init__.py" or path.endswith("/__init__.py")
+
+
 def _base_parts(path: str) -> tuple[str, ...]:
     """The path parts before the file name, with __init__ left out."""
-    if path.endswith("/__init__.py"):
-        base = path[:-len("/__init__.py")]
+    if _is_init(path):
+        base = path[:-len("/__init__.py")] if "/" in path else ""
     elif path.endswith(".py"):
         base = path[:-3]
     else:
@@ -267,8 +272,12 @@ def resolve_import(module: str, importer: str, paths: list[str],
     if not parts:
         return []
     if len(parts) > 1:
-        return sorted({path for path in paths
+        full = sorted({path for path in paths
                        if _matches_suffix(_base_parts(path), parts)})
+        if full:
+            return full
+        return sorted({path for path in paths if _is_init(path)
+                       and _matches_suffix(_base_parts(path), parts[:-1])})
     name = parts[0]
     folder = importer.rsplit("/", 1)[0] if "/" in importer else ""
     candidates = {""} | roots | {folder}
