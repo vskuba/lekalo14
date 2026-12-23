@@ -1,4 +1,5 @@
 repository:
+  type: free
   why: "Files whose names are fixed by git, Python and pytest: only the place is checked."
   files:
     - README.md
@@ -8,4 +9,3 @@ repository:
     - "requirements*.txt"
     - pytest.ini
     - "**/conftest.py"
-  free: yes

@@ -9,6 +9,10 @@ TOOL = """tool:
   why: Tools.
   files: "tools/{topic}_/{topic}_{matter?}.py"
   docstring: "Search: *"
+  type: code
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
 """
 
 
@@ -51,6 +55,8 @@ def test_links_are_checked(project):
   why: Tests.
   files: "tools/{topic}_/{topic}_{matter?}_test.py"
   code: "def test_*(*"
+  type: test
+  tests: none, proves a tool
 """
     root = project(patterns, {
         "tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n'},
@@ -65,6 +71,8 @@ def test_a_change_pulls_its_neighbours(project):
   why: Tests.
   files: "tools/{topic}_/{topic}_{matter?}_test.py"
   code: "def test_*(*"
+  type: test
+  tests: none, proves a tool
 """
     root = project(patterns, {
         "tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n',
@@ -83,11 +91,11 @@ def test_exactly_one_pattern_per_file(project):
     patterns = """a:
   why: A.
   files: "src/{name}.py"
-  free: yes
+  type: free
 b:
   why: B.
   files: "src/*.py"
-  free: yes
+  type: free
 """
     root = project(patterns, {"src/x.py": "x = 1\n"})
     assert any("not a, b" in e for e in lekalo14_check(root))
@@ -106,6 +114,8 @@ def test_a_link_has_two_ends(project):
   why: Tests.
   files: "tools/{topic}_/{topic}_{matter?}_test.py"
   code: "def test_*(*"
+  type: test
+  tests: none, proves a tool
 """
     root = project(patterns, {
         "tools/db_/db_orphan_test.py": "def test_x():\n    pass\n"},
@@ -150,9 +160,9 @@ def test_a_weakening_is_visible(project):
 def test_old_debt_only_shrinks(project):
     """Principle 12: debt is forgiven up to its count; a paid entry errors."""
     root = project(TOOL, {"tools/db_/db_read.py": '"""Read."""\n'},
-                   {"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": 1\n'})
+                   {"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": "Search: *"\n'})
     assert lekalo14_check(root) == []
-    assert len(lekalo14_check(root, profile="strict")) == 1
+    assert len([e for e in lekalo14_check(root, profile="strict") if "Search" in e]) == 1
 
 
 def test_a_pattern_is_a_few_lines(project):

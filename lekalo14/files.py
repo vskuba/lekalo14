@@ -87,6 +87,30 @@ def _nearest(rel: str, config: Config) -> tuple[str, str]:
     return best[1] or "?", best[2] or "the shape does not fit"
 
 
+def _owner(rel: str, config: Config) -> tuple[str | None, dict, list[str]]:
+    """Who owns one path, and the competing names when there are two."""
+    project_hits: list[tuple[str, dict]] = []
+    builtin_hits: list[tuple[str, dict]] = []
+    for name, pattern in config.patterns.items():
+        if any(gap.match(rel) is not None for gap in pattern.get("except", [])):
+            continue
+        for gap in pattern.get("files", []):
+            captures = gap.match(rel)
+            if captures is not None:
+                (builtin_hits if pattern.get("builtin") else project_hits).append((name, captures))
+                break
+    if len(project_hits) == 1:
+        return project_hits[0][0], project_hits[0][1], []
+    if len(project_hits) > 1:
+        names_hit = sorted(name for name, _c in project_hits)
+        return names_hit[0], project_hits[0][1], names_hit
+    if len(builtin_hits) > 1:
+        return sorted(builtin_hits)[0][0], sorted(builtin_hits)[0][1], []
+    if len(builtin_hits) == 1:
+        return builtin_hits[0][0], builtin_hits[0][1], []
+    return None, {}, []
+
+
 def assign(root: Path, names: list[str], config: Config) -> tuple[list[FileInfo], list[Fault]]:
     """Give every file exactly one pattern; project patterns win over built-in ones."""
     infos: list[FileInfo] = []
@@ -97,33 +121,15 @@ def assign(root: Path, names: list[str], config: Config) -> tuple[list[FileInfo]
         absolute = root / rel
         symlink_out = absolute.is_symlink() and not _inside(root, absolute)
         info = FileInfo(path=rel, symlink_out=symlink_out)
-        project_hits: list[tuple[str, dict]] = []
-        builtin_hits: list[tuple[str, dict]] = []
-        for name, pattern in config.patterns.items():
-            if any(gap.match(rel) is not None for gap in pattern.get("except", [])):
-                continue
-            for gap in pattern.get("files", []):
-                captures = gap.match(rel)
-                if captures is not None:
-                    (builtin_hits if pattern.get("builtin") else project_hits).append((name, captures))
-                    break
-        if len(project_hits) == 1:
-            info.owner, info.captures = project_hits[0]
-        elif len(project_hits) > 1:
-            names_hit = ", ".join(sorted(name for name, _c in project_hits))
-            faults.append(Fault(rel, 1, "files", f"one pattern, not {names_hit}",
+        owner, captures, competing = _owner(rel, config)
+        info.owner, info.captures = owner, captures
+        if len(competing) > 1:
+            faults.append(Fault(rel, 1, "files", f"one pattern, not {', '.join(competing)}",
                                 "add except to one pattern so it wins"))
-            info.owner = sorted(name for name, _c in project_hits)[0]
-            info.captures = project_hits[0][1]
-        elif len(builtin_hits) == 1:
-            info.owner, info.captures = builtin_hits[0]
-        elif not builtin_hits:
+        elif owner is None:
             nearest, part = _nearest(rel, config)
             faults.append(Fault(rel, 1, "files", f"one pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))
-        else:
-            info.owner = sorted(name for name, _c in builtin_hits)[0]
-            info.captures = builtin_hits[0][1]
         if not symlink_out:
             text, fault = read_text(root, rel)
             info.text, info.read_fault = text, fault

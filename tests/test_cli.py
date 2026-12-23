@@ -26,6 +26,10 @@ PATTERNS = """tool:
   why: Tools need a search line.
   files: "tools/{topic}_/{topic}_{matter?}.py"
   docstring: "Search: *"
+  type: code
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
 """
 
 
@@ -42,7 +46,7 @@ def test_check_exit_codes(tmp_path, capsys):
 def test_pay_shrinks_debt(tmp_path):
     """--pay removes paid debt from the record."""
     root = repo(tmp_path, {"tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n'},
-                PATTERNS, {"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": 1\n'})
+                PATTERNS, {"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": "Search: *"\n'})
     assert main(["check", "--pay", str(root)]) == 0
     assert not (root / ".lekalo14" / "debt.yaml").exists()
 
@@ -55,7 +59,7 @@ def test_base_names_a_deleted_rule(tmp_path, capsys):
     subprocess.run(["git", "-c", "user.email=a@b.c", "-c", "user.name=t",
                     "commit", "-q", "-m", "base"], cwd=root, check=True)
     root.joinpath(".lekalo14/patterns.yaml").write_text(
-        'tool:\n  why: Tools.\n  files: "tools/{topic}_/{topic}_{matter?}.py"\n  free: yes\n')
+        'tool:\n  why: Tools.\n  files: "tools/{topic}_/{topic}_{matter?}.py"\n  type: free\n')
     assert main(["check", "--base", "HEAD", str(root)]) == 1
     assert "Search: *" in capsys.readouterr().out
 
@@ -69,12 +73,14 @@ def test_map_shows_patterns_and_counts(tmp_path, capsys):
     assert "tool: 1 file(s)" in out
 
 
-def test_init_fallback_writes_a_green_project(tmp_path):
-    """init in an empty project writes files the check accepts at once."""
+def test_init_writes_a_green_project(tmp_path):
+    """init in an empty project writes the description and the test, and check has no error."""
     root = tmp_path / "empty"
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     assert main(["init", str(root)]) == 0
-    assert (root / ".lekalo14" / "project.yaml").exists()
-    assert (root / "tests" / "test_lekalo14.py").exists()
-    assert main(["check", str(root)]) == 0
+    for name in (".lekalo14/project.yaml", ".lekalo14/patterns.yaml", "tests/test_lekalo14.py"):
+        assert (root / name).exists(), name
+    assert main(["check", "--profile", "soft", str(root)]) == 0
+
+

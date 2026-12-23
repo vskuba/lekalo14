@@ -26,6 +26,10 @@ PATTERNS = """tool:
   why: Tools need a search line.
   files: "tools/{topic}_/{topic}_{matter?}.py"
   docstring: "Search: *"
+  type: code
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
 """
 
 
@@ -42,11 +46,11 @@ def test_debt_counts_and_payable(tmp_path):
     """Debt forgives up to its count in soft; strict keeps them all."""
     root = project(tmp_path, PATTERNS, {
         "tools/db_/db_read.py": '"""Read rows."""\n',
-    }, extra={"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": 1\n'})
+    }, extra={"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": "Search: *"\n'})
     assert lekalo14_check(root) == []
-    assert len(lekalo14_check(root, profile="strict")) == 1
+    assert len([e for e in lekalo14_check(root, profile="strict") if "Search" in e]) == 1
     root.joinpath(".lekalo14/debt.yaml").write_text(
-        'tools/db_/db_read.py:\n  "Search: *": 2\n')
+        'tools/db_/db_read.py:\n  "Search: *": "other"\n')
     assert any("paid" in error for error in lekalo14_check(root))
 
 

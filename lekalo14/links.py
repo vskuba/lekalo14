@@ -1,6 +1,8 @@
 """Links between patterns, and the Markdown links every .md page carries."""
 from __future__ import annotations
 
+import ast
+import hashlib
 import re
 from pathlib import Path
 from urllib.parse import unquote
@@ -50,19 +52,19 @@ def judge_links(root: Path, infos: list[FileInfo], config, names: list[str]):
                 if target not in present:
                     faults.append(Fault(info.path, line, label,
                                         f"the file {target}, there is none",
-                                        "write it or correct the line in this file"))
+                                        "write it or correct the line in this file", detail=target))
                     continue
                 target_info = by_path.get(target)
                 if link["to"] != "doc" and (target_info is None or target_info.owner != link["to"]):
                     faults.append(Fault(info.path, line, label,
                                         f"the file {target} to belong to {link['to']}",
-                                        "make it belong to the pattern, or fix the link"))
+                                        "make it belong to the pattern, or fix the link", detail=target))
                     continue
                 if link["to"] == "doc" and target_info is not None and target_info.text is not None:
                     if not _names_file(target_info.text, info.path):
                         faults.append(Fault(info.path, line, label,
                                             f"the page {target} to name {info.path}",
-                                            "name the file or its module in the page"))
+                                            "name the file or its module in the page", detail=target))
                 if link["line_gap"] is not None and target_info is not None \
                         and target_info.text is not None:
                     if not link["line_gap"].lines(target_info.text):
@@ -93,11 +95,16 @@ def _names_file(page_text: str, rel: str) -> bool:
 
 def _code_marks(text: str) -> str:
     """Inline code spans and fenced code blocks, joined."""
-    parts: list[str] = []
-    in_fence = False
-    fence_char = ""
-    fence_len = 0
-    for line in text.splitlines():
+    parts = [line for _number, line in _fenced_lines(text)]
+    parts.extend(re.findall(r"`+([^`]+)`+", text))
+    return "\n".join(parts)
+
+
+def _fenced_lines(text: str) -> list[tuple[int, str]]:
+    """Lines inside fenced code blocks, numbered as in the file."""
+    fenced: list[tuple[int, str]] = []
+    in_fence, fence_char, fence_len = False, "", 0
+    for number, line in enumerate(text.splitlines(), 1):
         opened = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
         if opened:
             fence = opened.group(1)
@@ -108,9 +115,8 @@ def _code_marks(text: str) -> str:
                 in_fence = False
                 continue
         if in_fence:
-            parts.append(line)
-    parts.extend(re.findall(r"`+([^`]+)`+", text))
-    return "\n".join(parts)
+            fenced.append((number, line))
+    return fenced
 
 
 def _markdown_faults(root: Path, infos, by_path, present) -> list[Fault]:
@@ -123,21 +129,7 @@ def _markdown_faults(root: Path, infos, by_path, present) -> list[Fault]:
 
 
 def _md_links(root: Path, info: FileInfo, by_path, present) -> list[Fault]:
-    lines = info.text.splitlines()
-    visible: list[tuple[int, str]] = []
-    in_fence, fence_char, fence_len = False, "", 0
-    for number, line in enumerate(lines, 1):
-        opened = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
-        if opened:
-            fence = opened.group(1)
-            if not in_fence:
-                in_fence, fence_char, fence_len = True, fence[0], len(fence)
-                continue
-            if fence[0] == fence_char and len(fence) >= fence_len:
-                in_fence = False
-                continue
-        if not in_fence:
-            visible.append((number, line))
+    visible = _visible_lines(info.text)
     definitions: dict[str, str] = {}
     for _number, line in visible:
         match = re.match(r"^ {0,3}\[([^\]]+)\]:\s*(?:<([^>]+)>|(\S+))(?:\s+.*)?$", line)
@@ -246,3 +238,117 @@ def _slug(text: str) -> str:
     text = text.replace("`", "").replace("*", "").replace("_", "_")
     kept = "".join(ch for ch in text.lower() if ch.isalnum() or ch in " -_")
     return re.sub(r"\s+", "-", kept.strip()).strip("-")
+
+
+def fingerprint(text: str, path: str) -> str:
+    """The fingerprint of a file: its syntax for Python, its bytes otherwise."""
+    if path.endswith(".py"):
+        try:
+            return hashlib.sha256(ast.dump(ast.parse(text)).encode()).hexdigest()[:16]
+        except SyntaxError:
+            pass
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]) -> list[Fault]:
+    """Step 4, type fields: test, doc, tests and read_by, both ends in the listing."""
+    by_path = {info.path: info for info in infos}
+    present = set(names)
+    faults: list[Fault] = []
+    for info in infos:
+        if info.owner is None or info.text is None or info.symlink_out:
+            continue
+        pattern = config.patterns.get(info.owner, {})
+        for field_name, field in pattern.get("type_fields", {}).items():
+            if field_name == "read_by":
+                faults.extend(_read_by_faults(info, field, infos, config))
+                continue
+            if field.get("path") is None:
+                continue
+            for line, names in _occurrences(root, info, pattern):
+                target = field["path"].fill(names)
+                if target is None:
+                    continue
+                label = f"{info.owner} -> {field_name}"
+                if target not in present:
+                    faults.append(Fault(info.path, line, label,
+                                        f"the file {target}, there is none",
+                                        "write it or correct the line in this file", detail=target))
+                    continue
+                target_info = by_path.get(target)
+                if field_name == "test":
+                    owner_type = config.patterns.get(target_info.owner, {}).get("type") \
+                        if target_info is not None else None
+                    if owner_type != "test":
+                        faults.append(Fault(info.path, line, label,
+                                            f"the file {target} to belong to a test pattern",
+                                            "make it belong to a test pattern, or fix the link"))
+                if field_name == "doc" and target_info is not None and target_info.text is not None:
+                    if not _names_file(target_info.text, info.path):
+                        faults.append(Fault(info.path, line, label,
+                                            f"the page {target} to name {info.path}",
+                                            "name the file or its module in the page", detail=target))
+                    if config.read_fingerprints.get(target) != fingerprint(info.text, info.path):
+                        faults.append(Fault(info.path, line, label,
+                                            "the page read since the file changed",
+                                            f"run lekalo14 check --read {target}"))
+    faults.extend(_type_file_faults(infos, config))
+    return faults
+
+
+def _read_by_faults(info: FileInfo, field: dict, infos, config) -> list[Fault]:
+    """Some file of the read_by pattern must name this file."""
+    pattern_name = field.get("pattern", "")
+    if not pattern_name:
+        return []
+    stem = info.path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    for other in infos:
+        if other.owner != pattern_name or other.text is None:
+            continue
+        if info.path in other.text or re.search(r"(?<![A-Za-z0-9_])" + re.escape(stem) +
+                                                r"(?![A-Za-z0-9_])", other.text):
+            return []
+    return [Fault(info.path, 1, f"{info.owner} -> read_by",
+                  f"a file of {pattern_name} naming it", "name the file in a file of the pattern")]
+
+
+def _type_file_faults(infos, config) -> list[Fault]:
+    """Type checks in every file: a test has a body, a page has one title."""
+    faults: list[Fault] = []
+    for info in infos:
+        if info.text is None or info.symlink_out:
+            continue
+        pattern = config.patterns.get(info.owner or "", {})
+        if pattern.get("type") == "test" and info.path.endswith(".py"):
+            try:
+                tree = ast.parse(info.text)
+            except SyntaxError:
+                continue
+            bodies = [node for node in ast.walk(tree)
+                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                      and node.name.startswith("test_")]
+            if not any(_has_body(node) for node in bodies):
+                faults.append(Fault(info.path, 1, info.owner or "test",
+                                    "a test function with a body", "give the test something to do"))
+        if pattern.get("type") == "page" and info.path.endswith(".md"):
+            titles = sum(1 for _n, line in _visible_lines(info.text)
+                         if re.match(r"^#\s", line))
+            if titles != 1:
+                faults.append(Fault(info.path, 1, "page", "one title (# heading)",
+                                    "give the page exactly one title"))
+    return faults
+
+
+def _has_body(node) -> bool:
+    body = list(node.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
+            and isinstance(body[0].value.value, str):
+        body = body[1:]
+    return bool(body)
+
+
+def _visible_lines(text: str) -> list[tuple[int, str]]:
+    """Lines outside fenced code blocks, numbered as in the file."""
+    fenced = {number for number, _line in _fenced_lines(text)}
+    return [(number, line) for number, line in enumerate(text.splitlines(), 1)
+            if number not in fenced and not re.match(r"^ {0,3}(`{3,}|~{3,})", line)]

@@ -1,0 +1,125 @@
+"""The ratchet: a check never goes away without a word."""
+from __future__ import annotations
+
+import tempfile
+from collections.abc import Iterable
+from pathlib import Path
+
+from .config import Config, config_read
+from .files import _owner, git_run, list_files
+from .gaps import Gaps
+from .read import Fault
+
+
+def list_checks(config: Config, names: Iterable[str]) -> set[tuple[str, str]]:
+    """The checks of the description over the present files, as (file, requirement)."""
+    checks: set[tuple[str, str]] = set()
+    for rel in names:
+        owner, _captures, _competing = _owner(rel, config)
+        if owner is None:
+            continue
+        pattern = config.patterns.get(owner, {})
+        if pattern.get("type") == "free":
+            continue
+        checks.add((rel, f"owner {owner}"))
+        for req in pattern.get("requirements", []):
+            if req["advice"]:
+                continue
+            checks.add((rel, f"{req['zone']}:{req['gap'].raw}"))
+        for field_name in ("test", "doc", "tests", "read_by"):
+            field = pattern.get("type_fields", {}).get(field_name)
+            if field and field.get("path") is not None:
+                checks.add((rel, f"type {field_name}: {field['path'].raw}"))
+        if isinstance(pattern.get("uses"), list):
+            checks.add((rel, "uses"))
+    return checks
+
+
+def ratchet(root: Path, base: str | None = None) -> list[Fault] | None:
+    """Lost checks between the base and the present files, unless allowed.yaml permits."""
+    ref = base or _base_ref(root)
+    if ref is None:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        base_root = Path(tmp) / "base"
+        base_root.mkdir()
+        if _unpack(root, ref, base_root) is None:
+            return None
+        config, errors = config_read(base_root)
+        if errors or config is None:
+            return None
+        base_checks = list_checks(config, _git_names(root, ref))
+        present, _fault = list_files(root)
+        now_config, now_errors = config_read(root)
+        if now_errors or now_config is None:
+            return None
+        now_checks = list_checks(now_config, present)
+        allowed = {(f, name) for f, entries in now_config.allowed.items()
+                   for name in entries}
+        return [Fault(f, 1, "ratchet", f"the check {req!r} is lost",
+                      "bring it back, or allow it with a reason", detail=req)
+                for f, req in sorted(base_checks - now_checks - allowed)]
+
+
+def summary(root: Path, base: str | None = None) -> str:
+    """The summary line: checks before, now, lost and added."""
+    ref = base or _base_ref(root)
+    if ref is None:
+        return "checks: no base"
+    with tempfile.TemporaryDirectory() as tmp:
+        base_root = Path(tmp) / "base"
+        base_root.mkdir()
+        if _unpack(root, ref, base_root) is None:
+            return "checks: no base"
+        config, errors = config_read(base_root)
+        if errors or config is None:
+            return "checks: no base"
+        before = list_checks(config, _git_names(root, ref))
+        now_config, now_errors = config_read(root)
+        if now_errors or now_config is None:
+            return "checks: no base"
+        present, _fault = list_files(root)
+        now = list_checks(now_config, present)
+        return f"checks: {len(before)} before, {len(now)} now: {len(before - now)} lost, {len(now - before)} added"
+
+
+def _base_ref(root: Path) -> str | None:
+    """The upstream of the current branch, else HEAD; None when there is no history."""
+    for args in (["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+                 ["rev-parse", "HEAD"]):
+        try:
+            out = git_run(root, *args)
+        except OSError:
+            continue
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.decode().strip()
+    return None
+
+
+def _git_names(root: Path, ref: str) -> list[str]:
+    try:
+        out = git_run(root, "ls-tree", "-r", "--name-only", "-z", ref)
+    except OSError:
+        return []
+    if out.returncode != 0:
+        return []
+    return [name for name in out.stdout.decode().split("\0") if name]
+
+
+def _unpack(root: Path, ref: str, dest: Path) -> bool:
+    """Materialise the .lekalo14 folder and the file list at ref into dest."""
+    names = _git_names(root, ref)
+    for rel in names:
+        if not (rel.startswith(".lekalo14/") or rel.endswith(".py") or rel.endswith(".md")):
+            continue
+        try:
+            shown = git_run(root, "show", f"{ref}:{rel}")
+        except OSError:
+            continue
+        if shown.returncode != 0:
+            continue
+        content = shown.stdout.decode()
+        path = dest / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return dest.joinpath(".lekalo14/project.yaml").exists()

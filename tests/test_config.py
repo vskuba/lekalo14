@@ -10,6 +10,10 @@ GOOD_PATTERN = """tool:
   files: "tools/{topic}_/{topic}_{matter?}.py"
   except: "tools/*/*_test.py"
   docstring: "Search: *"
+  type: code
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
 """
 
 
@@ -47,7 +51,7 @@ def test_repeated_key_and_anchor_and_tag_are_errors(tmp_path):
     """A repeated key, an anchor and a tag each fail with file and line."""
     patterns = GOOD_PATTERN + 'tool:\n  why: again\n'
     _config, errors = config_read(make(tmp_path, patterns=patterns))
-    assert errors and errors[0].line == 6
+    assert errors and errors[0].line == 10
     patterns = GOOD_PATTERN.replace('files: "tools/', 'files: &f "tools/')
     _config, errors = config_read(make(tmp_path, patterns=patterns))
     assert errors and "anchor" in errors[0].expected
@@ -72,7 +76,10 @@ def test_pattern_without_requirement_is_an_error(tmp_path):
     """A pattern that checks nothing must say free: yes."""
     patterns = "tool:\n  why: Nothing.\n  files: 'tools/*.py'\n"
     _config, errors = config_read(make(tmp_path, patterns=patterns))
-    assert any("requirement, a link or free" in e.expected for e in errors)
+    assert any("the 'type' field" in e.expected for e in errors)
+    patterns = "tool:\n  type: free\n  why: Nothing.\n  files: 'tools/*.py'\n"
+    _config, errors = config_read(make(tmp_path, patterns=patterns))
+    assert errors == []
 
 
 def test_link_target_and_gaps_are_checked_in_step_2(tmp_path):

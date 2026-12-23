@@ -30,14 +30,20 @@ PATTERNS = """tool:
   files: "tools/{topic}_/{topic}_{matter?}.py"
   except: "tools/*/*_test.py"
   docstring: "Search: *"
+  type: code
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
 tool_test:
   why: Tests.
   files: "tools/{topic}_/{topic}_{matter?}_test.py"
   code: "def test_*(*"
+  type: test
+  tests: none, proves a tool
 doc_page:
   why: Pages.
   files: "docs/**"
-  free: yes
+  type: page
 """
 LINKS = """tool <-> tool_test: tools/{topic}_/{topic}_{matter?}_test.py
 tool -> doc: docs/tool/{topic}_{matter}.md

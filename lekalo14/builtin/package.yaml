@@ -1,4 +1,4 @@
 package:
+  type: free
   why: Marks a folder as a package and does nothing else.
   files: "**/__init__.py"
-  free: yes

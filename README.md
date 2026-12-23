@@ -142,20 +142,20 @@ flowchart LR
 - [x] One language for paths, lines and links, safe against crafted text
 
 **2. Engine**
-- [ ] Reading and validating the YAML files
-- [ ] Every file has exactly one pattern; types and built-in patterns
+- [x] Reading and validating the YAML files
+- [x] Every file has exactly one pattern; types and built-in patterns
 - [x] Requirements: lines in text, docstring and code; forbidden lines; own check functions
 - [x] Links in both directions; documentation pages; links inside Markdown
-- [ ] Exceptions, debt, profiles, `lekalo14_check`
+- [x] Exceptions, debt, profiles, `lekalo14_check`
 - [ ] The ratchet: a description moves only towards stricter
-- [ ] Commands `check` and `map`
+- [x] Commands `check` and `map`
 
 **3. Automatic start**
 - [ ] `init` finds patterns, common lines and links, and records old faults as debt
 - [ ] Proposals for new files in a project that is already described
 
 **4. Proof**
-- [ ] The package checks itself: strict, no debt, no exceptions
+- [x] The package checks itself: strict, no debt, no exceptions
 - [ ] A test for each principle and each of the [18 attacks](docs/attacks.md)
 - [x] A frozen sample project of format 1
 - [x] About 1000 files in under 2 seconds

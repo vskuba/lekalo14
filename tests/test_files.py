@@ -39,11 +39,11 @@ def test_exactly_one_pattern_and_nearest(tmp_path):
     patterns = """tool:
   why: Tools.
   files: "tools/{topic}_/{topic}_{matter?}.py"
-  free: yes
+  type: free
 other:
   why: Others.
   files: "src/{name}.py"
-  free: yes
+  type: free
 """
     root = repo(tmp_path, {"tools/db_/db_read.py": "", "tools/db_/db_read.py.bak": "",
                            "elsewhere/deep.py": "x = 1\n"})
@@ -63,7 +63,7 @@ def test_symlink_out_of_root_is_an_error_and_not_read(tmp_path):
     patterns = """tool:
   why: Tools.
   files: "tools/{topic}_/{topic}_{matter?}.py"
-  free: yes
+  type: free
 """
     config = config_of(root, patterns)
     infos, _faults = assign(root, list_files(root)[0], config)
@@ -75,6 +75,7 @@ def test_project_pattern_wins_over_builtin(tmp_path):
     """A project pattern for __init__.py wins over the built-in package pattern."""
     root = repo(tmp_path, {"pkg/__init__.py": ""})
     patterns = """pkginit:
+  type: free
   why: Package marker with its own rules.
   files: "**/__init__.py"
   empty: yes

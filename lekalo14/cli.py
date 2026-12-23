@@ -11,6 +11,7 @@ from .config import Fault, config_read
 from .files import assign, git_run, list_files
 from .judge import judge_requirements
 from .links import judge_links
+from .ratchet import ratchet, summary
 from .report import lekalo14_report
 
 TEST_FILE = '''from lekalo14 import lekalo14_check
@@ -37,6 +38,8 @@ def main(argv=None) -> int:
     check.add_argument("--changed", action="store_true")
     check.add_argument("--base", metavar="REF")
     check.add_argument("--pay", action="store_true")
+    check.add_argument("--read", metavar="PAGE")
+    check.add_argument("--allow", metavar="REASON")
     init_parser = sub.add_parser("init")
     init_parser.add_argument("root", nargs="?", default=".")
     init_parser.add_argument("--upgrade", action="store_true")
@@ -56,13 +59,17 @@ def main(argv=None) -> int:
 
 
 def _check(root: Path, args) -> int:
+    if getattr(args, "read", None):
+        return _read(root, args.read)
+    if getattr(args, "allow", None):
+        return _allow(root, args.allow, args.base)
     if args.pay:
         _pay(root)
-    faults = lekalo14_report(root, profile=args.profile, only=args.only)
+    faults = lekalo14_report(root, profile=args.profile, only=args.only, base=args.base)
     if args.changed:
         faults = _changed_only(root, faults)
     if args.base:
-        faults = faults + _base_faults(root, args.base)
+        faults = faults + [f for f in _base_faults(root, args.base) if f not in faults]
     for fault in faults:
         print(fault)
     if args.profile == "soft":
@@ -115,13 +122,12 @@ def _pay(root: Path) -> None:
     infos, _own = assign(root, names, config)
     req_faults, _hits = judge_requirements(root, infos, config)
     link_faults, _hit, _t = judge_links(root, infos, config, names)
-    counts = Counter((f.file, f.name) for f in req_faults + link_faults)
-    new_debt: dict[str, dict[str, int]] = {}
+    standing = {(f.file, f.name, f.detail) for f in req_faults + link_faults}
+    new_debt: dict[str, dict[str, str]] = {}
     for file, entries in sorted(config.debt.items()):
-        for name, (count, _line) in sorted(entries.items()):
-            shrunk = min(count, counts.get((file, name), 0))
-            if shrunk:
-                new_debt.setdefault(file, {})[name] = shrunk
+        for name, (value, _line) in sorted(entries.items()):
+            if (file, name, value) in standing:
+                new_debt.setdefault(file, {})[name] = value
     path = config.folder / "debt.yaml"
     if new_debt:
         import yaml
@@ -131,77 +137,23 @@ def _pay(root: Path) -> None:
 
 
 def _base_faults(root: Path, ref: str) -> list[Fault]:
-    """Name every weakening since ref: format, patterns, lines, ignore, exception, debt."""
-    try:
-        tree = git_run(root, "ls-tree", "-r", "--name-only", "-z", ref, "--", ".lekalo14")
-        if tree.returncode != 0:
-            return [Fault(".lekalo14/project.yaml", 1, "base", f"a commit {ref!r}",
-                          "check the ref")]
-    except OSError:
-        return [Fault(".lekalo14/project.yaml", 1, "base", f"a commit {ref!r}", "check the ref")]
-    import os
+    """The checks lost since ref, plus the summary line."""
+    print(summary(root, ref))
+    faults = ratchet(root, ref) or []
+    import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        base_folder = Path(tmp) / ".lekalo14"
-        base_folder.mkdir()
-        for raw in tree.stdout.split(b"\0"):
-            if not raw:
-                continue
-            rel = os.fsdecode(raw)
-            shown = git_run(root, "show", f"{ref}:{rel}")
-            if shown.returncode == 0:
-                target = base_folder / rel[len(".lekalo14/"):]
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(shown.stdout)
-        old, old_errors = config_read(Path(tmp))
-        if old_errors or old is None:
-            return [Fault(".lekalo14/project.yaml", 1, "base", "the old format to read",
-                          "fix the old files")]
-        new, new_errors = config_read(root)
-        if new_errors or new is None:
-            return []
-    faults: list[Fault] = []
-    if new.format < old.format:
-        faults.append(Fault(".lekalo14/project.yaml", 1, "base",
-                            f"format {old.format} or newer", "raise the format back"))
-    names, _fault = list_files(root)
-    for name, old_pattern in old.patterns.items():
-        if old_pattern.get("builtin") or name not in new.patterns:
-            if not old_pattern.get("builtin"):
-                faults.append(Fault(".lekalo14/patterns.yaml", 1, "base",
-                                    f"the pattern {name!r}", "restore the pattern"))
-            continue
-        new_pattern = new.patterns[name]
-        old_lines = {(r["zone"], r["gap"].raw, r["advice"]) for r in old_pattern["requirements"]}
-        new_lines = {(r["zone"], r["gap"].raw, r["advice"]) for r in new_pattern["requirements"]}
-        for zone, raw, advice in old_lines - new_lines:
-            if not advice and (zone, raw, True) in new_lines:
-                faults.append(Fault(".lekalo14/patterns.yaml", 1, "base",
-                                    f"a hard line {raw!r}", "make the line hard again"))
-            else:
-                faults.append(Fault(".lekalo14/patterns.yaml", 1, "base",
-                                    f"the line {raw!r}", "restore the line"))
-        old_matched = {p for p in names if any(g.match(p) for g in old_pattern["files"])}
-        new_matched = {p for p in names if any(g.match(p) for g in new_pattern["files"])}
-        if old_matched - new_matched:
-            faults.append(Fault(".lekalo14/patterns.yaml", 1, "base",
-                                f"the files {sorted(old_matched - new_matched)[0]!r} covered",
-                                "widen files back"))
-    for entry in new.ignore:
-        if not any(e["files"] == entry["files"] for e in old.ignore):
-            faults.append(Fault(".lekalo14/project.yaml", 1, "base",
-                                "no new ignore", "drop the ignore or say why"))
-    for file, entries in new.exceptions.items():
-        for name in entries:
-            if name not in old.exceptions.get(file, {}):
-                faults.append(Fault(".lekalo14/exceptions.yaml", 1, "base",
-                                    "no new exception", "drop the exception or say why"))
-    for file, entries in new.debt.items():
-        for name, (count, _line) in entries.items():
-            if count > old.debt.get(file, {}).get(name, (0, 0))[0]:
-                faults.append(Fault(".lekalo14/debt.yaml", 1, "base",
-                                    "no more debt", "let the debt shrink"))
+        base_root = Path(tmp) / "base"
+        base_root.mkdir()
+        from .ratchet import _unpack
+        if _unpack(root, ref, base_root):
+            old, old_errors = config_read(base_root)
+            new, new_errors = config_read(root)
+            if not old_errors and not new_errors and old is not None and new is not None:
+                for entry in new.ignore:
+                    if not any(e["files"] == entry["files"] for e in old.ignore):
+                        faults.append(Fault(".lekalo14/project.yaml", 1, "base",
+                                            "no new ignore", "drop the ignore or say why"))
     return faults
-
 
 def _init(root: Path, upgrade: bool = False) -> int:
     """Write the folder and the test, or only propose when it already has patterns."""
@@ -224,7 +176,9 @@ def _init(root: Path, upgrade: bool = False) -> int:
         from .propose import propose_files
         files = propose_files(root)
     except ImportError:
-        files = _fallback_files()
+        print("propose.py has not arrived yet: the folder and the test are written, "
+              "the patterns come by hand for now")
+        files = _starter_files()
     for rel, text in sorted(files.items()):
         target = root / rel
         if target.exists():
@@ -234,12 +188,10 @@ def _init(root: Path, upgrade: bool = False) -> int:
     return 0
 
 
-def _fallback_files() -> dict[str, str]:
+def _starter_files() -> dict[str, str]:
+    """Until propose.py arrives: the folder and the test, no patterns yet."""
     return {
         ".lekalo14/project.yaml": "format: 1\n",
-        ".lekalo14/patterns.yaml": (
-            "source:\n  why: Python files of the project.\n"
-            "  files: \"**/*.py\"\n  free: yes\n"),
         "tests/test_lekalo14.py": TEST_FILE,
     }
 
@@ -271,4 +223,66 @@ def _map(root: Path, path: str | None) -> int:
         print(f"{name}: {count} file(s)")
     for link in config.links:
         print(f"link: {link['from']} {'<->' if link['back'] else '->'} {link['to']}")
+    return 0
+
+
+def _read(root: Path, page: str) -> int:
+    """Record that the page was read against the current file it documents."""
+    config, errors = config_read(root)
+    if errors or config is None:
+        for fault in errors:
+            print(fault)
+        return 1
+    names, _fault = list_files(root)
+    infos, _own = assign(root, names, config)
+    from .links import _occurrences, fingerprint
+    for info in infos:
+        if info.owner is None or info.text is None:
+            continue
+        pattern = config.patterns.get(info.owner, {})
+        field = pattern.get("type_fields", {}).get("doc")
+        if not field or field.get("path") is None:
+            continue
+        for line, names in _occurrences(root, info, pattern):
+            if field["path"].fill(names) == page:
+                fingerprints = dict(config.read_fingerprints)
+                fingerprints[page] = fingerprint(info.text, info.path)
+                import yaml
+                config.folder.joinpath("read.yaml").write_text(
+                    yaml.safe_dump(fingerprints, sort_keys=True), encoding="utf-8")
+                print(f"read: {page} against {info.path}")
+                return 0
+    print(f"no page {page!r} in the description")
+    return 1
+
+
+
+def _allow(root: Path, reason: str, base: str | None) -> int:
+    """Print the lost checks and, on a terminal only, permit them with a reason."""
+    lost = ratchet(root, base)
+    if lost is None:
+        print("no base to compare against")
+        return 1
+    for fault in lost:
+        print(fault)
+    if not sys.stdin.isatty():
+        print("no terminal: run the check, then add the allowed lines yourself")
+        return 0
+    print(f'Permit? type yes')
+    if input().strip() != "yes":
+        print("not permitted")
+        return 1
+    config, errors = config_read(root)
+    if errors or config is None:
+        for fault in errors:
+            print(fault)
+        return 1
+    import yaml
+    allowed: dict[str, dict[str, str]] = {
+        file: dict(entries) for file, entries in config.allowed.items()}
+    for fault in lost:
+        allowed.setdefault(fault.file, {})[fault.detail] = reason
+    config.folder.joinpath("allowed.yaml").write_text(
+        yaml.safe_dump(allowed, sort_keys=True), encoding="utf-8")
+    print(f"allowed: {len(lost)} check(s)")
     return 0

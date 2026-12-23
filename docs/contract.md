@@ -214,8 +214,9 @@ Every pair of a file and a requirement is one check: a line, a forbidden line, a
 
 - The lists are compared, not their lengths: ten new easy checks do not pay for one that disappeared.
 - The package need not know whether `*` is softer than `Search: *`: the old check is no longer there, and that is enough. A requirement that was reworded and not softened is asked about as well; one question too many is better than one too few.
-- "Before" is the description in the branch the work goes to: its upstream when there is one, otherwise the last commit. Without a git history to compare with, the check says so and does not pass in `strict`.
-- Permission: `lekalo14 check --allow "<reason>"` shows the lost checks and asks a person at the terminal; the answer is written to `.lekalo14/allowed.yaml`: the lost checks and the reason. An entry fits only these checks.
+- "Before" is the description on the main branch, because that is where a softened rule would do harm. In this order: `--base <ref>`; the default branch of the remote (`origin/HEAD`, else `origin/main`, `origin/master`); the local `main` or `master` when the work is on another branch; without all of these the commit before the last change of `.lekalo14/`. Never the upstream of a working branch and never its own last commit: a rule softened and committed would be compared with itself.
+- Three answers are not the same and are never mixed up: the main branch has no `.lekalo14/` yet (the project joins now: nothing to compare, no error); its description cannot be read (an error with the reason); there is no git history (advice in `soft`, an error in `strict`).
+- Permission: `lekalo14 check --allow "<reason>"` shows the lost checks and asks a person at the terminal; the answer is written to `.lekalo14/allowed.yaml`: the lost checks and the reason. An entry fits only these checks. Without a terminal the command writes nothing and says that a person has to run it.
 - A program cannot tell a person from an agent that types for one. So `allowed.yaml` is the one file to put under a required review (`CODEOWNERS`): then the last word is outside the reach of whoever wrote the code.
 
 The answer shows the volume: `checks: 1240 before, 1236 now: 4 lost, 0 added`.

@@ -1,32 +1,38 @@
 module:
+  type: code
   why: A module has functions a reader can find by name.
   files: "lekalo14/{name}.py"
   except:
     - "lekalo14/__init__.py"
     - "lekalo14/__main__.py"
   code: "def *(*"
+  test: "tests/test_{name}.py"
+  doc: none, the package documents itself in docs/contract.md
+  uses: []
 package_init:
+  type: free
   why: The package marker only exports names.
   files: "lekalo14/__init__.py"
-  free: yes
 main_entry:
+  type: free
   why: The module entry only runs main.
   files: "lekalo14/__main__.py"
-  free: yes
 test:
+  type: test
   why: A test file has tests a reader can run by name.
   files: "tests/test_*.py"
   except: "tests/test_lekalo14.py"
   code: "def test_*(*"
+  tests: none, these tests prove the whole package, not one file
 docs_page:
+  type: page
   why: Documentation pages are checked for links by the package itself.
   files: "docs/*.md"
-  free: yes
 builtin_yaml:
+  type: free
   why: Built-in patterns are read by the same code as project patterns.
   files: "lekalo14/builtin/*.yaml"
-  free: yes
 format_sample:
+  type: free
   why: Frozen format projects are data, not code of this package.
   files: "tests/formats/**"
-  free: yes

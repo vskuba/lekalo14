@@ -18,7 +18,7 @@ def test_thousand_files_under_two_seconds(tmp_path):
     folder.mkdir()
     (folder / "project.yaml").write_text("format: 1\n")
     (folder / "patterns.yaml").write_text(
-        "source:\n  why: Source files.\n  files: 'src/**/*.py'\n  free: yes\n")
+        "source:\n  why: Source files.\n  files: 'src/**/*.py'\n  type: free\n")
     started = time.perf_counter()
     assert lekalo14_check(root) == []
     assert time.perf_counter() - started < 2.0

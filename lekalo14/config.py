@@ -5,51 +5,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import yaml
-
 from .gaps import GapError, gaps_line, gaps_path
-
-
-@dataclass
-class Fault:
-    """One error: file, line, what was expected and how to fix it."""
-
-    file: str
-    line: int
-    name: str
-    expected: str
-    fix: str
-    soft: bool = False
-    category: str = "structure"
-
-    def __str__(self) -> str:
-        return f"{self.file}:{self.line} {self.name}: expected {self.expected}. Fix: {self.fix}"
-
-
-class Text(str):
-    """A YAML scalar kept as text, with the line it was read from."""
-
-    def __new__(cls, value: str, line: int = 1):
-        obj = super().__new__(cls, value)
-        obj.line = line
-        return obj
-
-
-class YMap(dict):
-    """A YAML mapping with the line of each key."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.line = 1
-        self.key_lines: dict[str, int] = {}
-
-
-class YList(list):
-    """A YAML sequence with its line."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.line = 1
+from .read import Fault, Text, YMap, YList, read_yaml
 
 
 @dataclass
@@ -75,6 +32,9 @@ class Config:
     ignore: list[dict] = field(default_factory=list)
     exceptions: dict[str, dict[str, tuple]] = field(default_factory=dict)
     debt: dict[str, dict[str, tuple]] = field(default_factory=dict)
+    allowed: dict[str, dict[str, tuple]] = field(default_factory=dict)
+    read_fingerprints: dict[str, str] = field(default_factory=dict)
+    todo_faults: list[Fault] = field(default_factory=list)
     errors: list[Fault] = field(default_factory=list)
 
 
@@ -88,6 +48,7 @@ FIELDS: dict[str, tuple[Field, ...]] = {
         Field("why", "text", required=True),
     ),
     "pattern": (
+        Field("type", "text", required=True),
         Field("why", "text", required=True),
         Field("files", "path", required=True, many=True),
         Field("except", "path", many=True),
@@ -98,7 +59,11 @@ FIELDS: dict[str, tuple[Field, ...]] = {
         Field("advice", "zones"),
         Field("empty", "bool"),
         Field("check", "text"),
-        Field("free", "bool"),
+        Field("test", "typefield"),
+        Field("doc", "typefield"),
+        Field("tests", "typefield"),
+        Field("read_by", "typefield"),
+        Field("uses", "names", many=True),
     ),
     "zones": (
         Field("text", "line", many=True),
@@ -114,6 +79,16 @@ FIELDS: dict[str, tuple[Field, ...]] = {
     "debt": (),
 }
 ZONE_FIELDS = ("text", "docstring", "code")
+TYPES: dict[str, tuple[str, ...]] = {
+    "code": ("test", "doc", "uses"),
+    "test": ("tests",),
+    "page": (),
+    "config": ("read_by",),
+    "data": ("read_by",),
+    "free": (),
+}
+TYPE_FIELDS = ("test", "doc", "tests", "read_by")
+FIXED_BUILTINS = ("lekalo", "lekalo_test", "page")
 NEWEST_FORMAT = 1
 LIFT: dict[int, object] = {}
 
@@ -135,16 +110,16 @@ def config_read(folder: Path) -> tuple[Config | None, list[Fault]]:
 def _read_folder(root: Path, folder: Path) -> tuple[Config | None, list[Fault]]:
     errors: list[Fault] = []
     raw: dict[str, object] = {}
-    for name in ("project.yaml", "links.yaml", "exceptions.yaml", "debt.yaml"):
+    for name in ("project.yaml", "links.yaml", "exceptions.yaml", "debt.yaml", "allowed.yaml", "read.yaml"):
         path = folder / name
         if path.is_file():
-            value, file_errors = _read_yaml(path)
+            value, file_errors = read_yaml(path)
             errors.extend(file_errors)
             if value is not None:
                 raw[name] = value
     pattern_sources: list[tuple[str, object]] = []
     if (folder / "patterns.yaml").is_file():
-        value, file_errors = _read_yaml(folder / "patterns.yaml")
+        value, file_errors = read_yaml(folder / "patterns.yaml")
         errors.extend(file_errors)
         if value is not None:
             pattern_sources.append(("patterns.yaml", value))
@@ -154,7 +129,7 @@ def _read_folder(root: Path, folder: Path) -> tuple[Config | None, list[Fault]]:
             errors.append(Fault(_rel(root, patterns_dir), 1, "patterns",
                                 "one of patterns.yaml or patterns/", "keep one form, not both"))
         for path in sorted(patterns_dir.glob("*.yaml")):
-            value, file_errors = _read_yaml(path)
+            value, file_errors = read_yaml(path)
             errors.extend(file_errors)
             if value is not None:
                 pattern_sources.append((str(path), value))
@@ -166,7 +141,7 @@ def _read_folder(root: Path, folder: Path) -> tuple[Config | None, list[Fault]]:
     for entry in sorted(folder.iterdir(), key=lambda p: p.name):
         if entry.is_file() and entry.name not in {
                 "project.yaml", "patterns.yaml", "links.yaml",
-                "exceptions.yaml", "debt.yaml", "checks.py"}:
+                "exceptions.yaml", "debt.yaml", "allowed.yaml", "read.yaml", "checks.py"}:
             errors.append(Fault(_rel(root, entry), 1, "lekalo14",
                                 "only the files of the contract in .lekalo14",
                                 "move it out or name it as the contract says"))
@@ -188,94 +163,16 @@ def _read_folder(root: Path, folder: Path) -> tuple[Config | None, list[Fault]]:
         config, errors = _read_keyed(config, "exceptions", raw["exceptions.yaml"], root, errors)
     if "debt.yaml" in raw:
         config, errors = _read_keyed(config, "debt", raw["debt.yaml"], root, errors)
+    if "allowed.yaml" in raw:
+        config, errors = _read_keyed(config, "allowed", raw["allowed.yaml"], root, errors)
+    if "read.yaml" in raw and isinstance(raw["read.yaml"], YMap):
+        for page, fingerprint in raw["read.yaml"].items():
+            if isinstance(fingerprint, str) and fingerprint:
+                config.read_fingerprints[str(page)] = str(fingerprint)
     if config.format != NEWEST_FORMAT:
         return None, errors
     config, errors = _step2(config, root, errors)
     return config, errors
-
-
-def _read_yaml(path: Path):
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        return None, [Fault(str(path), 1, "yaml", f"a readable file ({type(exc).__name__})",
-                            "make the file readable")]
-    try:
-        value = _parse_events(path, yaml.parse(text))
-    except _YamlFault as fault:
-        return None, [Fault(str(path), fault.line, "yaml", fault.expected, fault.fix)]
-    except yaml.YAMLError as exc:
-        line = getattr(getattr(exc, "problem_mark", None), "line", 0) + 1
-        return None, [Fault(str(path), line, "yaml", "valid YAML",
-                            "fix the YAML, one mapping per file")]
-    return value, []
-
-
-def _parse_events(path: Path, events):
-    stack: list = []
-    root = None
-    iterator = iter(events)
-    for event in iterator:
-        if isinstance(event, yaml.DocumentStartEvent):
-            continue
-        if isinstance(event, yaml.StreamStartEvent):
-            continue
-        if isinstance(event, yaml.DocumentEndEvent):
-            break
-        value, iterator = _build(path, event, iterator)
-        if root is None:
-            root = value
-        break
-    return root
-
-
-def _build(path: Path, event, iterator):
-    line = event.start_mark.line + 1 if hasattr(event, "start_mark") else 1
-    if isinstance(event, yaml.ScalarEvent):
-        if event.anchor is not None:
-            raise _YamlFault(line, "no anchor", "write the value in place, not by reference")
-        if event.tag is not None:
-            raise _YamlFault(line, "no tag", "write the plain value")
-        return Text(event.value or "", line), iterator
-    if isinstance(event, yaml.AliasEvent):
-        raise _YamlFault(line, "no anchor", "write the value in place, not by reference")
-    if isinstance(event, yaml.SequenceStartEvent):
-        if event.anchor is not None:
-            raise _YamlFault(line, "no anchor", "write the list in place")
-        out: YList = YList()
-        out.line = line
-        while True:
-            nxt = next(iterator)
-            if isinstance(nxt, yaml.SequenceEndEvent):
-                break
-            value, iterator = _build(path, nxt, iterator)
-            out.append(value)
-        return out, iterator
-    if isinstance(event, yaml.MappingStartEvent):
-        if event.anchor is not None:
-            raise _YamlFault(line, "no anchor", "write the mapping in place")
-        out: YMap = YMap()
-        out.line = line
-        while True:
-            nxt = next(iterator)
-            if isinstance(nxt, yaml.MappingEndEvent):
-                break
-            key, iterator = _build(path, nxt, iterator)
-            if not isinstance(key, str):
-                raise _YamlFault(line, "a text key", "write keys as plain words")
-            if str(key) in out:
-                raise _YamlFault(key.line, "one value per key", f"keep one {key!r} key")
-            out.key_lines[str(key)] = key.line
-            value, iterator = _build(path, next(iterator), iterator)
-            out[str(key)] = value
-        return out, iterator
-    raise _YamlFault(line, "a value", "write a mapping or a list")
-
-
-class _YamlFault(Exception):
-    def __init__(self, line: int, expected: str, fix: str):
-        super().__init__(expected)
-        self.line, self.expected, self.fix = line, expected, fix
 
 
 def _rel(root: Path, path: Path) -> str:
@@ -306,8 +203,11 @@ def _suggest(name: str, candidates) -> str | None:
                 skipped = True
                 j += 1
         return True
+    close = [c for c in sorted(candidates) if one_letter(name, c)]
+    if close:
+        return close[0]
     good = [c for c in sorted(candidates)
-            if c.startswith(name) or name.startswith(c) or one_letter(name, c)]
+            if c.startswith(name) or name.startswith(c)]
     return good[0] if good else None
 
 
@@ -436,6 +336,12 @@ def _convert_pattern(name: str, value, file: str, root: Path, errors: list[Fault
         if zone not in value:
             continue
         for item in _as_list(value.get(zone)):
+            if isinstance(item, YMap):
+                key, val = next(iter(item.items()), ("", ""))
+                errors.append(Fault(file, _line_of(item), name,
+                                    f"a line, not a table {key!r}",
+                                    f'write it in quotes: "{key}: {val}"'))
+                continue
             got = _kind(item, "line", file, _line_of(item), errors)
             if got is not None:
                 out["requirements"].append({"zone": zone, "gap": got, "never": False,
@@ -461,10 +367,81 @@ def _convert_pattern(name: str, value, file: str, root: Path, errors: list[Fault
                                                 "line": _line_of(item)})
     out["empty"] = bool(_kind(value.get("empty"), "bool", file,
                               value.key_lines.get("empty", value.line), errors)) if "empty" in value else False
-    out["free"] = bool(_kind(value.get("free"), "bool", file,
-                             value.key_lines.get("free", value.line), errors)) if "free" in value else False
     check = value.get("check")
     out["check"] = str(check) if isinstance(check, str) else None
+    out["type"] = str(value.get("type")) if isinstance(value.get("type"), str) else ""
+    out["type_fields"] = {}
+    out["uses"] = None
+    out["todo_faults"] = []
+    if out["type"] not in TYPES:
+        errors.append(Fault(file, value.key_lines.get("type", value.line), name,
+                            "a type: code, test, page, config, data or free",
+                            "write the type of the pattern"))
+    why = str(value.get("why", ""))
+    if "TODO" in why:
+        out["todo_faults"].append(Fault(file, value.key_lines.get("why", value.line), name,
+                                        "a real why, not TODO", "answer the why",
+                                        soft=True, category="patterns"))
+    for field_name in TYPE_FIELDS:
+        if field_name not in value:
+            if out["type"] in TYPES and field_name in TYPES[out["type"]]:
+                errors.append(Fault(file, value.line, name,
+                                    f"the {field_name!r} field of type {out['type']}",
+                                    f"fill {field_name}, or answer none, with a reason"))
+            continue
+        out["type_fields"][field_name] = _type_field(field_name, value[field_name],
+                                                     file, name, errors, out["todo_faults"])
+    if "uses" not in value and out["type"] in TYPES and "uses" in TYPES[out["type"]]:
+        errors.append(Fault(file, value.line, name,
+                            "the 'uses' field of type code",
+                            "fill uses, or answer none, with a reason"))
+    if "uses" in value:
+        out["uses"] = _uses(value["uses"], file, name, errors)
+    return out
+
+
+def _is_none(value) -> bool:
+    return isinstance(value, str) and value.strip().startswith("none,")
+
+
+def _type_field(field_name: str, value, file: str, name: str, errors: list[Fault],
+                todo_faults: list[Fault]) -> dict:
+    """One demanded field: a path with gaps, or `none, <reason>`."""
+    line = _line_of(value)
+    if isinstance(value, str) and value.strip() == "none":
+        errors.append(Fault(file, line, name, f"a reason after {field_name}: none,",
+                            "write why the field does not apply"))
+        return {"path": None, "none": "", "line": line}
+    if _is_none(value):
+        reason = value.strip()[len("none,"):].strip()
+        if not reason:
+            errors.append(Fault(file, line, name, f"a reason after {field_name}: none,",
+                                "write why the field does not apply"))
+        elif "TODO" in reason:
+            todo_faults.append(Fault(file, line, name, f"a real reason for {field_name}, not TODO",
+                                     "answer the reason", soft=True, category="patterns"))
+        return {"path": None, "none": reason, "line": line}
+    if field_name == "read_by":
+        if isinstance(value, str) and value.strip():
+            return {"path": None, "pattern": value.strip(), "line": line}
+        errors.append(Fault(file, line, name, "the pattern that reads it",
+                            "write the pattern name"))
+        return {"path": None, "pattern": "", "line": line}
+    got = _kind(value, "path", file, line, errors)
+    return {"path": got, "none": None, "line": line}
+
+
+def _uses(value, file: str, name: str, errors: list[Fault]) -> list[str] | None:
+    """The patterns a code file may import; `none, <reason>` means unrestricted."""
+    if _is_none(value):
+        return None
+    out: list[str] = []
+    for item in _as_list(value):
+        if not isinstance(item, str) or not item.strip():
+            errors.append(Fault(file, _line_of(item), name, "a pattern name",
+                                "write the pattern it may import"))
+            continue
+        out.append(item.strip())
     return out
 
 
@@ -483,6 +460,7 @@ def _read_patterns(config: Config, sources, root: Path, errors: list[Fault]):
             converted = _convert_pattern(str(name), definition, file, root, errors)
             if converted is not None:
                 config.patterns[str(name)] = converted
+                config.todo_faults.extend(converted.pop("todo_faults", []))
     _load_builtins(config, root, errors)
     return config, errors
 
@@ -492,18 +470,23 @@ def _load_builtins(config: Config, root: Path, errors: list[Fault]):
     if not builtin_dir.is_dir():
         return
     for path in sorted(builtin_dir.glob("*.yaml")):
-        value, file_errors = _read_yaml(path)
+        value, file_errors = read_yaml(path)
         if file_errors:
             errors.extend(file_errors)
             continue
         if isinstance(value, YMap):
             for name, definition in value.items():
                 if str(name) in config.patterns:
+                    if str(name) in FIXED_BUILTINS:
+                        errors.append(Fault(str(path), value.key_lines.get(str(name), value.line),
+                                            str(name), "a built-in pattern that stays",
+                                            "drop the project pattern of this name"))
                     continue
                 converted = _convert_pattern(str(name), definition, str(path), root, errors)
                 if converted is not None:
                     converted["builtin"] = True
                     config.patterns[str(name)] = converted
+                    config.todo_faults.extend(converted.pop("todo_faults", []))
 
 
 def _read_links(config: Config, value, root: Path, errors: list[Fault]):
@@ -541,7 +524,7 @@ def _read_links(config: Config, value, root: Path, errors: list[Fault]):
 
 def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Fault]):
     file = _rel(root, config.folder / f"{kind}.yaml")
-    target = config.exceptions if kind == "exceptions" else config.debt
+    target = {"exceptions": config.exceptions, "debt": config.debt, "allowed": config.allowed}[kind]
     if not isinstance(value, YMap):
         errors.append(Fault(file, 1, kind, "a mapping of files",
                             "write one file per key"))
@@ -553,16 +536,18 @@ def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Fault
             continue
         bucket: dict[str, tuple] = {}
         for fault_name, item in faults.items():
-            if kind == "exceptions":
+            if kind in ("exceptions", "allowed"):
                 if not isinstance(item, str) or not str(item).strip():
                     errors.append(Fault(file, faults.key_lines.get(str(fault_name), faults.line),
                                         str(path), "a reason", "write why the fault is allowed"))
                     continue
                 bucket[str(fault_name)] = (str(item), faults.key_lines.get(str(fault_name), faults.line))
             else:
-                number = _kind(item, "int", file, faults.key_lines.get(str(fault_name), faults.line), errors)
-                if isinstance(number, int) and number > 0:
-                    bucket[str(fault_name)] = (number, faults.key_lines.get(str(fault_name), faults.line))
+                if isinstance(item, str) and str(item).strip():
+                    bucket[str(fault_name)] = (str(item), faults.key_lines.get(str(fault_name), faults.line))
+                else:
+                    errors.append(Fault(file, faults.key_lines.get(str(fault_name), faults.line),
+                                        str(path), "what is wrong", "write the target or the line"))
         target[str(path)] = bucket
     return config, errors
 
@@ -621,16 +606,41 @@ def _step2(config: Config, root: Path, errors: list[Fault]):
     for name, pattern in config.patterns.items():
         if pattern.get("builtin"):
             continue
+        if pattern.get("type") not in ("free", "page"):
+            for gap in pattern.get("files", []):
+                if gap.raw in ("**", "**/*", "*", "**/*.py", "**/*.md"):
+                    errors.append(Fault(pattern["file"], pattern["line"], name,
+                                        "a tighter path than " + gap.raw,
+                                        "name the folder the files live in", soft=True))
+        fillable = _pattern_names(pattern)
+        for field_name, field in pattern.get("type_fields", {}).items():
+            if field.get("path") is not None:
+                for gap_name in field["path"].names:
+                    if gap_name not in fillable:
+                        errors.append(Fault(pattern["file"], field["line"], name,
+                                            f"a name {gap_name!r} from {name}",
+                                            "name it in the file path or in a line of the pattern"))
+            if field_name == "read_by" and field.get("pattern") \
+                    and field["pattern"] not in config.patterns:
+                errors.append(Fault(pattern["file"], field["line"], name,
+                                    f"a pattern named {field['pattern']!r}",
+                                    "add the pattern or fix the name"))
+        for used in pattern.get("uses") or []:
+            if used not in config.patterns:
+                errors.append(Fault(pattern["file"], pattern["line"], name,
+                                    f"a pattern named {used!r} in uses",
+                                    "add the pattern or fix the name"))
         for req in pattern["requirements"]:
             if not _prove(req["gap"]):
                 errors.append(Fault(pattern["file"], req["line"], name,
                                     "a line that proves itself",
                                     "make the line accept a made text and fail without it"))
-        if not pattern["requirements"] and not pattern["free"] and not pattern["check"] \
-                and not pattern["empty"] and name not in linked:
+        if not pattern["requirements"] and pattern.get("type") not in ("free", "page") \
+                and not pattern["check"] \
+                and not pattern["empty"] and name not in linked and not pattern["type_fields"]:
             errors.append(Fault(pattern["file"], pattern["line"], name,
-                                "a requirement, a link or free: yes",
-                                "check something, link something or say free: yes"))
+                                "a requirement, a link or a type field",
+                                "check something, link something or fill a type field"))
     for name, pattern in config.patterns.items():
         if pattern.get("check"):
             _check_function(config, name, pattern, root, errors)

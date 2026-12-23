@@ -2,3 +2,7 @@ tool:
   why: Tools need a search line in the docstring.
   files: "tools/{topic}_/{topic}_{matter?}.py"
   docstring: "Search: *"
+  type: code
+  test: none, no tests in the sample
+  doc: none, no page in the sample
+  uses: []

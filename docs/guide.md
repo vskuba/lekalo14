@@ -1,7 +1,7 @@
 # Guide: join an existing project in five steps
 
-The project has `app.py` and a `README.md`. Five steps, no hand-written YAML
-until step 3, and the test is green at the end.
+The project has `app.py` and a `README.md`. Five steps; the test is
+green at the end.
 
 ## 1. Create the folder and the test
 
@@ -9,10 +9,29 @@ until step 3, and the test is green at the end.
 python -m lekalo14 init
 ```
 
-This writes `.lekalo14/` and `tests/test_lekalo14.py`. It never overwrites
-a file that exists.
+This writes `.lekalo14/project.yaml` and `tests/test_lekalo14.py`.
+`propose.py` has not arrived yet, so the patterns come by hand in
+step 2. It never overwrites a file that exists.
 
-## 2. See what the patterns cover
+## 2. Give the project a pattern of its own
+
+```sh
+cat > .lekalo14/patterns.yaml <<'PATTERNS'
+app:
+  type: code
+  why: The app module is found by its search line.
+  files: "app.py"
+  docstring: "Search: *"
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
+PATTERNS
+```
+
+Replace `app.py` with the real path of the project. A pattern is a
+few lines: type, why, files, and the lines that must stand.
+
+## 3. See what the patterns cover
 
 ```sh
 python -m lekalo14 map
@@ -20,20 +39,6 @@ python -m lekalo14 map
 
 Patterns, their file counts and the links are printed. Files without a
 pattern are named.
-
-## 3. Give the project a pattern of its own
-
-```sh
-cat > .lekalo14/patterns.yaml <<'EOF'
-app:
-  why: The app module is found by its search line.
-  files: "app.py"
-  docstring: "Search: *"
-EOF
-```
-
-Replace `app.py` with the real path of the project. A pattern is a few
-lines: why, files, and the lines that must stand.
 
 ## 4. Check
 

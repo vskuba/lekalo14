@@ -70,51 +70,43 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config):
         if pattern.get("empty") and info.text.strip():
             faults.append(Fault(info.path, 1, "empty", "an empty file", "remove the content"))
         for req in pattern.get("requirements", []):
-            faults.extend(_judge_one(root, info, pattern, req))
-            if _req_hit(root, info, req):
+            one, hit = _judge_one(root, info, pattern, req)
+            faults.extend(one)
+            if hit:
                 hits[(info.owner, req["gap"].raw)] = hits.get((info.owner, req["gap"].raw), 0) + 1
         if pattern.get("check"):
             faults.extend(_judge_check(root, info, pattern))
     return faults, hits
 
 
-def _req_hit(root: Path, info: FileInfo, req: dict) -> bool:
-    """Does this file have the line, in the zone the requirement judges?"""
-    zone_text, zone_fault = _zone_text(info, req["zone"], root)
-    if zone_fault is not None or zone_text is None:
-        return False
-    if req["zone"] == "docstring":
-        return bool(_docstring_hits(info, req["gap"], zone_text))
-    return bool(req["gap"].lines(zone_text))
-
-
-def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict) -> list[Fault]:
+def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict) -> tuple[list[Fault], bool]:
     zone, gap = req["zone"], req["gap"]
     if zone == "docstring" and not info.path.endswith(".py"):
         return [Fault(info.path, 1, pattern["name"], "a Python file for docstring",
-                      "use text instead, or restrict the pattern to .py")]
+                      "use text instead, or restrict the pattern to .py")], False
     if zone == "code" and not info.path.endswith(".py"):
         return [Fault(info.path, 1, pattern["name"], "a Python file for code",
-                      "use text instead, or restrict the pattern to .py")]
+                      "use text instead, or restrict the pattern to .py")], False
     zone_text, zone_fault = _zone_text(info, zone, root)
     if zone_fault is not None:
-        return [zone_fault]
+        return [zone_fault], False
     if zone_text is None:
-        return []
+        return [], False
     if zone == "docstring":
         hits = _docstring_hits(info, gap, zone_text)
     else:
         hits = [(number, names) for number, names in gap.lines(zone_text)]
     if req["never"]:
         out = [Fault(info.path, number, gap.raw, f"no line matching {gap.raw!r}",
-                     "remove the line") for number, _n in hits]
+                     "remove the line", detail=zone_text.splitlines()[number - 1].strip() if number - 1 < len(zone_text.splitlines()) else gap.raw)
+               for number, _n in hits]
         out.extend(Fault(info.path, number, gap.raw, "no line longer than 2000 characters",
                          "shorten the line") for number in gaps_long_lines(zone_text))
-        return out
+        return out, bool(hits)
     if not hits:
         return [Fault(info.path, 1, gap.raw, f"a line matching {gap.raw!r}",
-                      "add the line", soft=req["advice"])]
-    return []
+                      "add the line", soft=req["advice"], detail=gap.raw)], False
+    return [], True
 
 
 def _docstring_hits(info: FileInfo, gap, docstring: str) -> list[tuple[int, dict]]:
@@ -160,10 +152,93 @@ def _judge_check(root: Path, info: FileInfo, pattern: dict) -> list[Fault]:
                              "return one tuple per fault"))
             continue
         line, expected, fix = row
-        out.append(Fault(info.path, max(1, int(line)), func_name, str(expected), str(fix)))
+        out.append(Fault(info.path, max(1, int(line)), func_name, str(expected), str(fix),
+                         detail=str(expected)))
     return out
 
 
 def config_folder(root: Path) -> Path:
     """The .lekalo14 folder of a project root."""
     return root / ".lekalo14"
+
+
+def judge_uses(root: Path, infos: list[FileInfo], config: Config) -> list[Fault]:
+    """Step 4, uses: a code file imports only its own pattern and the listed ones."""
+    by_module: dict[str, FileInfo] = {}
+    for info in infos:
+        if info.path.endswith(".py"):
+            by_module[_module_of(info.path)] = info
+    faults: list[Fault] = []
+    for info in infos:
+        if info.owner is None or info.text is None or not info.path.endswith(".py"):
+            continue
+        pattern = config.patterns.get(info.owner, {})
+        if pattern.get("type") != "code" or not isinstance(pattern.get("uses"), list):
+            continue
+        allowed = set(pattern["uses"]) | {info.owner}
+        for line, module in _imports(info):
+            target = _resolve_module(info, module, by_module)
+            if target is None or target.owner in allowed:
+                continue
+            faults.append(Fault(info.path, line, info.owner,
+                                f"imports {target.path} ({target.owner})",
+                                f"remove the import or add {target.owner} to uses", detail=target.path))
+    return faults
+
+
+def _module_of(path: str) -> str:
+    if path.endswith("/__init__.py"):
+        return path[:-len("/__init__.py")].replace("/", ".")
+    return path[:-3].replace("/", ".")
+
+
+def _resolve_module(info: FileInfo, module: str, by_module: dict) -> FileInfo | None:
+    if module in by_module:
+        return by_module[module]
+    if module + ".__init__" in by_module:
+        return by_module[module + ".__init__"]
+    return None
+
+
+def _imports(info: FileInfo) -> list[tuple[int, str]]:
+    """Every imported module, absolute and relative, inside functions too."""
+    try:
+        tree = ast.parse(info.text or "")
+    except SyntaxError:
+        return []
+    out: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for name in node.names:
+                out.append((node.lineno, name.name))
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = _package_of(info.path, node.level)
+                if base is not None and node.module:
+                    joined = node.module if not base else f"{base}.{node.module}"
+                    out.append((node.lineno, joined))
+                    for alias in node.names:
+                        out.append((node.lineno, f"{joined}.{alias.name}"))
+                elif base is not None:
+                    out.append((node.lineno, base))
+            elif node.module:
+                out.append((node.lineno, node.module))
+                for alias in node.names:
+                    out.append((node.lineno, f"{node.module}.{alias.name}"))
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr == "import_module" and isinstance(node.func.value, ast.Name) \
+                and node.func.value.id == "importlib" and node.args \
+                and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+            out.append((node.lineno, node.args[0].value))
+    return out
+
+
+def _package_of(path: str, level: int) -> str | None:
+    """The package a relative import stands in, level 1 = the file's own package."""
+    parts = path[:-3].replace("/", ".").split(".") if path.endswith(".py") else []
+    if path.endswith("/__init__.py"):
+        parts = path[:-len("/__init__.py")].replace("/", ".").split(".") if "/" in path else []
+    package = parts if path.endswith("/__init__.py") else parts[:-1]
+    if level - 1 > len(package):
+        return None
+    return ".".join(package[:len(package) - (level - 1)]) if level > 1 else ".".join(package)

@@ -34,6 +34,10 @@ PATTERNS = """tool:
   why: Tools need a search line in the docstring.
   files: "tools/{topic}_/{topic}_{matter?}.py"
   docstring: "Search: *"
+  type: code
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
   never:
     text: "*TODO*"
 """
@@ -66,6 +70,8 @@ def test_code_zone_ignores_comments_and_strings(tmp_path):
   why: Tools define tests.
   files: "tools/{topic}_/{topic}_{matter?}.py"
   code: "def test_*(*"
+  type: test
+  tests: none, proves a tool
 """
     root, config = project(tmp_path, patterns, {
         "tools/db_/db_read.py": '# def test_x(:\n"""def test_x(:"""\ndef real():\n    pass\n',
@@ -77,12 +83,17 @@ def test_empty_pattern_and_check_function(tmp_path):
     """An empty pattern wants no content; a check returns its own faults."""
     patterns = """marker:
   why: Marks a package.
+  type: free
   files: "**/__init__.py"
   empty: yes
 tool:
   why: Tools are checked by a function.
   files: "tools/{topic}_/{topic}_{matter?}.py"
   check: spot_it
+  type: code
+  test: none, no tests yet
+  doc: none, no page yet
+  uses: []
 """
     root, config = project(tmp_path, patterns, {
         "pkg/__init__.py": "x = 1\n",

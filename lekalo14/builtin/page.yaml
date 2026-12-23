@@ -1,4 +1,4 @@
 page:
+  type: page
   why: Every Markdown page is checked for relative links and anchors by the package itself.
   files: "**/*.md"
-  free: yes

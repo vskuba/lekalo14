@@ -1,22 +1,24 @@
 """The whole order: config, files, requirements, links, leftovers — one answer."""
 from __future__ import annotations
 
-from collections import Counter
 from pathlib import Path
 
 from .config import Config, Fault, config_read
 from .files import assign, list_files
-from .judge import judge_requirements
-from .links import judge_links
+from .judge import judge_requirements, judge_uses
+from .links import judge_links, judge_type_links
+from .ratchet import ratchet
 
 
 def lekalo14_report(root, config: Config | None = None, profile: str = "soft",
-                    only: str | None = None) -> list[Fault]:
+                    only: str | None = None, base: str | None = None) -> list[Fault]:
     """Report every fault of a project, in the order of § 2.6."""
     root = Path(root)
     if config is None:
         config, errors = config_read(root)
         if errors:
+            if profile == "soft":
+                errors = [e for e in errors if not e.soft]
             return _sorted(errors)
         if config is None:
             return _sorted(errors)
@@ -29,13 +31,27 @@ def lekalo14_report(root, config: Config | None = None, profile: str = "soft",
     req_faults, hits = judge_requirements(root, infos, config)
     for fault in req_faults:
         fault.category = "structure"
+    uses_faults = judge_uses(root, infos, config)
+    for fault in uses_faults:
+        fault.category = "links"
     link_faults, hit_links, _targeted = judge_links(root, infos, config, names)
+    link_faults.extend(judge_type_links(root, infos, config, names))
     for fault in link_faults:
         fault.category = "links"
-    faults = own_faults + req_faults + link_faults
+    faults = own_faults + req_faults + uses_faults + link_faults + list(config.todo_faults)
     faults = _apply_exceptions(faults, config)
-    faults, _ = _apply_debt(faults, config, profile)
+    faults, _paid = _apply_debt(faults, config, profile)
     faults.extend(_leftovers(config, infos, hits, hit_links))
+    if not only:
+        lost = ratchet(root, base)
+        if lost is None:
+            faults.append(Fault(".lekalo14", 1, "ratchet",
+                                "a git history to compare against",
+                                "commit something, then check again", soft=True))
+        else:
+            for fault in lost:
+                fault.category = "patterns"
+            faults.extend(lost)
     for fault in faults:
         if fault.category not in ("files", "structure", "links"):
             fault.category = "patterns"
@@ -73,25 +89,23 @@ def _apply_exceptions(faults: list[Fault], config: Config) -> list[Fault]:
 
 
 def _apply_debt(faults: list[Fault], config: Config, profile: str):
-    """Old debt is forgiven in soft, up to its count; paid entries stay as errors."""
-    counts = Counter((f.file, f.name) for f in faults)
+    """Old debt forgives the exact fault it names; a paid entry stays as an error."""
     kept: list[Fault] = []
-    seen: Counter = Counter()
+    used: set[tuple[str, str, str]] = set()
     for fault in faults:
-        key = (fault.file, fault.name)
         entry = config.debt.get(fault.file, {}).get(fault.name)
-        if profile == "soft" and entry is not None:
-            seen[key] += 1
-            if seen[key] <= entry[0]:
+        if entry is not None and entry[0] == fault.detail:
+            used.add((fault.file, fault.name, fault.detail))
+            if profile == "soft":
                 continue
         kept.append(fault)
     for file, entries in config.debt.items():
-        for name, (count, line) in entries.items():
-            if count > counts.get((file, name), 0):
+        for name, (value, line) in entries.items():
+            if (file, name, value) not in used:
                 kept.append(Fault(file, line, name,
-                                  f"{count - counts.get((file, name), 0)} paid fault(s) of {count}",
+                                  f"the fault {value!r} is paid",
                                   "run lekalo14 check --pay"))
-    return kept, counts
+    return kept, None
 
 
 def _leftovers(config: Config, infos, hits, hit_links) -> list[Fault]:

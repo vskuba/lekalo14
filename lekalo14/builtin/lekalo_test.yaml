@@ -1,4 +1,5 @@
 lekalo_test:
+  type: free
   why: The test that calls lekalo14_check must exist and compare its answer with [].
   files: "**/test_lekalo14.py"
   text: "*lekalo14_check*"
