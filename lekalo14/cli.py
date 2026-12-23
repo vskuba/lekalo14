@@ -182,12 +182,30 @@ def _init(root: Path, upgrade: bool = False) -> int:
         print("propose.py has not arrived yet: the folder and the test are written, "
               "the patterns come by hand for now")
         files = _starter_files()
+    written = []
     for rel, text in sorted(files.items()):
         target = root / rel
         if target.exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+        written.append(rel)
+    config, errors = config_read(root)
+    if errors or config is None:
+        for fault in errors:
+            print(fault)
+        return 1
+    names, _fault = list_files(root)
+    infos, _own = assign(root, names, config)
+    patterns = sum(1 for name, pattern in config.patterns.items()
+                   if not pattern.get("builtin"))
+    covered = sum(1 for info in infos
+                  if info.owner and not config.patterns[info.owner].get("builtin"))
+    print(f"wrote: {', '.join(written) if written else 'nothing'}")
+    print(f"patterns: {patterns}, files: {covered}")
+    print("debt: 0 old fault(s)")
+    print(f"TODO: {len(config.todo_faults)} wait for a person")
+    print("next: answer the TODO reasons, then run python -m lekalo14 check --profile strict .")
     return 0
 
 

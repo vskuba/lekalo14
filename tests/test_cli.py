@@ -73,6 +73,22 @@ def test_map_shows_patterns_and_counts(tmp_path, capsys):
     assert "tool: 1 file(s)" in out
 
 
+def test_init_says_what_it_wrote(tmp_path, capsys):
+    """init prints the files written, pattern and file counts, TODO and the next step."""
+    root = tmp_path / "docsproj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / "docs").mkdir()
+    for name in ("a", "b", "c"):
+        (root / "docs" / f"{name}.md").write_text("# Page — x\n\nSearch: x\n")
+    assert main(["init", str(root)]) == 0
+    out = capsys.readouterr().out
+    assert ".lekalo14/patterns.yaml" in out
+    assert "patterns: 1" in out and "files: 3" in out
+    assert "debt:" in out and "TODO:" in out and "next:" in out
+    assert len(out.strip().splitlines()) <= 10
+
+
 def test_init_writes_a_green_project(tmp_path):
     """init in an empty project writes the description and the test, and check has no error."""
     root = tmp_path / "empty"
