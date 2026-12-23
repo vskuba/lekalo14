@@ -42,8 +42,8 @@ def lekalo14_report(root, config: Config | None = None, profile: str = "soft",
         fault.category = "links"
     faults = own_faults + req_faults + uses_faults + link_faults + list(config.todo_faults)
     faults = _apply_exceptions(faults, config)
-    faults, _paid = _apply_debt(faults, config, profile)
     faults.extend(_leftovers(config, infos, hits, hit_links))
+    faults, _paid = _apply_debt(faults, config, profile)
     if not only:
         lost = ratchet(root, base)
         if lost is None:
@@ -90,14 +90,19 @@ def _apply_exceptions(faults: list[Fault], config: Config) -> list[Fault]:
     return kept
 
 
+def fault_value(fault: Fault) -> str:
+    """What debt records for one fault: its detail, else what the fault expected."""
+    return fault.detail or fault.expected
+
+
 def _apply_debt(faults: list[Fault], config: Config, profile: str):
     """Old debt forgives the exact fault it names; a paid entry stays as an error."""
     kept: list[Fault] = []
     used: set[tuple[str, str, str]] = set()
     for fault in faults:
         entry = config.debt.get(fault.file, {}).get(fault.name)
-        if entry is not None and entry[0] == fault.detail:
-            used.add((fault.file, fault.name, fault.detail))
+        if entry is not None and entry[0] == fault_value(fault):
+            used.add((fault.file, fault.name, fault_value(fault)))
             if profile == "soft":
                 continue
         kept.append(fault)

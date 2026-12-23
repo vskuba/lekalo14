@@ -8,11 +8,11 @@ from collections import Counter
 from pathlib import Path
 
 from .config import Fault, config_read
-from .files import assign, git_run, list_files
-from .judge import judge_requirements
+from .files import Cache, assign, git_run, list_files
+from .judge import _tree, judge_requirements
 from .links import judge_links
 from .ratchet import ratchet, summary
-from .report import lekalo14_report
+from .report import fault_value, lekalo14_report
 
 TEST_FILE = '''from lekalo14 import lekalo14_check
 
@@ -125,7 +125,7 @@ def _pay(root: Path) -> None:
     infos, _own = assign(root, names, config)
     req_faults, _hits = judge_requirements(root, infos, config)
     link_faults, _hit, _t = judge_links(root, infos, config, names)
-    standing = {(f.file, f.name, f.detail) for f in req_faults + link_faults}
+    standing = {(f.file, f.name, fault_value(f)) for f in req_faults + link_faults}
     new_debt: dict[str, dict[str, str]] = {}
     for file, entries in sorted(config.debt.items()):
         for name, (value, _line) in sorted(entries.items()):
@@ -182,6 +182,20 @@ def _init(root: Path, upgrade: bool = False) -> int:
         print("propose.py has not arrived yet: the folder and the test are written, "
               "the patterns come by hand for now")
         files = _starter_files()
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "proj"
+        probe.mkdir()
+        for rel, text in sorted(files.items()):
+            if not rel.startswith(".lekalo14/"):
+                continue
+            target = probe / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        _config, check_errors = config_read(probe)
+    if check_errors:
+        for fault in check_errors:
+            print(fault)
+        return 1
     written = []
     for rel, text in sorted(files.items()):
         target = root / rel
@@ -190,20 +204,61 @@ def _init(root: Path, upgrade: bool = False) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         written.append(rel)
+    from .links import _occurrences, fingerprint
     config, errors = config_read(root)
     if errors or config is None:
         for fault in errors:
             print(fault)
         return 1
     names, _fault = list_files(root)
-    infos, _own = assign(root, names, config)
+    cache = Cache()
+    infos, _own = assign(root, names, config, cache)
+    present = set(names)
+    reads = {}
+    for info in infos:
+        if info.owner is None or info.text is None:
+            continue
+        pattern = config.patterns.get(info.owner, {})
+        field = pattern.get("type_fields", {}).get("doc")
+        if not field or field.get("path") is None:
+            continue
+        for line, captures in _occurrences(root, info, pattern, cache):
+            target = field["path"].fill(captures)
+            if target is None or target not in present:
+                continue
+            tree, _fault = _tree(info, cache)
+            reads[target] = fingerprint(info.text, info.path, cache, tree)
+    if reads:
+        import yaml
+        (root / ".lekalo14" / "read.yaml").write_text(
+            yaml.safe_dump(reads, sort_keys=True), encoding="utf-8")
+        written.append(".lekalo14/read.yaml")
+        config, errors = config_read(root)
+        if errors or config is None:
+            for fault in errors:
+                print(fault)
+            return 1
+    faults = lekalo14_report(root, profile="soft")
+    debt: dict[str, dict[str, str]] = {}
+    for fault in faults:
+        debt.setdefault(fault.file, {})[fault.name] = fault_value(fault)
+    if debt:
+        import yaml
+        (root / ".lekalo14" / "debt.yaml").write_text(
+            yaml.safe_dump(debt, sort_keys=True), encoding="utf-8")
+        written.append(".lekalo14/debt.yaml")
+        config, errors = config_read(root)
+        if errors or config is None:
+            for fault in errors:
+                print(fault)
+            return 1
     patterns = sum(1 for name, pattern in config.patterns.items()
                    if not pattern.get("builtin"))
     covered = sum(1 for info in infos
                   if info.owner and not config.patterns[info.owner].get("builtin"))
     print(f"wrote: {', '.join(written) if written else 'nothing'}")
     print(f"patterns: {patterns}, files: {covered}")
-    print("debt: 0 old fault(s)")
+    print(f"debt: {sum(len(entries) for entries in debt.values())} old fault(s)")
     print(f"TODO: {len(config.todo_faults)} wait for a person")
     print("next: answer the TODO reasons, then run python -m lekalo14 check --profile strict .")
     return 0
