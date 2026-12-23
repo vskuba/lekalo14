@@ -204,7 +204,7 @@ def _init(root: Path, upgrade: bool = False) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         written.append(rel)
-    from .links import _occurrences, fingerprint
+    from .links import page_fingerprints
     config, errors = config_read(root)
     if errors or config is None:
         for fault in errors:
@@ -213,21 +213,8 @@ def _init(root: Path, upgrade: bool = False) -> int:
     names, _fault = list_files(root)
     cache = Cache()
     infos, _own = assign(root, names, config, cache)
-    present = set(names)
-    reads = {}
-    for info in infos:
-        if info.owner is None or info.text is None:
-            continue
-        pattern = config.patterns.get(info.owner, {})
-        field = pattern.get("type_fields", {}).get("doc")
-        if not field or field.get("path") is None:
-            continue
-        for line, captures in _occurrences(root, info, pattern, cache):
-            target = field["path"].fill(captures)
-            if target is None or target not in present:
-                continue
-            tree, _fault = _tree(info, cache)
-            reads[target] = fingerprint(info.text, info.path, cache, tree)
+    reads = {page: value for page, (value, _paths) in
+             page_fingerprints(root, infos, config, cache).items()}
     if reads:
         import yaml
         (root / ".lekalo14" / "read.yaml").write_text(
@@ -338,30 +325,20 @@ def _read(root: Path, pages: str | list[str]) -> int:
     names, _fault = list_files(root)
     cache = Cache()
     infos, _own = assign(root, names, config, cache)
-    from .links import _occurrences, fingerprint
+    from .links import page_fingerprints
     fingerprints = dict(config.read_fingerprints)
     failed, changed = False, False
+    reads = page_fingerprints(root, infos, config, cache, pages=set(pages))
     for page in pages:
-        found = False
-        for info in infos:
-            if info.owner is None or info.text is None:
-                continue
-            pattern = config.patterns.get(info.owner, {})
-            field = pattern.get("type_fields", {}).get("doc")
-            if not field or field.get("path") is None:
-                continue
-            for line, names in _occurrences(root, info, pattern, cache):
-                if field["path"].fill(names) == page:
-                    tree, _tree_fault = _tree(info, cache)
-                    fingerprints[page] = fingerprint(info.text, info.path, cache, tree)
-                    print(f"read: {page} against {info.path}")
-                    found = changed = True
-                    break
-            if found:
-                break
-        if not found:
+        found = reads.get(page)
+        if found is None:
             print(f"no page {page!r} in the description")
             failed = True
+            continue
+        value, paths = found
+        fingerprints[page] = value
+        print(f"read: {page} against {', '.join(paths)}")
+        changed = True
     if changed:
         import yaml
         config.folder.joinpath("read.yaml").write_text(

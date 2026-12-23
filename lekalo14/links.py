@@ -385,12 +385,43 @@ def fingerprint(text: str, path: str, cache: Cache | None = None,
     return value
 
 
+def page_fingerprints(root: Path, infos: list[FileInfo], config, cache: Cache,
+                      pages: set[str] | None = None) -> dict[str, tuple[str, list[str]]]:
+    """Each page read against every file that names it as its doc, and those files."""
+    found: dict[str, dict[str, str]] = {}
+    for info in infos:
+        if info.owner is None or info.text is None or info.symlink_out:
+            continue
+        pattern = config.patterns.get(info.owner, {})
+        field = pattern.get("type_fields", {}).get("doc")
+        if not field or field.get("path") is None:
+            continue
+        for _line, names in _occurrences(root, info, pattern, cache):
+            target = field["path"].fill(names)
+            if target is None or (pages is not None and target not in pages):
+                continue
+            tree, _fault = _tree(info, cache)
+            found.setdefault(target, {})[info.path] = fingerprint(
+                info.text, info.path, cache, tree)
+    out: dict[str, tuple[str, list[str]]] = {}
+    for target, entries in found.items():
+        ordered = sorted(entries.items())
+        if len(ordered) == 1:
+            value = ordered[0][1]
+        else:
+            value = hashlib.sha256(
+                "\n".join(f"{path}:{one}" for path, one in ordered).encode()).hexdigest()[:16]
+        out[target] = (value, [path for path, _one in ordered])
+    return out
+
+
 def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str],
                      cache: Cache | None = None) -> list[Fault]:
     """Step 4, type fields: test, doc, tests and read_by, both ends in the listing."""
     cache = cache or Cache()
     by_path = {info.path: info for info in infos}
     present = set(names)
+    reads = page_fingerprints(root, infos, config, cache)
     faults: list[Fault] = []
     for info in infos:
         if info.owner is None or info.text is None or info.symlink_out:
@@ -425,9 +456,8 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
                         faults.append(Fault(info.path, line, label,
                                             f"the page {target} to name {info.path}",
                                             "name the file or its module in the page", detail=target))
-                    tree, _fault = _tree(info, cache)
-                    if config.read_fingerprints.get(target) != fingerprint(
-                            info.text, info.path, cache, tree):
+                    expected, _paths = reads.get(target, ("", []))
+                    if config.read_fingerprints.get(target) != expected:
                         faults.append(Fault(info.path, line, label,
                                             "the page read since the file changed",
                                             f"run lekalo14 check --read {target}"))
