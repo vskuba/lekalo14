@@ -65,7 +65,9 @@ def _check(root: Path, args) -> int:
         return _allow(root, args.allow, args.base)
     if args.pay:
         _pay(root)
-    faults = lekalo14_report(root, profile=args.profile, only=args.only, base=args.base)
+    cache = Cache()
+    faults = lekalo14_report(root, profile=args.profile, only=args.only,
+                             base=args.base, cache=cache)
     if args.changed:
         faults = _changed_only(root, faults)
     if args.base:
@@ -73,7 +75,8 @@ def _check(root: Path, args) -> int:
     for fault in faults:
         print(fault)
     if args.profile == "soft":
-        for fault in lekalo14_report(root, profile="strict", only=args.only):
+        for fault in lekalo14_report(root, profile="strict", only=args.only,
+                                     cache=cache):
             if fault.soft:
                 print(f"warning: {fault}", file=sys.stderr)
     return 1 if faults else 0

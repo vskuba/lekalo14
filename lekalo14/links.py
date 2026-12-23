@@ -8,19 +8,21 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from .config import Fault
-from .files import FileInfo
-from .judge import _docstring_hits, _zone_text
+from .files import Cache, FileInfo
+from .judge import _docstring_hits, _tree, _zone_text
 
 
-def _occurrences(root: Path, info: FileInfo, pattern: dict) -> list[tuple[int, dict]]:
+def _occurrences(root: Path, info: FileInfo, pattern: dict,
+                 cache: Cache | None = None) -> list[tuple[int, dict]]:
     """Names remembered from the path and from lines of the file, one per hit."""
+    cache = cache or Cache()
     hits: list[tuple[int, dict]] = []
     for req in pattern.get("requirements", []):
-        zone_text, zone_fault = _zone_text(info, req["zone"], root)
+        zone_text, zone_fault = _zone_text(info, req["zone"], root, cache)
         if zone_fault is not None or zone_text is None:
             continue
         if req["zone"] == "docstring":
-            found = _docstring_hits(info, req["gap"], zone_text)
+            found = _docstring_hits(info, req["gap"], zone_text, cache)
         else:
             found = req["gap"].lines(zone_text)
         for number, names in found:
@@ -30,8 +32,10 @@ def _occurrences(root: Path, info: FileInfo, pattern: dict) -> list[tuple[int, d
     return hits or [(1, dict(info.captures))]
 
 
-def judge_links(root: Path, infos: list[FileInfo], config, names: list[str]):
+def judge_links(root: Path, infos: list[FileInfo], config, names: list[str],
+                cache: Cache | None = None):
     """Step 4, links: every link from every owned file, both ends."""
+    cache = cache or Cache()
     by_path = {info.path: info for info in infos}
     present = set(names)
     faults: list[Fault] = []
@@ -42,7 +46,7 @@ def judge_links(root: Path, infos: list[FileInfo], config, names: list[str]):
         for info in infos:
             if info.owner != link["from"] or info.text is None or info.symlink_out:
                 continue
-            for line, names in _occurrences(root, info, source):
+            for line, names in _occurrences(root, info, source, cache):
                 target = link["path"].fill(names) if link["path"] else None
                 if target is None:
                     continue
@@ -240,18 +244,35 @@ def _slug(text: str) -> str:
     return re.sub(r"\s+", "-", kept.strip()).strip("-")
 
 
-def fingerprint(text: str, path: str) -> str:
+_UNPARSED = object()
+
+
+def fingerprint(text: str, path: str, cache: Cache | None = None,
+                tree=_UNPARSED) -> str:
     """The fingerprint of a file: its syntax for Python, its bytes otherwise."""
+    if cache is not None and path in cache.fingerprints:
+        return cache.fingerprints[path]
     if path.endswith(".py"):
-        try:
-            return hashlib.sha256(ast.dump(ast.parse(text)).encode()).hexdigest()[:16]
-        except SyntaxError:
-            pass
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+        if tree is _UNPARSED:
+            try:
+                tree = ast.parse(text)
+            except SyntaxError:
+                tree = None
+        if tree is not None:
+            value = hashlib.sha256(ast.dump(tree).encode()).hexdigest()[:16]
+            if cache is not None:
+                cache.fingerprints[path] = value
+            return value
+    value = hashlib.sha256(text.encode()).hexdigest()[:16]
+    if cache is not None:
+        cache.fingerprints[path] = value
+    return value
 
 
-def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]) -> list[Fault]:
+def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str],
+                     cache: Cache | None = None) -> list[Fault]:
     """Step 4, type fields: test, doc, tests and read_by, both ends in the listing."""
+    cache = cache or Cache()
     by_path = {info.path: info for info in infos}
     present = set(names)
     faults: list[Fault] = []
@@ -265,7 +286,7 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
                 continue
             if field.get("path") is None:
                 continue
-            for line, names in _occurrences(root, info, pattern):
+            for line, names in _occurrences(root, info, pattern, cache):
                 target = field["path"].fill(names)
                 if target is None:
                     continue
@@ -288,11 +309,13 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
                         faults.append(Fault(info.path, line, label,
                                             f"the page {target} to name {info.path}",
                                             "name the file or its module in the page", detail=target))
-                    if config.read_fingerprints.get(target) != fingerprint(info.text, info.path):
+                    tree, _fault = _tree(info, cache)
+                    if config.read_fingerprints.get(target) != fingerprint(
+                            info.text, info.path, cache, tree):
                         faults.append(Fault(info.path, line, label,
                                             "the page read since the file changed",
                                             f"run lekalo14 check --read {target}"))
-    faults.extend(_type_file_faults(infos, config))
+    faults.extend(_type_file_faults(infos, config, cache))
     return faults
 
 
@@ -312,7 +335,7 @@ def _read_by_faults(info: FileInfo, field: dict, infos, config) -> list[Fault]:
                   f"a file of {pattern_name} naming it", "name the file in a file of the pattern")]
 
 
-def _type_file_faults(infos, config) -> list[Fault]:
+def _type_file_faults(infos, config, cache: Cache) -> list[Fault]:
     """Type checks in every file: a test has a body, a page has one title."""
     faults: list[Fault] = []
     for info in infos:
@@ -320,9 +343,8 @@ def _type_file_faults(infos, config) -> list[Fault]:
             continue
         pattern = config.patterns.get(info.owner or "", {})
         if pattern.get("type") == "test" and info.path.endswith(".py"):
-            try:
-                tree = ast.parse(info.text)
-            except SyntaxError:
+            tree, _fault = _tree(info, cache)
+            if tree is None:
                 continue
             bodies = [node for node in ast.walk(tree)
                       if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))

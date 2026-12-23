@@ -1,6 +1,8 @@
 """The ratchet: a check never goes away without a word."""
 from __future__ import annotations
 
+import io
+import tarfile
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
@@ -162,19 +164,27 @@ def _git_names(root: Path, ref: str) -> list[str]:
 
 
 def _unpack(root: Path, ref: str, dest: Path) -> bool:
-    """Materialise the .lekalo14 folder and the file list at ref into dest."""
-    names = _git_names(root, ref)
-    for rel in names:
-        if not (rel.startswith(".lekalo14/") or rel.endswith(".py") or rel.endswith(".md")):
-            continue
-        try:
-            shown = git_run(root, "show", f"{ref}:{rel}")
-        except OSError:
-            continue
-        if shown.returncode != 0:
-            continue
-        content = shown.stdout.decode()
-        path = dest / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+    """Write only the .lekalo14 files at ref into dest, with one git archive process."""
+    try:
+        run = git_run(root, "archive", "--format=tar", ref, "--", ".lekalo14")
+    except OSError:
+        return False
+    if run.returncode != 0 or not run.stdout:
+        return dest.joinpath(".lekalo14/project.yaml").exists()
+    try:
+        with tarfile.open(fileobj=io.BytesIO(run.stdout), mode="r:") as archive:
+            for member in archive.getmembers():
+                rel = member.name
+                parts = Path(rel).parts
+                if not member.isfile() or not rel.startswith(".lekalo14/") \
+                        or ".." in parts or rel.startswith("/"):
+                    continue
+                extracted = archive.extractfile(member)
+                if extracted is None:
+                    continue
+                target = dest / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(extracted.read())
+    except (tarfile.TarError, OSError, ValueError):
+        return False
     return dest.joinpath(".lekalo14/project.yaml").exists()

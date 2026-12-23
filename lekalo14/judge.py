@@ -7,36 +7,64 @@ import tokenize
 from pathlib import Path
 
 from .config import Config, Fault
-from .files import FileInfo
+from .files import Cache, FileInfo
 from .gaps import gaps_long_lines
 
 
-def _zone_text(info: FileInfo, zone: str, root: Path) -> tuple[str | None, Fault | None]:
-    """The text a zone judges, with a fault when it cannot be read."""
-    if zone == "text":
-        return info.text, info.read_fault
-    if info.text is None:
-        return None, info.read_fault
-    if zone == "docstring":
-        try:
-            tree = ast.parse(info.text)
-        except SyntaxError as exc:
-            return None, Fault(info.path, exc.lineno or 1, info.owner or "python",
-                               "valid Python", "fix the syntax")
+def _tree(info: FileInfo, cache: Cache) -> tuple[ast.AST | None, Fault | None]:
+    """Parse one file once per run; a syntax error is kept beside the tree."""
+    if info.path in cache.trees:
+        return cache.trees[info.path]
+    try:
+        result = (ast.parse(info.text or ""), None)
+    except SyntaxError as exc:
+        result = (None, Fault(info.path, exc.lineno or 1, info.owner or "python",
+                              "valid Python", "fix the syntax"))
+    cache.trees[info.path] = result
+    return result
+
+
+def _docstring_info(info: FileInfo, cache: Cache) -> tuple[int, str]:
+    """The module docstring and the line it starts on, from the cached tree."""
+    if info.path in cache.docstrings:
+        return cache.docstrings[info.path]
+    tree, _fault = _tree(info, cache)
+    start, text = 1, ""
+    if tree is not None:
         for node in tree.body:
             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) \
                     and isinstance(node.value.value, str):
-                return node.value.value, None
-        return "", None
-    if zone == "code":
+                start, text = node.lineno, node.value.value
+                break
+    cache.docstrings[info.path] = (start, text)
+    return start, text
+
+
+def _zone_text(info: FileInfo, zone: str, root: Path,
+               cache: Cache) -> tuple[str | None, Fault | None]:
+    """The text a zone judges, with a fault when it cannot be read."""
+    key = (info.path, zone)
+    if key in cache.zones:
+        return cache.zones[key]
+    if zone == "text":
+        result = (info.text, info.read_fault)
+    elif info.text is None:
+        result = (None, info.read_fault)
+    elif zone == "docstring":
+        _tree_result, fault = _tree(info, cache)
+        result = (None, fault) if fault is not None else (_docstring_info(info, cache)[1], None)
+    elif zone == "code":
         try:
             tokens = list(tokenize.generate_tokens(io.StringIO(info.text).readline))
+            result = (_mask(info.text, tokens), None)
         except (tokenize.TokenError, IndentationError, SyntaxError) as exc:
             line = getattr(exc, "lineno", 1) or 1
-            return None, Fault(info.path, line, info.owner or "python",
-                               "valid Python", "fix the syntax")
-        return _mask(info.text, tokens), None
-    return info.text, info.read_fault
+            result = (None, Fault(info.path, line, info.owner or "python",
+                                  "valid Python", "fix the syntax"))
+    else:
+        result = (info.text, info.read_fault)
+    cache.zones[key] = result
+    return result
 
 
 def _mask(text: str, tokens) -> str:
@@ -55,12 +83,14 @@ def _mask(text: str, tokens) -> str:
     return "".join(lines)
 
 
-def judge_requirements(root: Path, infos: list[FileInfo], config: Config):
+def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
+                       cache: Cache | None = None):
     """Step 4, requirements: every owned file against its pattern's lines.
 
     Returns (faults, hits) where hits counts, per (pattern, line), how many files
     had the line, so a line that met no file can be named dead in step 5.
     """
+    cache = cache or Cache()
     faults: list[Fault] = []
     hits: dict[tuple[str, str], int] = {}
     for info in infos:
@@ -70,7 +100,7 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config):
         if pattern.get("empty") and info.text.strip():
             faults.append(Fault(info.path, 1, "empty", "an empty file", "remove the content"))
         for req in pattern.get("requirements", []):
-            one, hit = _judge_one(root, info, pattern, req)
+            one, hit = _judge_one(root, info, pattern, req, cache)
             faults.extend(one)
             if hit:
                 hits[(info.owner, req["gap"].raw)] = hits.get((info.owner, req["gap"].raw), 0) + 1
@@ -79,7 +109,8 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config):
     return faults, hits
 
 
-def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict) -> tuple[list[Fault], bool]:
+def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
+               cache: Cache) -> tuple[list[Fault], bool]:
     zone, gap = req["zone"], req["gap"]
     if zone == "docstring" and not info.path.endswith(".py"):
         return [Fault(info.path, 1, pattern["name"], "a Python file for docstring",
@@ -87,13 +118,13 @@ def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict) -> tuple[li
     if zone == "code" and not info.path.endswith(".py"):
         return [Fault(info.path, 1, pattern["name"], "a Python file for code",
                       "use text instead, or restrict the pattern to .py")], False
-    zone_text, zone_fault = _zone_text(info, zone, root)
+    zone_text, zone_fault = _zone_text(info, zone, root, cache)
     if zone_fault is not None:
         return [zone_fault], False
     if zone_text is None:
         return [], False
     if zone == "docstring":
-        hits = _docstring_hits(info, gap, zone_text)
+        hits = _docstring_hits(info, gap, zone_text, cache)
     else:
         hits = [(number, names) for number, names in gap.lines(zone_text)]
     if req["never"]:
@@ -109,18 +140,11 @@ def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict) -> tuple[li
     return [], True
 
 
-def _docstring_hits(info: FileInfo, gap, docstring: str) -> list[tuple[int, dict]]:
+def _docstring_hits(info: FileInfo, gap, docstring: str,
+                    cache: Cache | None = None) -> list[tuple[int, dict]]:
     """Matching lines of the module docstring, numbered as in the file."""
-    try:
-        tree = ast.parse(info.text or "")
-    except SyntaxError:
-        return []
-    start = 1
-    for node in tree.body:
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) \
-                and isinstance(node.value.value, str):
-            start = node.lineno
-            break
+    cache = cache or Cache()
+    start, _text = _docstring_info(info, cache)
     return [(start + number - 1, names) for number, names in gap.lines(docstring)]
 
 
@@ -162,8 +186,10 @@ def config_folder(root: Path) -> Path:
     return root / ".lekalo14"
 
 
-def judge_uses(root: Path, infos: list[FileInfo], config: Config) -> list[Fault]:
+def judge_uses(root: Path, infos: list[FileInfo], config: Config,
+               cache: Cache | None = None) -> list[Fault]:
     """Step 4, uses: a code file imports only its own pattern and the listed ones."""
+    cache = cache or Cache()
     by_module: dict[str, FileInfo] = {}
     for info in infos:
         if info.path.endswith(".py"):
@@ -176,7 +202,7 @@ def judge_uses(root: Path, infos: list[FileInfo], config: Config) -> list[Fault]
         if pattern.get("type") != "code" or not isinstance(pattern.get("uses"), list):
             continue
         allowed = set(pattern["uses"]) | {info.owner}
-        for line, module in _imports(info):
+        for line, module in _imports(info, cache):
             target = _resolve_module(info, module, by_module)
             if target is None or target.owner in allowed:
                 continue
@@ -200,11 +226,11 @@ def _resolve_module(info: FileInfo, module: str, by_module: dict) -> FileInfo | 
     return None
 
 
-def _imports(info: FileInfo) -> list[tuple[int, str]]:
+def _imports(info: FileInfo, cache: Cache | None = None) -> list[tuple[int, str]]:
     """Every imported module, absolute and relative, inside functions too."""
-    try:
-        tree = ast.parse(info.text or "")
-    except SyntaxError:
+    cache = cache or Cache()
+    tree, _fault = _tree(info, cache)
+    if tree is None:
         return []
     out: list[tuple[int, str]] = []
     for node in ast.walk(tree):

@@ -22,6 +22,18 @@ class FileInfo:
     symlink_out: bool = False
 
 
+@dataclass
+class Cache:
+    """What one run keeps for a file: its text, parsed tree, zone texts and fingerprint."""
+
+    texts: dict[str, str | None] = field(default_factory=dict)
+    read_faults: dict[str, Fault | None] = field(default_factory=dict)
+    trees: dict[str, tuple[object | None, Fault | None]] = field(default_factory=dict)
+    zones: dict[tuple[str, str], tuple[str | None, Fault | None]] = field(default_factory=dict)
+    docstrings: dict[str, tuple[int, str]] = field(default_factory=dict)
+    fingerprints: dict[str, str] = field(default_factory=dict)
+
+
 def git_env() -> dict[str, str]:
     """The environment for git: no GIT_* leaks, no fsmonitor."""
     return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -111,7 +123,8 @@ def _owner(rel: str, config: Config) -> tuple[str | None, dict, list[str]]:
     return None, {}, []
 
 
-def assign(root: Path, names: list[str], config: Config) -> tuple[list[FileInfo], list[Fault]]:
+def assign(root: Path, names: list[str], config: Config,
+           cache: Cache | None = None) -> tuple[list[FileInfo], list[Fault]]:
     """Give every file exactly one pattern; project patterns win over built-in ones."""
     infos: list[FileInfo] = []
     faults: list[Fault] = []
@@ -131,7 +144,13 @@ def assign(root: Path, names: list[str], config: Config) -> tuple[list[FileInfo]
             faults.append(Fault(rel, 1, "files", f"one pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))
         if not symlink_out:
-            text, fault = read_text(root, rel)
+            if cache is not None and rel in cache.texts:
+                text, fault = cache.texts[rel], cache.read_faults.get(rel)
+            else:
+                text, fault = read_text(root, rel)
+                if cache is not None:
+                    cache.texts[rel] = text
+                    cache.read_faults[rel] = fault
             info.text, info.read_fault = text, fault
             if fault is not None:
                 faults.append(fault)

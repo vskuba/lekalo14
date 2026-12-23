@@ -4,14 +4,15 @@ from __future__ import annotations
 from pathlib import Path
 
 from .config import Config, Fault, config_read
-from .files import assign, list_files
+from .files import Cache, assign, list_files
 from .judge import judge_requirements, judge_uses
 from .links import judge_links, judge_type_links
 from .ratchet import ratchet
 
 
 def lekalo14_report(root, config: Config | None = None, profile: str = "soft",
-                    only: str | None = None, base: str | None = None) -> list[Fault]:
+                    only: str | None = None, base: str | None = None,
+                    cache: Cache | None = None) -> list[Fault]:
     """Report every fault of a project, in the order of § 2.6."""
     root = Path(root)
     if config is None:
@@ -25,17 +26,18 @@ def lekalo14_report(root, config: Config | None = None, profile: str = "soft",
     names, git_fault = list_files(root)
     if git_fault is not None:
         return [git_fault]
-    infos, own_faults = assign(root, names, config)
+    cache = cache or Cache()
+    infos, own_faults = assign(root, names, config, cache)
     for fault in own_faults:
         fault.category = "files"
-    req_faults, hits = judge_requirements(root, infos, config)
+    req_faults, hits = judge_requirements(root, infos, config, cache)
     for fault in req_faults:
         fault.category = "structure"
-    uses_faults = judge_uses(root, infos, config)
+    uses_faults = judge_uses(root, infos, config, cache)
     for fault in uses_faults:
         fault.category = "links"
-    link_faults, hit_links, _targeted = judge_links(root, infos, config, names)
-    link_faults.extend(judge_type_links(root, infos, config, names))
+    link_faults, hit_links, _targeted = judge_links(root, infos, config, names, cache)
+    link_faults.extend(judge_type_links(root, infos, config, names, cache))
     for fault in link_faults:
         fault.category = "links"
     faults = own_faults + req_faults + uses_faults + link_faults + list(config.todo_faults)
