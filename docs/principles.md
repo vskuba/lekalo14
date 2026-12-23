@@ -15,3 +15,4 @@
 11. **An exception is visible.** It names a rule and a reason; an exception nothing needs is an error.
 12. **Old debt only shrinks.** Known findings are recorded when a project joins; new ones fail, and a paid one must leave the record.
 13. **A pattern is checked as a pattern.** Its page is generated from its declaration, so the two cannot disagree.
+14. **The package obeys itself.** Its own files have patterns and its own tests call the same function.
