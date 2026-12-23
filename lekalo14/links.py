@@ -9,7 +9,7 @@ from urllib.parse import unquote
 
 from .config import Fault
 from .files import Cache, FileInfo
-from .judge import _docstring_hits, _tree, _zone_text
+from .judge import _docstring_hits, _imports, _tree, _zone_text
 
 
 def _occurrences(root: Path, info: FileInfo, pattern: dict,
@@ -431,8 +431,49 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
                         faults.append(Fault(info.path, line, label,
                                             "the page read since the file changed",
                                             f"run lekalo14 check --read {target}"))
+                if field_name == "tests" and target_info is not None and target_info.text is not None:
+                    if target.endswith(".py"):
+                        if not _imports_target(info, target, cache):
+                            faults.append(Fault(info.path, line, label,
+                                                f"the test {info.path} imports {target}",
+                                                "import the module, absolute, relative, or "
+                                                "with importlib.import_module", detail=target))
+                    elif not _names_target(info.text, target):
+                        faults.append(Fault(info.path, line, label,
+                                            f"the test {info.path} names {target}",
+                                            "name the file in the test", detail=target))
     faults.extend(_type_file_faults(infos, config, cache))
     return faults
+
+
+def _module_names(path: str) -> set[str]:
+    """The dotted names a Python file answers to, with src and lib prefixes allowed."""
+    if path.endswith("/__init__.py"):
+        base = path[:-len("/__init__.py")].replace("/", ".")
+    else:
+        base = path[:-3].replace("/", ".")
+    names = {base}
+    for prefix in ("src.", "lib."):
+        if base.startswith(prefix):
+            names.add(base[len(prefix):])
+    return names
+
+
+def _imports_target(info: FileInfo, target: str, cache: Cache) -> bool:
+    """Whether the test imports the linked Python module by any accepted form."""
+    names = _module_names(target)
+    return any(module in names for _line, module in _imports(info, cache))
+
+
+def _names_target(text: str, target: str) -> bool:
+    """Whether the test names a non-Python target by path, file name or stem."""
+    if target in text:
+        return True
+    name = target.rsplit("/", 1)[-1]
+    if name in text:
+        return True
+    stem = name.rsplit(".", 1)[0]
+    return re.search(r"(?<![A-Za-z0-9_])" + re.escape(stem) + r"(?![A-Za-z0-9_])", text) is not None
 
 
 def _read_by_faults(info: FileInfo, field: dict, infos, config) -> list[Fault]:

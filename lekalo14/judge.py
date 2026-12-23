@@ -240,22 +240,33 @@ def _imports(info: FileInfo, cache: Cache | None = None) -> list[tuple[int, str]
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 base = _package_of(info.path, node.level)
-                if base is not None and node.module:
-                    joined = node.module if not base else f"{base}.{node.module}"
-                    out.append((node.lineno, joined))
-                    for alias in node.names:
-                        out.append((node.lineno, f"{joined}.{alias.name}"))
-                elif base is not None:
-                    out.append((node.lineno, base))
+                if base is not None:
+                    if node.module:
+                        joined = node.module if not base else f"{base}.{node.module}"
+                        out.append((node.lineno, joined))
+                        for alias in node.names:
+                            out.append((node.lineno, f"{joined}.{alias.name}"))
+                    else:
+                        out.append((node.lineno, base))
+                        for alias in node.names:
+                            joined = f"{base}.{alias.name}" if base else alias.name
+                            out.append((node.lineno, joined))
             elif node.module:
                 out.append((node.lineno, node.module))
                 for alias in node.names:
                     out.append((node.lineno, f"{node.module}.{alias.name}"))
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                and node.func.attr == "import_module" and isinstance(node.func.value, ast.Name) \
-                and node.func.value.id == "importlib" and node.args \
-                and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-            out.append((node.lineno, node.args[0].value))
+        elif isinstance(node, ast.Call) and node.args \
+                and isinstance(node.args[0], ast.Constant) \
+                and isinstance(node.args[0].value, str):
+            called = False
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "import_module" \
+                    and isinstance(node.func.value, ast.Name) \
+                    and node.func.value.id == "importlib":
+                called = True
+            elif isinstance(node.func, ast.Name) and node.func.id == "import_module":
+                called = True
+            if called:
+                out.append((node.lineno, node.args[0].value))
     return out
 
 

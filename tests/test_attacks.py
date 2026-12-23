@@ -1,4 +1,4 @@
-"""All 16 attacks, one test each, named by number."""
+"""Attack tests, each named by number."""
 import subprocess
 
 from lekalo14 import lekalo14_check
@@ -168,3 +168,29 @@ def test_attack_16_empty_pattern_over_builtin(tmp_path):
                    "pkginit:\n  why: Own.\n  files: '**/__init__.py'\n",
                    {"pkg/__init__.py": ""})
     assert any("'type'" in e for e in lekalo14_check(root))
+
+
+def test_attack_19_test_must_touch_the_linked_target(tmp_path):
+    """Attack 19: a tests link is not proved by a test that imports nothing."""
+    patterns = """tool:
+  type: code
+  why: Tools.
+  files: "tools/{name}.py"
+  test: "tests/test_{name}.py"
+  doc: none, no page yet
+  uses: []
+test:
+  type: test
+  why: Tests.
+  files: "tests/test_{name}.py"
+  tests: "tools/{name}.py"
+  code: "def test_*(*"
+"""
+    root = project(tmp_path, patterns, {
+        "tools/a.py": "x = 1\n",
+        "tests/test_a.py": "def test_a():\n    pass\n",
+    })
+    assert any("imports tools/a.py" in e for e in lekalo14_check(root))
+    root.joinpath("tests/test_a.py").write_text(
+        "import tools.a\n\ndef test_a():\n    pass\n")
+    assert not any("-> tests" in e for e in lekalo14_check(root))

@@ -22,6 +22,7 @@
 | 16 | taking a file out of a built-in pattern with an empty one of one's own | it needs the type `free`, and the ratchet names its lost checks |
 | 17 | hiding a loss behind many new easy checks | the lists are compared, not their lengths |
 | 18 | moving a file to where nothing is asked | by the old description the new place has no pattern or the old checks; what is lost is named |
+| 19 | a test file that proves nothing: the `tests:` link points to a module the test never imports, or to a data file it never names | with `tests:` by path, the test imports the Python target (absolute, relative, or `importlib.import_module` with a literal) or names the non-Python target |
 
 ## Slips: what a person writes wrongly without wanting to
 

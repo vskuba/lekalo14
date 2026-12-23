@@ -156,7 +156,7 @@ flowchart LR
 
 **4. Proof**
 - [x] The package checks itself: strict, no debt, no exceptions
-- [ ] A test for each principle and each of the [18 attacks](docs/attacks.md)
+- [ ] A test for each principle and each of the [19 attacks](docs/attacks.md)
 - [x] A frozen sample project of format 1
 - [x] About 1000 files in under 2 seconds
 

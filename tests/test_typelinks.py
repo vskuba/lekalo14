@@ -56,7 +56,7 @@ def test_doc_target_must_be_read(tmp_path):
     """A page that has not been read since the file changed is a fault."""
     root = project(tmp_path, CODE, {
         "tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n',
-        "tools/db_/db_read_test.py": "def test_x():\n    pass\n",
+        "tools/db_/db_read_test.py": "import tools.db_.db_read\n\ndef test_x():\n    pass\n",
     })
     (root / "docs/tool").mkdir(parents=True, exist_ok=True)
     (root / "docs/tool/db_read.md").write_text("# db_read\n\nSee `tools/db_/db_read.py`.\n")
@@ -94,7 +94,7 @@ def test_check_read_records_the_fingerprint(tmp_path):
     from lekalo14.cli import main
     root = project(tmp_path, CODE, {
         "tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n',
-        "tools/db_/db_read_test.py": "def test_x():\n    pass\n",
+        "tools/db_/db_read_test.py": "import tools.db_.db_read\n\ndef test_x():\n    pass\n",
         "docs/tool/db_read.md": "# db_read\n\nSee `tools/db_/db_read.py`.\n",
     })
     assert any("-> doc" in e for e in lekalo14_check(root))
@@ -109,8 +109,8 @@ def test_check_read_accepts_several_pages(tmp_path):
     root = project(tmp_path, CODE, {
         "tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n',
         "tools/db_/db_write.py": '"""Write.\n\nSearch: write\n"""\n',
-        "tools/db_/db_read_test.py": "def test_x():\n    pass\n",
-        "tools/db_/db_write_test.py": "def test_y():\n    pass\n",
+        "tools/db_/db_read_test.py": "import tools.db_.db_read\n\ndef test_x():\n    pass\n",
+        "tools/db_/db_write_test.py": "import tools.db_.db_write\n\ndef test_y():\n    pass\n",
         "docs/tool/db_read.md": "# db_read\n\nSee `tools/db_/db_read.py`.\n",
         "docs/tool/db_write.md": "# db_write\n\nSee `tools/db_/db_write.py`.\n",
     })
@@ -122,3 +122,62 @@ def test_check_read_accepts_several_pages(tmp_path):
     assert main(["check", "--read", pages[0], "--read", pages[1], str(root)]) == 0
     text = (root / ".lekalo14" / "read.yaml").read_text()
     assert pages[0] in text and pages[1] in text
+
+
+def test_tests_link_needs_an_import_of_the_linked_module(tmp_path):
+    """A test with tests: by path imports the module absolute, relative or via importlib."""
+    patterns = """tool:
+  type: code
+  why: Tools.
+  files: "tools/{name}.py"
+  except: "tools/test_*.py"
+  test: "tools/test_{name}.py"
+  doc: none, no page yet
+  uses: []
+test:
+  type: test
+  why: Tests.
+  files: "tools/test_{name}.py"
+  tests: "tools/{name}.py"
+  code: "def test_*(*"
+"""
+    cases = {
+        "absolute": "import tools.tool\n\ndef test_tool():\n    pass\n",
+        "relative": "from . import tool\n\ndef test_tool():\n    pass\n",
+        "importlib": "import importlib\n\ndef test_tool():\n    importlib.import_module('tools.tool')\n",
+    }
+    for label, text in cases.items():
+        (tmp_path / label).mkdir()
+        root = project(tmp_path / label, patterns, {
+            "tools/tool.py": "x = 1\n",
+            "tools/test_tool.py": text,
+        })
+        errors = [error for error in lekalo14_check(root) if "-> tests" in error]
+        assert errors == [], (label, errors)
+
+
+def test_tests_link_needs_a_named_non_python_target(tmp_path):
+    """A test with tests: to a data file names that file."""
+    patterns = """data:
+  type: free
+  why: Data.
+  files: "data/{name}.json"
+test:
+  type: test
+  why: Tests.
+  files: "tests/test_{name}.py"
+  tests: "data/{name}.json"
+  code: "def test_*(*"
+"""
+    (tmp_path / "bad").mkdir()
+    root = project(tmp_path / "bad", patterns, {
+        "data/a.json": "{}\n",
+        "tests/test_a.py": "def test_a():\n    assert True\n",
+    })
+    assert any("-> tests" in error and "names" in error for error in lekalo14_check(root))
+    (tmp_path / "good").mkdir()
+    root = project(tmp_path / "good", patterns, {
+        "data/a.json": "{}\n",
+        "tests/test_a.py": "def test_a():\n    assert 'data/a.json'\n",
+    })
+    assert not any("-> tests" in error for error in lekalo14_check(root))
