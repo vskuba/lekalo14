@@ -179,7 +179,7 @@ def test_a_place_worker_that_fails_is_an_error_not_a_pass(tmp_path, monkeypatch)
 
 
 def test_one_cache_per_child_for_the_whole_run(tmp_path):
-    """A file opened after it was judged sees the disk text through the child's cache."""
+    """A file opened after it was judged sees the text from the request, not the disk."""
     import subprocess
     root = tmp_path / "proj"
     root.mkdir()
@@ -210,7 +210,7 @@ def test_one_cache_per_child_for_the_whole_run(tmp_path):
     finally:
         child.close()
     assert {fault.file for fault in faults} == {"tools/a.py", "tools/b.py"}
-    assert all("disk" in fault.expected for fault in faults)
+    assert all("cached" in fault.expected for fault in faults)
 
 
 def test_many_files_use_several_children_with_the_same_answers(tmp_path, monkeypatch):

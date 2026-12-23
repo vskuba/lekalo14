@@ -131,41 +131,53 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                  faults: list[Fault]) -> None:
     """Judge every validator from one queue, at most the shared budget alive.
 
-    The longest work goes first (bytes of the files asked about). A child is
-    forked in this thread the moment a slot frees, so the next validator
-    starts at once instead of waiting for a whole wave.
+    The longest work goes first (bytes of the files asked about). A heavy
+    validator is split into shares, each with its own child, so no slow
+    validator holds a slot alone. A child is forked in this thread the
+    moment a slot frees, so the next share starts at once.
     """
     from .runner import ValidatorChild
     from concurrent.futures import FIRST_COMPLETED, wait
     budget = _judge_budget()
     order = sorted(by_name, key=lambda name: _work_bytes(by_name[name]), reverse=True)
     samples = {name: _validator_samples(root, name, cache) for name in order}
-    results: dict[str, list] = {}
+    items: list[tuple[str, list, int]] = []
+    for name in order:
+        work = by_name[name]
+        count = _validator_workers(work)
+        if count <= 1:
+            items.append((name, work, 0))
+        else:
+            items.extend((name, _split_work(work, index, count), index)
+                         for index in range(count))
+    answered: dict[str, list] = {}
     started_at: dict[str, float] = {}
-    pending = iter(order)
+    pending = iter(items)
     live: dict = {}
     with ThreadPoolExecutor(max_workers=budget) as pool:
         while True:
             while len(live) < budget:
                 try:
-                    name = next(pending)
+                    name, share, index = next(pending)
                 except StopIteration:
                     break
                 child = ValidatorChild(root, name, config.timeout).start()
-                started_at[name] = time.perf_counter()
+                started_at.setdefault(name, time.perf_counter())
                 live[pool.submit(_judge_one_validator, child, name,
-                                 samples[name], by_name[name], files)] = (name, child)
+                                 samples[name], share, files)] = (name, share, child, index)
             if not live:
                 break
             done, _rest = wait(live, return_when=FIRST_COMPLETED)
             for future in done:
-                name, child = live.pop(future)
-                results[name] = future.result()
+                name, _share, child, index = live.pop(future)
+                answered.setdefault(name, []).append(
+                    (index, {key: one for key, one in future.result()}))
                 child.close()
-                cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
     for name in order:
-        for _key, one in results[name]:
-            faults.extend(one)
+        shares = [per_key for _index, per_key in sorted(answered[name])]
+        for key, asks, _settings in by_name[name]:
+            faults.extend(_merge_share(name, key, asks, shares))
+        cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
 
 
 def _work_bytes(work: list) -> int:
@@ -175,17 +187,18 @@ def _work_bytes(work: list) -> int:
 
 def _judge_one_validator(child, name: str, samples, work: list,
                          files: list[str]) -> list:
-    """Probe one validator in its child, then ask it every file that needs it."""
-    from .runner import probe_started
+    """Probe one validator in its child, then ask it its share, per ask."""
+    from .runner import _ask_per_ask, probe_started
     probe = probe_started(child, name, samples)
     if probe:
-        return _ask_probed(probe, work)
-    return _ask_children(name, [child], work, files)
+        return [(key, [probe]) for key, _asks, _settings in work]
+    return [(key, _ask_per_ask(name, child, asks, files, settings))
+            for key, asks, settings in work]
 
 
 def _judge_budget() -> int:
-    """The shared child budget: at most eight, at most one per processor."""
-    return max(1, min(8, os.cpu_count() or 1))
+    """The shared child budget: at most one per processor."""
+    return max(1, min(16, os.cpu_count() or 1))
 
 
 def _total_asks(work: list) -> int:
@@ -201,32 +214,6 @@ def _validator_workers(work: list) -> int:
     if size < 200_000:
         return 1
     return max(1, min(8, os.cpu_count() or 1, _total_asks(work)))
-
-
-def _ask_probed(probe: list, work: list) -> list:
-    """A validator whose BAD samples failed answers the same faults to every ask."""
-    return [(key, probe) for key, _asks, _settings in work]
-
-
-def _ask_children(name: str, children: list, work: list, files: list[str]) -> list:
-    """Ask one validator in several children and merge the answers in work order."""
-    if len(children) == 1:
-        child = children[0]
-        out = []
-        from .runner import ask_child
-        for key, asks, settings in work:
-            faults = ask_child(child.name, child, asks, files, settings)
-            out.append((key, faults))
-        return out
-    shares = [_split_work(work, index, len(children)) for index in range(len(children))]
-    with ThreadPoolExecutor(max_workers=len(children)) as pool:
-        results = [pool.submit(_ask_share, name, child, share, files)
-                   for child, share in zip(children, shares)]
-        answered = [future.result() for future in results]
-    out = []
-    for key, asks, settings in work:
-        out.append((key, _merge_share(name, key, asks, answered)))
-    return out
 
 
 def _split_work(work: list, index: int, count: int) -> list:

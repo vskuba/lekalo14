@@ -426,7 +426,7 @@ def _ask_per_ask(name: str, child: ValidatorChild,
     """One faults list per ask, in ask order, from one child."""
     out: list[list[Fault]] = []
     for start in range(0, len(asks), 100):
-        batch = [{"file": rel, "settings": settings or {}}
+        batch = [{"file": rel, "text": text, "settings": settings or {}}
                  for rel, text in asks[start:start + 100]]
         responses = child.ask_many(batch, files)
         for item, response in zip(batch, responses):
