@@ -91,3 +91,31 @@ def test_markdown_links_skip_code_and_decode_percent(tmp_path):
     })
     faults = [f for f in run(root, config) if f.name == "page"]
     assert [(f.file, f.line) for f in faults] == [("docs/a.md", 5)]
+
+
+def test_markdown_link_forms_inside_brackets_titles_anchors_and_angles(tmp_path):
+    """Links inside brackets, with titles, anchors, angle addresses and two per line are read."""
+    root, config = project(tmp_path, PATTERNS, {
+        "docs/a.md": "# A\n\n(see [Domain](../reference/domain.md)); never\n\n"
+                     "[Title](b.md \"title\")\n\n[Anchor](b.md#heading)\n\n"
+                     "[Space](<my page.md>)\n\n[One](b.md) and [Two](b.md)\n\n"
+                     "`[code](missing.md)`\n",
+        "docs/b.md": "# B\n\n## Heading\n",
+        "docs/my page.md": "# My Page\n",
+        "reference/domain.md": "# Domain\n",
+    })
+    assert run(root, config) == []
+
+
+def test_markdown_target_ends_at_the_bracket_that_closes_it(tmp_path):
+    """A target after a bracket stops at its own closing bracket, not at the next one."""
+    root, config = project(tmp_path, PATTERNS, {
+        "docs/a.md": "# A\n\n(see [Domain](../reference/missing.md)); never\n",
+        "docs/b.md": "# B\n",
+        "docs/c.md": "# C\n",
+        "docs/two.md": "# Two\n\n[One](b.md) and [Bad](gone.md)\n",
+    })
+    faults = run(root, config)
+    by_file = {fault.file: fault for fault in faults}
+    assert by_file["docs/a.md"].expected == "the file ../reference/missing.md"
+    assert by_file["docs/two.md"].expected == "the file gone.md"

@@ -143,7 +143,7 @@ def _md_links(root: Path, info: FileInfo, by_path, present) -> list[Fault]:
     for number, line in visible:
         if re.match(r"^ {0,3}\[[^\]]+\]:", line):
             continue
-        clean = re.sub(r"`+[^`]*`+", "", line)
+        clean = _strip_inline_code(line)
         for target in _link_targets(clean, definitions):
             fault = _check_md_target(root, info, by_path, present, target, number)
             if fault is not None:
@@ -155,18 +155,134 @@ def _label(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _strip_inline_code(line: str) -> str:
+    """Remove inline code spans of any backtick length."""
+    out, index = [], 0
+    while index < len(line):
+        if line[index] != "`":
+            out.append(line[index])
+            index += 1
+            continue
+        width = 1
+        while index + width < len(line) and line[index + width] == "`":
+            width += 1
+        end = line.find("`" * width, index + width)
+        if end == -1:
+            out.append(line[index:index + width])
+            index += width
+        else:
+            out.append(" ")
+            index = end + width
+    return "".join(out)
+
+
+def _label_end(line: str, start: int) -> int | None:
+    """The bracket that closes a link label, nested brackets included."""
+    depth, index = 0, start
+    while index < len(line):
+        if line[index] == "\\":
+            index += 2
+            continue
+        if line[index] == "[":
+            depth += 1
+        elif line[index] == "]":
+            if depth == 0:
+                return index
+            depth -= 1
+        index += 1
+    return None
+
+
+def _inline_destination(line: str, start: int) -> tuple[str, int] | None:
+    """The destination and the position after the closing bracket that ends the link."""
+    index, size = start, len(line)
+    while index < size and line[index] in " \t":
+        index += 1
+    if index >= size:
+        return None
+    if line[index] == "<":
+        end = line.find(">", index + 1)
+        if end == -1:
+            return None
+        target, index = line[index + 1:end], end + 1
+    else:
+        begin, depth = index, 0
+        while index < size:
+            char = line[index]
+            if char == "\\" and index + 1 < size:
+                index += 2
+                continue
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif char.isspace():
+                break
+            index += 1
+        target = line[begin:index]
+    while index < size and line[index] in " \t":
+        index += 1
+    if index < size and (line[index] in "\"'" or line[index] == "("):
+        if line[index] == "(":
+            depth, index = 1, index + 1
+            while index < size and depth:
+                if line[index] == "\\":
+                    index += 2
+                    continue
+                if line[index] == "(":
+                    depth += 1
+                elif line[index] == ")":
+                    depth -= 1
+                index += 1
+        else:
+            quote, index = line[index], index + 1
+            while index < size and line[index] != quote:
+                index += 2 if line[index] == "\\" else 1
+            if index < size:
+                index += 1
+        while index < size and line[index] in " \t":
+            index += 1
+    if index >= size or line[index] != ")":
+        return None
+    return target, index + 1
+
+
 def _link_targets(line: str, definitions: dict[str, str]) -> list[str]:
+    """Inline and reference links, each target ending at its own closing bracket."""
     out: list[str] = []
-    for match in re.finditer(r"!?\[[^\]]*\]\((?:<([^>]+)>|(\S+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\)", line):
-        out.append(match.group(1) or match.group(2))
-    for match in re.finditer(r"!?\[[^\]]+\]\[([^\]]*)\]", line):
-        label = match.group(1) or ""
-        key = _label(label)
+    index = 0
+    while index < len(line):
+        start = index + 1 if line[index] == "!" else index
+        if start >= len(line) or line[start] != "[":
+            index += 1
+            continue
+        close = _label_end(line, start + 1)
+        if close is None:
+            index += 1
+            continue
+        after = close + 1
+        if after < len(line) and line[after] == "(":
+            parsed = _inline_destination(line, after + 1)
+            if parsed is not None:
+                out.append(parsed[0])
+                index = parsed[1]
+                continue
+            index = close + 1
+            continue
+        if after < len(line) and line[after] == "[":
+            end = line.find("]", after + 1)
+            if end != -1:
+                key = _label(line[after + 1:end] or line[start + 1:close])
+                if key in definitions:
+                    out.append(definitions[key])
+                index = end + 1
+                continue
+        key = _label(line[start + 1:close])
         if key in definitions:
             out.append(definitions[key])
-    for match in re.finditer(r"!?\[(?P<label>[^\]]+)\](?![\[(])", line):
-        if _label(match.group("label")) in definitions:
-            out.append(definitions[_label(match.group("label"))])
+        index = close + 1
     return out
 
 
@@ -189,13 +305,13 @@ def _check_md_target(root: Path, info: FileInfo, by_path, present, target: str, 
                     parts.pop()
                 else:
                     return Fault(info.path, line, "page", f"a link inside the project",
-                                 "keep the link inside the project")
+                                 "keep the link inside the project", detail=target)
             else:
                 parts.append(piece)
         resolved = "/".join(parts)
         if resolved not in present or not (root / resolved).is_file():
             return Fault(info.path, line, "page", f"the file {unquote(target).split('#')[0]}",
-                         "write the file or fix the link")
+                         "write the file or fix the link", detail=target)
     if anchor:
         target_info = by_path.get(resolved)
         text = target_info.text if target_info else None
@@ -203,7 +319,7 @@ def _check_md_target(root: Path, info: FileInfo, by_path, present, target: str, 
             return None
         if unquote(anchor) not in _headings(text):
             return Fault(info.path, line, "page", f"the heading #{unquote(anchor)}",
-                         "fix the anchor or add the heading")
+                         "fix the anchor or add the heading", detail=target)
     return None
 
 
