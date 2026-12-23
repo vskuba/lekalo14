@@ -144,8 +144,8 @@ flowchart LR
 **2. Engine**
 - [ ] Reading and validating the YAML files
 - [ ] Every file has exactly one pattern; types and built-in patterns
-- [ ] Requirements: lines in text, docstring and code; forbidden lines; own check functions
-- [ ] Links in both directions; documentation pages; links inside Markdown
+- [x] Requirements: lines in text, docstring and code; forbidden lines; own check functions
+- [x] Links in both directions; documentation pages; links inside Markdown
 - [ ] Exceptions, debt, profiles, `lekalo14_check`
 - [ ] The ratchet: a description moves only towards stricter
 - [ ] Commands `check` and `map`
@@ -157,8 +157,8 @@ flowchart LR
 **4. Proof**
 - [ ] The package checks itself: strict, no debt, no exceptions
 - [ ] A test for each principle and each of the [18 attacks](docs/attacks.md)
-- [ ] A frozen sample project of format 1
-- [ ] About 1000 files in under 2 seconds
+- [x] A frozen sample project of format 1
+- [x] About 1000 files in under 2 seconds
 
 **5. Trial on real projects, version 0.x**
 - [ ] A project of agent tools: `soft` first, then `strict`
