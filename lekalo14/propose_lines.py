@@ -7,7 +7,9 @@ import ast
 import fnmatch
 from pathlib import Path
 
+from .files import Cache, FileInfo
 from .gaps import GapError, gaps_line, gaps_path
+from .judge import _imports, import_roots, resolve_import
 from .propose_groups import _key, _partner_pairs, propose_groups
 
 def propose_lines(root, files, known=()):
@@ -136,57 +138,30 @@ def _type(files):
 def _uses(root, patterns):
     """Fill uses for code from the project imports its files make today."""
     owner = {path: pattern['name'] for pattern in patterns for path in pattern['files']}
-    modules = {}
-    for path in owner:
-        stem = path[:-3] if path.endswith('.py') else path
-        stem = stem[:-9] if stem.endswith('/__init__') else stem
-        parts = stem.split('/')
-        names = ['.'.join(parts)]
-        if parts[0] in {'src', 'lib'}:
-            names.append('.'.join(parts[1:]))
-        for name in names:
-            modules.setdefault(name, []).append(path)
+    cache = Cache()
+    infos = []
+    for path in sorted(owner):
+        if not path.endswith('.py'):
+            continue
+        text = _read(Path(root) / path)
+        if text is not None:
+            infos.append(FileInfo(path=path, text=text))
+    paths = [info.path for info in infos]
+    roots = import_roots(infos, cache)
+    by_path = {info.path: info for info in infos}
     for pattern in patterns:
         if pattern['type'] != 'code':
             continue
         used = set()
         for path in pattern['files']:
-            try:
-                tree = ast.parse(_read(Path(root) / path) or '')
-            except SyntaxError:
+            info = by_path.get(path)
+            if info is None:
                 continue
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    targets = [target for alias in node.names for target in modules.get(alias.name, [])]
-                elif isinstance(node, ast.ImportFrom):
-                    targets = _import_targets(path, node, modules, owner)
-                else:
-                    continue
-                used.update(owner[target] for target in targets)
+            for _line, module in _imports(info, cache):
+                for target in resolve_import(module, path, paths, roots):
+                    used.add(owner[target])
         pattern['uses'] = sorted(used)
 
-def _import_targets(path, node, modules, owner):
-    """The project files imported by one ImportFrom, absolute or relative and at any depth."""
-    if node.level == 0:
-        base = node.module or ''
-        names = [base] if base else []
-        names += [f'{base}.{alias.name}' if base else alias.name for alias in node.names]
-        return [target for name in names for target in modules.get(name, [])]
-    base = Path(path).parent
-    for _ in range(node.level - 1):
-        base = base.parent
-    prefixes = [base / Path(*node.module.split('.'))] if node.module else [base / alias.name for alias in node.names]
-    found = []
-    for prefix in prefixes:
-        checks = [prefix] + ([prefix / alias.name for alias in node.names] if node.module else [])
-        for check in checks:
-            for suffix in ('.py', '/__init__.py'):
-                candidate = check.as_posix() + suffix
-                if candidate.startswith('./'):
-                    candidate = candidate[2:]
-                if candidate in owner:
-                    found.append(candidate)
-    return found
 
 def _pairs(patterns):
     """Fill test and tests from the pair of patterns that differs only by the test suffix."""

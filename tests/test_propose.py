@@ -336,3 +336,27 @@ def test_test_partner_below_nine_of_ten_leaves_both_fields_empty(tmp_path):
     test = next(pattern for pattern in model if pattern['type'] == 'test')
     assert code['test'] == 'none, TODO'
     assert test['tests'] == 'none, TODO'
+
+
+def test_generated_uses_finds_an_import_through_another_root(tmp_path):
+    """The generator names a pattern imported through a non-repository root."""
+    target = tmp_path / ".clacoto/tools/brand_/api"
+    source = tmp_path / ".clacoto/other/use"
+    target.mkdir(parents=True)
+    source.mkdir(parents=True)
+    paths = []
+    for name in ("a", "b", "c"):
+        (target / f"{name}.py").write_text(f"x = {name!r}\n")
+        paths.append(f".clacoto/tools/brand_/api/{name}.py")
+    for name in ("x", "y", "z"):
+        text = "from brand_.api import a\n" if name == "x" else "x = 1\n"
+        (source / f"{name}.py").write_text(text)
+        paths.append(f".clacoto/other/use/{name}.py")
+    model = propose_model(tmp_path, paths)
+    target_pattern = next(item for item in model
+                          if ".clacoto/tools/brand_/api/a.py" in item["files"])
+    source_pattern = next(item for item in model
+                          if ".clacoto/other/use/x.py" in item["files"])
+    assert target_pattern["type"] == "code"
+    assert source_pattern["type"] == "code"
+    assert target_pattern["name"] in source_pattern["uses"]

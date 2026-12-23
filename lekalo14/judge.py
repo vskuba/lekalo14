@@ -190,10 +190,9 @@ def judge_uses(root: Path, infos: list[FileInfo], config: Config,
                cache: Cache | None = None) -> list[Fault]:
     """Step 4, uses: a code file imports only its own pattern and the listed ones."""
     cache = cache or Cache()
-    by_module: dict[str, FileInfo] = {}
-    for info in infos:
-        if info.path.endswith(".py"):
-            by_module[_module_of(info.path)] = info
+    python = sorted(info.path for info in infos if info.path.endswith(".py"))
+    roots = import_roots(infos, cache)
+    by_path = {info.path: info for info in infos}
     faults: list[Fault] = []
     for info in infos:
         if info.owner is None or info.text is None or not info.path.endswith(".py"):
@@ -202,28 +201,85 @@ def judge_uses(root: Path, infos: list[FileInfo], config: Config,
         if pattern.get("type") != "code" or not isinstance(pattern.get("uses"), list):
             continue
         allowed = set(pattern["uses"]) | {info.owner}
+        seen: set[tuple[int, str]] = set()
         for line, module in _imports(info, cache):
-            target = _resolve_module(info, module, by_module)
-            if target is None or target.owner in allowed:
-                continue
-            faults.append(Fault(info.path, line, info.owner,
-                                f"imports {target.path} ({target.owner})",
-                                f"remove the import or add {target.owner} to uses", detail=target.path))
+            for target_path in resolve_import(module, info.path, python, roots):
+                target = by_path.get(target_path)
+                if target is None or target.owner in allowed \
+                        or config.patterns.get(target.owner or "", {}).get("builtin"):
+                    continue
+                if (line, target.path) in seen:
+                    continue
+                seen.add((line, target.path))
+                faults.append(Fault(info.path, line, info.owner,
+                                    f"imports {target.path} ({target.owner})",
+                                    f"remove the import or add {target.owner} to uses", detail=target.path))
     return faults
 
 
-def _module_of(path: str) -> str:
+def _base_parts(path: str) -> tuple[str, ...]:
+    """The path parts before the file name, with __init__ left out."""
     if path.endswith("/__init__.py"):
-        return path[:-len("/__init__.py")].replace("/", ".")
-    return path[:-3].replace("/", ".")
+        base = path[:-len("/__init__.py")]
+    elif path.endswith(".py"):
+        base = path[:-3]
+    else:
+        return ()
+    return tuple(part for part in base.split("/") if part)
 
 
-def _resolve_module(info: FileInfo, module: str, by_module: dict) -> FileInfo | None:
-    if module in by_module:
-        return by_module[module]
-    if module + ".__init__" in by_module:
-        return by_module[module + ".__init__"]
-    return None
+def _module_parts(module: str) -> tuple[str, ...]:
+    """The dotted parts of an imported module, without empty relative prefixes."""
+    return tuple(part for part in module.split(".") if part)
+
+
+def _matches_suffix(base: tuple[str, ...], parts: tuple[str, ...]) -> bool:
+    """Whether the module parts are the end of the file's path."""
+    if not parts or len(parts) > len(base):
+        return False
+    tail = tuple(part.lstrip(".") for part in base[-len(parts):])
+    return tail == parts
+
+
+def import_roots(infos: list[FileInfo], cache: Cache | None = None) -> set[str]:
+    """Folders the project's dotted imports prove to be import roots."""
+    cache = cache or Cache()
+    paths = sorted(info.path for info in infos if info.path.endswith(".py"))
+    bases = [(path, _base_parts(path)) for path in paths]
+    roots: set[str] = set()
+    for info in infos:
+        if not info.path.endswith(".py") or info.text is None:
+            continue
+        for _line, module in _imports(info, cache):
+            parts = _module_parts(module)
+            if len(parts) < 2:
+                continue
+            for _path, base in bases:
+                if _matches_suffix(base, parts):
+                    roots.add("/".join(base[:-len(parts)]))
+    return roots
+
+
+def resolve_import(module: str, importer: str, paths: list[str],
+                   roots: set[str]) -> list[str]:
+    """The project files one import fits: dotted by path end, bare only at a root."""
+    parts = _module_parts(module)
+    if not parts:
+        return []
+    if len(parts) > 1:
+        return sorted({path for path in paths
+                       if _matches_suffix(_base_parts(path), parts)})
+    name = parts[0]
+    folder = importer.rsplit("/", 1)[0] if "/" in importer else ""
+    candidates = {""} | roots | {folder}
+    existing = set(paths)
+    found: set[str] = set()
+    for root in candidates:
+        prefix = root + "/" if root else ""
+        for target in (prefix + name + ".py", prefix + name + "/__init__.py"):
+            if target in existing:
+                found.add(target)
+    return sorted(found)
 
 
 def _imports(info: FileInfo, cache: Cache | None = None) -> list[tuple[int, str]]:

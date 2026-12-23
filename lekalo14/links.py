@@ -9,7 +9,8 @@ from urllib.parse import unquote
 
 from .config import Fault
 from .files import Cache, FileInfo
-from .judge import _docstring_hits, _imports, _tree, _zone_text
+from .judge import (_docstring_hits, _imports, _tree, _zone_text,
+                    import_roots, resolve_import)
 
 
 def _occurrences(root: Path, info: FileInfo, pattern: dict,
@@ -422,6 +423,8 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
     by_path = {info.path: info for info in infos}
     present = set(names)
     reads = page_fingerprints(root, infos, config, cache)
+    python = sorted(info.path for info in infos if info.path.endswith(".py"))
+    roots = import_roots(infos, cache)
     faults: list[Fault] = []
     for info in infos:
         if info.owner is None or info.text is None or info.symlink_out:
@@ -463,7 +466,7 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
                                             f"run lekalo14 check --read {target}"))
                 if field_name == "tests" and target_info is not None and target_info.text is not None:
                     if target.endswith(".py"):
-                        if not _imports_target(info, target, cache):
+                        if not _imports_target(info, target, python, roots, cache):
                             faults.append(Fault(info.path, line, label,
                                                 f"the test {info.path} imports {target}",
                                                 "import the module, absolute, relative, or "
@@ -476,23 +479,11 @@ def judge_type_links(root: Path, infos: list[FileInfo], config, names: list[str]
     return faults
 
 
-def _module_names(path: str) -> set[str]:
-    """The dotted names a Python file answers to, with src and lib prefixes allowed."""
-    if path.endswith("/__init__.py"):
-        base = path[:-len("/__init__.py")].replace("/", ".")
-    else:
-        base = path[:-3].replace("/", ".")
-    names = {base}
-    for prefix in ("src.", "lib."):
-        if base.startswith(prefix):
-            names.add(base[len(prefix):])
-    return names
-
-
-def _imports_target(info: FileInfo, target: str, cache: Cache) -> bool:
+def _imports_target(info: FileInfo, target: str, paths: list[str],
+                    roots: set[str], cache: Cache) -> bool:
     """Whether the test imports the linked Python module by any accepted form."""
-    names = _module_names(target)
-    return any(module in names for _line, module in _imports(info, cache))
+    return any(target in resolve_import(module, info.path, paths, roots)
+               for _line, module in _imports(info, cache))
 
 
 def _names_target(text: str, target: str) -> bool:
