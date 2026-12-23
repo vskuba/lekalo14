@@ -1,0 +1,32 @@
+module:
+  why: A module has functions a reader can find by name.
+  files: "lekalo14/{name}.py"
+  except:
+    - "lekalo14/__init__.py"
+    - "lekalo14/__main__.py"
+  code: "def *(*"
+package_init:
+  why: The package marker only exports names.
+  files: "lekalo14/__init__.py"
+  free: yes
+main_entry:
+  why: The module entry only runs main.
+  files: "lekalo14/__main__.py"
+  free: yes
+test:
+  why: A test file has tests a reader can run by name.
+  files: "tests/test_*.py"
+  except: "tests/test_lekalo14.py"
+  code: "def test_*(*"
+docs_page:
+  why: Documentation pages are checked for links by the package itself.
+  files: "docs/*.md"
+  free: yes
+builtin_yaml:
+  why: Built-in patterns are read by the same code as project patterns.
+  files: "lekalo14/builtin/*.yaml"
+  free: yes
+format_sample:
+  why: Frozen format projects are data, not code of this package.
+  files: "tests/formats/**"
+  free: yes

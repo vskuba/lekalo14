@@ -21,5 +21,8 @@ lekalo14 = "lekalo14.cli:main"
 [tool.setuptools]
 packages = ["lekalo14"]
 
+[tool.setuptools.package-data]
+lekalo14 = ["builtin/*.yaml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

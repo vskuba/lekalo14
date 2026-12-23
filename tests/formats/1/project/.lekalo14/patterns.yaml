@@ -1,0 +1,4 @@
+tool:
+  why: Tools need a search line in the docstring.
+  files: "tools/{topic}_/{topic}_{matter?}.py"
+  docstring: "Search: *"

@@ -1,0 +1,4 @@
+lekalo:
+  why: "The pattern folder itself: its files are the only place checks may be weakened."
+  files: .lekalo14/**
+  free: yes
