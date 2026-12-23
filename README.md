@@ -4,7 +4,7 @@
 
 Status: the principles and the contract are written, the first version of the code is in progress.
 
-A small package without dependencies that gives every file of a Python project a declared pattern, checks its structure, and checks the links between patterns. One function goes into the tests and returns a list of clear errors.
+A small package (one dependency, PyYAML) that gives every file of a Python project a declared pattern, checks its structure, and checks the links between patterns. One function goes into the tests and returns a list of clear errors.
 
 - [Principles](docs/principles.md)
 - [Contract](docs/contract.md)

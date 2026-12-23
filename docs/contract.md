@@ -1,66 +1,93 @@
 # Contract — one folder, one function, three commands
 
-> A project keeps its patterns as pages in `lekalo/` and calls one function in its tests. A new page in the folder is a registered pattern; there is nothing else to register.
+> A project keeps its patterns, their links and its settings as YAML files in `.lekalo14/` and calls one function in its tests. A new file in `patterns/` is a registered pattern; there is nothing else to register.
 
 ## 1. The folder
 
-| File | What it is |
-|---|---|
-| `lekalo/<pattern>.md` | one pattern: explanation, declaration, samples |
-| `lekalo/<pattern>.py` | optional: rules that a search cannot express |
-| `lekalo/lekalo.toml` | optional: ignored files and exceptions, each with a reason |
-| `lekalo/debt.json` | written by the command: findings that were there when the project joined |
+| File | What it holds | Needed |
+|---|---|---|
+| `.lekalo14/project.yaml` | the format number and the files that are not checked, each with a reason | yes |
+| `.lekalo14/patterns/<name>.yaml` | one pattern: why, files, rules, samples | at least one |
+| `.lekalo14/links.yaml` | all links between patterns: the map of the project in one file | no |
+| `.lekalo14/exceptions.yaml` | allowed faults, each with a reason | no |
+| `.lekalo14/debt.yaml` | faults that were there when the project joined; written only by the command | no |
+| `.lekalo14/checks/<pattern>.py` | checks that a search cannot express | no |
 
-Everything that can weaken a check is in this folder, so one review rule guards it all. There are no exception marks inside the checked files.
+Any other file in the folder is an error. Everything that can weaken a check is here, so one review rule guards it all; there are no exception marks inside the checked files.
 
-## 2. A pattern
+The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10"; each field then converts its own kind. An unknown key, a repeated key, an anchor or a tag is an error with file and line.
 
-````markdown
-# tool — one command for an agent
+## 2. The files
 
-> One module, one job: a reader finds it by its name and runs it without opening the code.
+### 2.1 project.yaml
 
-```toml lekalo
-files = "tools/{topic}_/{topic}_{matter}.py"
-doc = '^Documentation: (?P<page>\w+)$ -> docs/tool/{page}.md'
-
-[[rule]]
-name = "says_what_it_does"
-in = "docstring"
-find = '^[A-Z].*\.$'
-why = "the first line is what a search shows"
-
-[[link]]
-to = "tool_test"
-path = "tools/{topic}_/{topic}_{matter}_test.py"
-why = "a tool without a test breaks unnoticed"
+```yaml
+format: 1
+ignore:
+  - files: vendor/**
+    why: third-party code, replaced as a whole
 ```
 
-```python good
-"""Read a table.
+### 2.2 patterns/tool.yaml
 
-Documentation: db_read
-"""
+```yaml
+name: tool
+why: One module, one job; a reader finds it by its name and runs it without opening the code.
+files: tools/{topic}_/{topic}_{matter?}.py
+except: tools/*/*_test.py
+doc:
+  find: '^Documentation: (?P<page>\w+)$'
+  path: docs/tool/{page}.md
+rules:
+  - name: search_line
+    in: docstring
+    find: '^Search: \S'
+    why: the search finds a tool by the words of a person who does not know its name
+    good: |
+      """Read a table.
+
+      Search: read rows of a table."""
+    bad: |
+      """Read a table."""
 ```
 
-```python bad says_what_it_does
-"""reads"""
+- `name` equals the file name. `files` and `except`: one path or a list. `{name}` is one or more of `a-z 0-9 _`, `{name?}` may be empty; the same name twice must be the same text. `*` is anything inside one folder, `**` any folders. Two patterns that match one file are an error, solved with `except`.
+- A rule has exactly one of `find` (must be present), `never` (must be absent), `check` (a function of `checks/<pattern>.py`: it gets the file and returns `(line, expected, fix)` for each fault). `^` and `$` are the ends of a line. `in`: `text` (default), `docstring` or `code` (Python without comments and strings). `advice: yes` makes the rule soft. `good` and `bad` are required, one text or a list.
+- `doc`: the page of the file; `find` is optional when the path follows from `files`.
+
+### 2.3 links.yaml
+
+```yaml
+- from: tool
+  to: tool_test
+  path: tools/{topic}_/{topic}_{matter?}_test.py
+  why: a tool without a test breaks unnoticed
+- from: service
+  find: 'port=setting\("(?P<key>[\w.]+)"\)'
+  to: setting
+  path: app/settings.py
+  text: 'Setting("{key}"'
+  back: yes
+  why: a port that no setting declares cannot be changed
 ```
-````
 
-- `files`: one path or a list. `{name}` is one or more of `a-z 0-9 _`; the same name twice must be the same text. `*` is anything inside one folder, `**` any folders. When two patterns match, the one with more fixed text does not win: it is an error, solved with `except = "…"`.
-- `[[rule]]`: `find` must be present; `never` must be absent; `check = "function"` calls that function of `lekalo/<pattern>.py`, which gets the file and returns `(line, expected, fix)` for each fault. `in` is `text` (default), `docstring` or `code` (Python without comments and strings). `soft = true` makes it advice.
-- `[[link]]`: `path` is a file of the pattern `to`, filled from the names in `files` and in the optional `find` (`(?P<key>…)`, every match is one link). Optional `text` must stand in that file. `back = true`: every file of `to` must be linked by someone.
-- `doc`: the page of the file (§ 2.1).
-- Samples: one `good` for the pattern, one `bad <rule>` for every rule.
-
-### 2.1 Links the package knows and links of the project
+`path` is a file of the pattern `to`, filled from the names in `files` and in the optional `find` (every match is one link). `text` must stand in that file. `back: yes`: every file of `to` must be linked by someone.
 
 | Link | Who declares it |
 |---|---|
-| file -> its documentation page | the package knows it; the pattern gives one line `doc`: a path (`docs/tool/{topic}_{matter}.md`), or a search in the file and the path made from it. The page must exist and must name the file or its module; several files may share a page |
-| page -> page, page -> file | the package, always on: in every `.md` of the project a relative link leads to an existing file, and its `#anchor` to an existing heading |
-| any other pair: tool -> test, service -> setting | the project, with `[[link]]`: only the project knows what belongs together |
+| file -> its documentation page | the package knows it; the pattern gives `doc`. The page must exist and name the file or its module; several files may share a page |
+| page -> page, page -> file | the package, always on: a relative link in any `.md` leads to an existing file, its `#anchor` to an existing heading |
+| any other pair | the project, in `links.yaml` |
+
+### 2.4 exceptions.yaml and debt.yaml
+
+```yaml
+- file: tools/old_/old_import.py
+  rule: tool.search_line
+  why: removed together with the old import in March
+```
+
+`debt.yaml` holds `file`, `rule`, `count`. An entry that nothing needs is an error in both.
 
 ## 3. The test
 
@@ -91,14 +118,32 @@ tools/db_/db_read.py:1 tool.doc: expected the page docs/tool/db_read.md, there i
 | `files` | every file has exactly one pattern |
 | `structure` | the rules |
 | `links` | the links, both ends |
-| `patterns` | the pages themselves: samples, dead rules, exceptions, debt |
+| `patterns` | the pattern files themselves: samples, dead rules, exceptions, debt |
 
-Without `only` all four run. A mistake that makes the answer unreliable (no patterns, a broken page, unreadable files, failed git) is returned in every profile and with any `only`. There are no profiles of one's own: two words mean the same in every project.
+Without `only` all four run. A mistake that makes the answer unreliable (no patterns, a broken pattern file, unreadable files, failed git) is returned in every profile and with any `only`. There are no profiles of one's own: two words mean the same in every project.
 
 ## 5. The commands
 
 | Command | What it does |
 |---|---|
-| `lekalo14 init` | creates `lekalo/`, a first pattern and the test; in a project that has patterns records today's findings as debt, once |
+| `lekalo14 init` | creates `.lekalo14/`, a first pattern and the test; in a project that has patterns records today's findings as debt, once |
 | `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any. `--changed`: only changed files and their linked neighbours. `--base <ref>`: also names every weakening since that commit. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path]` | patterns, number of files, links; for a path: its pattern and its neighbours |
+
+## 6. Versions: an update never breaks a project
+
+Two numbers, two meanings:
+
+| Number | What it says |
+|---|---|
+| `format` in `project.yaml` (1, 2, 3…) | by which contract these files are written and judged |
+| version of the package | which code runs; every version reads every format from 1 to its own newest |
+
+1. **Same format, same answer.** For files of one format a newer package gives the same errors. A stricter or new check, a changed meaning and a repaired check that would find more all arrive with the next `format`; until then they are printed as advice "from format N".
+2. **The project decides when to move**: `lekalo14 init --upgrade` shows what changes and what new findings appear, then rewrites the files. Nothing moves by itself.
+3. **A newer format than the package knows is one clear error**: which format is needed and that the package must be updated. It is never read by guess.
+4. **An old format is lifted in memory** step by step, 1 -> 2 -> 3, by one small function per step; the rest of the code knows only the newest format.
+5. **What is promised:** the file names and fields of § 1 and § 2, the arguments of a `check` function, `lekalo14_check(root, profile, only)`, the commands and exit codes. New arguments get defaults. The wording of an error is not promised.
+6. **Proof.** `tests/formats/<N>/` holds a small frozen project of every format with its expected errors (file, line, rule). A released folder is never edited; every version of the package must pass all of them.
+
+Format 1 is frozen with package 1.0.0. Until then (0.x) it may still change after trials on real projects.

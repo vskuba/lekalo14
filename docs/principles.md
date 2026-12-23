@@ -2,7 +2,7 @@
 
 > Every file of a project has one declared pattern, every pattern has a checked structure, and every link between patterns is checked from both ends.
 
-1. **Registry.** The patterns are the pages of one folder; a file without a pattern is an error.
+1. **Registry.** The patterns are the files of one folder; a file without a pattern is an error.
 2. **Structure and lint.** A pattern describes the structure of its files and carries the rules that check it.
 3. **Links are checked.** Rules cover the links between patterns as far as a machine can decide them.
 4. **A change pulls its neighbours.** Changing a file names the files of linked patterns to check again.
@@ -14,5 +14,5 @@
 10. **An error says what to do.** File, line, what was expected and how to fix it; never the content of the file.
 11. **A weakening is visible.** Exceptions, ignored files and old debt live in the pattern folder, each with a reason; one nothing needs is an error.
 12. **Old debt only shrinks.** Known findings are recorded when a project joins; new ones fail, and a paid one must leave the record.
-13. **A pattern is one page.** The explanation, the declaration and the samples are one file, so they cannot disagree.
+13. **A pattern is one file.** The reason, the declaration and the samples stand together, so they cannot disagree.
 14. **The package obeys itself.** Its own files have patterns and its own tests call the same function.
