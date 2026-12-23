@@ -269,8 +269,8 @@ def _fit100(line: str) -> str:
 def _match_owner(config, rel: str) -> list[str]:
     """Patterns whose files fit the path and whose except does not, project first."""
     hits = [name for name, pattern in config.patterns.items()
-            if not any(gap.match(rel) for gap in pattern.get("except", []))
-            and any(gap.match(rel) for gap in pattern.get("files", []))]
+            if not any(gap.match(rel) is not None for gap in pattern.get("except", []))
+            and any(gap.match(rel) is not None for gap in pattern.get("files", []))]
     project = [name for name in hits if not config.patterns[name].get("builtin")]
     return project or hits
 
