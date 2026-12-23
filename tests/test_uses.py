@@ -77,28 +77,28 @@ def test_import_through_another_root_is_seen(tmp_path):
     patterns = """brand:
   type: code
   why: Brand.
-  files: ".clacoto/tools/brand_/{name}.py"
+  files: ".agents/tools/shop_/{name}.py"
   test: none, no tests yet
   doc: none, no page yet
   uses: []
 other:
   type: code
   why: Others.
-  files: ".clacoto/tools/other_/{name}.py"
+  files: ".agents/tools/other_/{name}.py"
   test: none, no tests yet
   doc: none, no page yet
   uses: []
 """
     root = project(tmp_path, patterns, {
-        ".clacoto/tools/brand_/brand_api.py": "x = 1\n",
-        ".clacoto/tools/other_/from_use.py": "from brand_ import brand_api\n",
-        ".clacoto/tools/other_/dotted_use.py": "import brand_.brand_api as mod\n",
+        ".agents/tools/shop_/shop_api.py": "x = 1\n",
+        ".agents/tools/other_/from_use.py": "from shop_ import shop_api\n",
+        ".agents/tools/other_/dotted_use.py": "import shop_.shop_api as mod\n",
     })
     errors = lekalo14_check(root)
-    for path in (".clacoto/tools/other_/from_use.py",
-                 ".clacoto/tools/other_/dotted_use.py"):
+    for path in (".agents/tools/other_/from_use.py",
+                 ".agents/tools/other_/dotted_use.py"):
         assert any(error.startswith(path + ":")
-                   and "imports .clacoto/tools/brand_/brand_api.py (brand)" in error
+                   and "imports .agents/tools/shop_/shop_api.py (brand)" in error
                    for error in errors), (path, errors)
 
 
@@ -129,18 +129,18 @@ def test_bare_import_fits_same_folder_and_repository_root(tmp_path):
 
 def test_bare_import_fits_a_proven_root_but_not_an_unproven_folder(tmp_path):
     """A bare import reaches a proven import root, not an arbitrary folder."""
-    patterns = (_code("proven_target", ".clacoto/tools/api.py")
-                + _code("proven_use", ".clacoto/tools/other_/use.py")
-                + _code("brand", ".clacoto/tools/brand_/{name}.py"))
+    patterns = (_code("proven_target", ".agents/tools/api.py")
+                + _code("proven_use", ".agents/tools/other_/use.py")
+                + _code("brand", ".agents/tools/shop_/{name}.py"))
     (tmp_path / "proven").mkdir()
     root = project(tmp_path / "proven", patterns, {
-        ".clacoto/tools/api.py": "x = 1\n",
-        ".clacoto/tools/other_/use.py": "import api\n",
-        ".clacoto/tools/brand_/helper.py": "x = 1\n",
-        ".clacoto/tools/brand_/proof.py": "import brand_.helper\n",
+        ".agents/tools/api.py": "x = 1\n",
+        ".agents/tools/other_/use.py": "import api\n",
+        ".agents/tools/shop_/helper.py": "x = 1\n",
+        ".agents/tools/shop_/proof.py": "import shop_.helper\n",
     })
     errors = lekalo14_check(root)
-    assert any("imports .clacoto/tools/api.py (proven_target)" in error for error in errors), errors
+    assert any("imports .agents/tools/api.py (proven_target)" in error for error in errors), errors
     (tmp_path / "unproven").mkdir()
     root = project(tmp_path / "unproven",
                    _code("other_target", "tools/folder/api.py")
@@ -150,26 +150,26 @@ def test_bare_import_fits_a_proven_root_but_not_an_unproven_folder(tmp_path):
 
 
 def test_a_name_taken_from_a_package_fits_its_init(tmp_path):
-    """from brand_ import brand_api sees the name taken from brand_/__init__.py."""
+    """from shop_ import shop_api sees the name taken from shop_/__init__.py."""
     patterns = """brand:
   type: code
   why: Brand.
-  files: ".clacoto/tools/brand_/__init__.py"
+  files: ".agents/tools/shop_/__init__.py"
   test: none, no tests yet
   doc: none, no page yet
   uses: []
 use:
   type: code
   why: Use.
-  files: ".clacoto/tools/other_/use.py"
+  files: ".agents/tools/other_/use.py"
   test: none, no tests yet
   doc: none, no page yet
   uses: []
 """
     root = project(tmp_path, patterns, {
-        ".clacoto/tools/brand_/__init__.py": "brand_api = 1\n",
-        ".clacoto/tools/other_/use.py": "from brand_ import brand_api\n",
+        ".agents/tools/shop_/__init__.py": "shop_api = 1\n",
+        ".agents/tools/other_/use.py": "from shop_ import shop_api\n",
     })
     errors = lekalo14_check(root)
-    assert any("imports .clacoto/tools/brand_/__init__.py (brand)" in error
+    assert any("imports .agents/tools/shop_/__init__.py (brand)" in error
                for error in errors), errors

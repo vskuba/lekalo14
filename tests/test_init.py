@@ -129,11 +129,11 @@ def test_init_puts_a_deep_leftover_in_other(tmp_path):
     root = tmp_path / "leftover"
     root.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
-    (root / ".clacoto").mkdir()
-    (root / ".clacoto/.gitignore").write_text(".venv/\n")
+    (root / ".agents").mkdir()
+    (root / ".agents/.gitignore").write_text(".venv/\n")
     assert main(["init", str(root)]) == 0
     text = (root / ".lekalo14" / "patterns.yaml").read_text()
-    assert "other:" in text and ".clacoto/.gitignore" in text
-    assert not any(error.startswith(".clacoto/.gitignore")
+    assert "other:" in text and ".agents/.gitignore" in text
+    assert not any(error.startswith(".agents/.gitignore")
                    for error in lekalo14_check(root))
     assert main(["check", "--profile", "soft", str(root)]) == 0

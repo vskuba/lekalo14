@@ -188,27 +188,27 @@ def test_tests_link_accepts_imports_through_another_root(tmp_path):
     patterns = """brand:
   type: code
   why: Brand.
-  files: ".clacoto/tools/brand_/{name}.py"
-  except: ".clacoto/tools/brand_/*_test.py"
+  files: ".agents/tools/shop_/{name}.py"
+  except: ".agents/tools/shop_/*_test.py"
   test: none, no tests yet
   doc: none, no page yet
   uses: []
-brand_test:
+shop_test:
   type: test
   why: Tests.
-  files: ".clacoto/tools/brand_/{name}_test.py"
-  tests: ".clacoto/tools/brand_/{name}.py"
+  files: ".agents/tools/shop_/{name}_test.py"
+  tests: ".agents/tools/shop_/{name}.py"
   code: "def test_*(*"
 """
     cases = {
-        "from": "from brand_ import brand_api\n\ndef test_brand_api():\n    pass\n",
-        "dotted": "import brand_.brand_api as mod\n\ndef test_brand_api():\n    pass\n",
+        "from": "from shop_ import shop_api\n\ndef test_shop_api():\n    pass\n",
+        "dotted": "import shop_.shop_api as mod\n\ndef test_shop_api():\n    pass\n",
     }
     for label, text in cases.items():
         (tmp_path / label).mkdir()
         root = project(tmp_path / label, patterns, {
-            ".clacoto/tools/brand_/brand_api.py": "x = 1\n",
-            ".clacoto/tools/brand_/brand_api_test.py": text,
+            ".agents/tools/shop_/shop_api.py": "x = 1\n",
+            ".agents/tools/shop_/shop_api_test.py": text,
         })
         errors = [error for error in lekalo14_check(root) if "-> tests" in error]
         assert errors == [], (label, errors)
@@ -219,20 +219,20 @@ def test_tests_link_accepts_a_package_init_target(tmp_path):
     patterns = """brand:
   type: code
   why: Brand.
-  files: ".clacoto/tools/brand_/__init__.py"
+  files: ".agents/tools/shop_/__init__.py"
   test: none, no tests yet
   doc: none, no page yet
   uses: []
-brand_test:
+shop_test:
   type: test
   why: Tests.
-  files: ".clacoto/tools/test_{name}.py"
-  tests: ".clacoto/tools/brand_/__init__.py"
+  files: ".agents/tools/test_{name}.py"
+  tests: ".agents/tools/shop_/__init__.py"
   code: "def test_*(*"
 """
     root = project(tmp_path, patterns, {
-        ".clacoto/tools/brand_/__init__.py": "x = 1\n",
-        ".clacoto/tools/test_brand.py": "import brand_\n\ndef test_brand():\n    pass\n",
+        ".agents/tools/shop_/__init__.py": "x = 1\n",
+        ".agents/tools/test_brand.py": "import shop_\n\ndef test_brand():\n    pass\n",
     })
     errors = [error for error in lekalo14_check(root) if "-> tests" in error]
     assert errors == []
