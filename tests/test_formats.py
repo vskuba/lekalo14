@@ -15,14 +15,29 @@ def test_format_1_frozen_project():
     ]
 
 
+def test_format_1_php_file_is_judged_by_code():
+    """The PHP sample is owned and checked by its code place."""
+    faults = lekalo14_report(ROOT, only="structure")
+    assert not any(f.file.endswith(".php") for f in faults)
+    assert (ROOT / "views/index.php").is_file()
+
+
 def test_format_1_every_correct_spelling_is_accepted(tmp_path):
     """A new check of the YAML must never blame a value that was correct before."""
     folder = tmp_path / ".lekalo14"
     folder.mkdir()
-    (folder / "project.yaml").write_text("format: 1\n")
-    (folder / "patterns.yaml").write_text(
-        (ROOT.parent / "spellings" / "patterns.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    spellings = ROOT.parent / "spellings"
+    for name in ("project.yaml", "patterns.yaml", "exceptions.yaml",
+                 "debt.yaml", "validators/spot.py"):
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((spellings / name).read_text(encoding="utf-8"),
+                          encoding="utf-8")
     config, errors = config_read(tmp_path)
     assert [str(fault) for fault in errors] == []
-    assert config.patterns["one_word_list"]["uses"] == ["one_word_list"]
-    assert "http://example.org/a:b" in config.patterns["long_lists"]["why"]
+    assert [ask["name"] for ask in config.patterns["one_word_list"]["validators"]] == ["spot"]
+    assert "http://example.org/a:b" in config.patterns["long_lists"]["description"]
+    assert config.patterns["single_forms"]["requirements"]
+    assert len(config.patterns["block_forms"]["files"]) == 2
+    assert len(config.ignore) == 3
+

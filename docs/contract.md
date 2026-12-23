@@ -1,152 +1,273 @@
-# Contract — one folder, one function, three commands
+# Contract — one file, one pattern, four places
 
-> A project keeps its patterns, their links and its settings as YAML files in `.lekalo14/` and calls one function in its tests. A new entry in `patterns.yaml` is a registered pattern; there is nothing else to register.
+> A project keeps its patterns, the exceptions to them and its settings as YAML files in
+> `.lekalo14/`, its validators and helpers as small Python functions in
+> `.lekalo14/validators/` and `.lekalo14/helpers/`. One command checks every file. A pattern
+> describes one entity of the project: its key is the name of the entity (`tool`, `page`,
+> `test`), `description` is the entity which this pattern describes, and the rest says how
+> its files look. The description never becomes softer without a person's consent.
 
 ## 1. The folder
 
-Small files, each with one purpose. A person writes the first four, the command the last three; only the first two are needed.
+Small files, each with one purpose. A person writes the patterns, the exceptions and the
+validators and helpers; the command writes the debt.
 
 | File | What it holds |
 |---|---|
-| `.lekalo14/project.yaml` | the format number and what is not checked |
+| `.lekalo14/project.yaml` | the format number, the profile and the ignored paths |
 | `.lekalo14/patterns.yaml` | the patterns |
-| `.lekalo14/links.yaml` | which pattern needs which: the map of the project |
 | `.lekalo14/exceptions.yaml` | allowed faults, each with a reason |
 | `.lekalo14/debt.yaml` | old faults; written only by the command |
-| `.lekalo14/allowed.yaml` | what a person permitted to soften, with the reason |
-| `.lekalo14/read.yaml` | which version of a file its page was read against; written only by the command |
+| `.lekalo14/validators/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts |
+| `.lekalo14/helpers/<name>.py` | one helper: one function of that name, its docstring and no `BAD` |
+| `lekalo14/.lekalo14/` (inside the package) | the system folder: the same shape as a project folder — `project.yaml`, `patterns.yaml`, `validators/`, `helpers/` — shipped with the package and read by the same code |
 
-`.lekalo14/checks.py` is there only when a project has a check that YAML cannot express. When `patterns.yaml` passes about 150 lines it may be split into `patterns/<topic>.yaml`; one of the two forms, not both. Any other file is an error. Everything that can weaken a check is in this folder, so one review rule guards it all; there are no exception marks inside the checked files.
+`patterns.yaml` may be split into `patterns/<topic>.yaml` when it passes about 150 lines;
+one of the two forms, not both. Any other file is an error. The system folder inside the
+package is the same shape, and it is read by the same code: first the system configuration
+is checked against the project's `.lekalo14/`, before any project file or git history is
+touched, then the project's patterns run. System patterns run first and every matching
+pattern is judged; a project `ignore` or `except` never takes a system fault away. A symbolic link anywhere in
+`.lekalo14/` is an error, both in the present tree and in the base description. There is no `checks.py`,
+no `links.yaml`, no `read.yaml` and no `allowed.yaml`; the package no longer checks links
+between files, tracks which page was read against which file, or keeps permissions in a
+file of the project.
 
-The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An unknown or repeated key, an empty value, an anchor or a tag is an error with file and line. A comment stands on a line of its own: in `text: # *` YAML takes the line for a comment and the requirement would vanish in silence, so a `#` after a value outside quotes is an error, and where quotes are missing the error says so. Wherever a list is allowed, one value may stand without the list.
+The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An
+unknown or repeated key, an empty value, an anchor or a tag is an error with file and line.
+A comment stands on a line of its own: in `contain: # *` YAML takes the line for a comment
+and the requirement would vanish in silence, so a `#` after a value outside quotes is an
+error, and where quotes are missing the error says so. Wherever a list is allowed, one
+value may stand without the list.
 
-## 2. The files
-
-### 2.1 One language for paths and lines
-
-There are no regular expressions. A path, a required line and a link are all written as the thing itself with gaps:
-
-| Gap | Means |
-|---|---|
-| `{name}` | one or more of `a-z 0-9 _` in a path, also `A-Z . -` in a line; remembered under this name, and the same name again must be the same text |
-| `{name?}` | the same, may be empty |
-| `*` | anything inside one folder or one line |
-| `**` | any folders (paths only) |
-
-A path or a line needs fixed text besides the gaps, and two gaps never touch. A gap takes the shortest text up to what follows it. A forbidden line cannot hide in a line longer than 2000 characters: such a line is a fault where `never` is used.
-
-### 2.2 patterns.yaml
+## 2. Patterns
 
 ```yaml
 tool:
-  type: code
-  why: One module, one job; found by its name and run without opening the code
-  files: tools/{topic}_/{topic}_{matter?}.py
-  except: tools/*/*_test.py
-  docstring:
-    - "Search: *"
-    - "Documentation: {page}"
-  test: tools/{topic}_/{topic}_{matter?}_test.py
-  doc: docs/tool/{page}.md
+  description: A tool module
+  files: "app/{topic}_/{name}.py"
+  except: "app/*/*_test.py"
 
-tool_test:
-  type: test
-  why: A tool is not changed without its test
-  files: tools/{topic}_/{topic}_{matter?}_test.py
-  tests: tools/{topic}_/{topic}_{matter?}.py
+  comment:                          # what is written for people
+    contain: ["Search: *", "Documentation: *"]
+    not_contain: "TODO*"
+  code:                             # what the program does
+    contain: "def {name}(*"
+    not_contain: ["print(*", "import requests"]
+  text:                             # plain text
+    not_contain: "*http://*"
+  anywhere:                         # the file as it is, line by line
+    not_contain: "*password=*"
 
-doc:
-  type: page
-  why: One page answers one question
-  files: docs/{folder}/{name}.md
-  text: "Search: *"
+  validators: file_exists
 ```
 
 | Field | Means |
 |---|---|
-| `type` | what kind of thing it is; required (§ 2.2.1) |
-| `why` | the reason, in a sentence; required |
-| `files`, `except` | the paths of the pattern; `files` is required. A file that fits two patterns is an error |
-| `text`, `docstring`, `code` | lines that must stand in the whole file, in the docstring of the module, in Python code without comments and strings. Indentation does not matter |
-| `never` | the same three fields one level deeper: lines that must not stand there |
-| `advice` | the same fields one level deeper: missing ones are advice, not faults |
-| `empty` | `yes`: the file has no content |
-| `check` | name of a function in `checks.py`: gets the file, returns `(line, expected, fix)` for every fault; its docstring is its reason and its attribute-free constant `<NAME>_BAD` is a text it must catch |
+| `description` | the entity which this pattern describes; required |
+| `files`, `except` | the paths of the pattern; `files` is required. A file has one pattern of the project; system patterns may also name it, and every matching pattern is judged, system first. Two patterns of the project for one file are an error |
+| `comment` | every comment of the file, not only the first; in Python also module, class and function docstrings |
+| `code` | the program without comments and without the words inside quotes; quotes stay, empty |
+| `text` | the words inside quotes; in a file without code everything that is not a comment |
+| `anywhere` | the file as it is, line by line; nothing is taken apart |
+| `validators` | names of validators in `.lekalo14/validators/<name>.py`; every name is asked about every file of the pattern |
 
-#### 2.2.1 Types: what a pattern may not forget
+The place comes first, then `contain` and `not_contain` under it. A field takes one text
+or a list. Required: `description` and `files`. Everything lekalo14 reads lies in the project and in
+the installed package: the linter cannot judge an external resource, so it uses none. Two
+projects that want the same pattern copy it.
 
-A type is an abstract pattern inside the package. The project writes its own pattern of that type and must fill the fields the type demands; what the type checks is checked in every pattern of it. So a project decides how its files look, but cannot leave out in silence that code needs a test.
+The four places do not overlap. A character belongs to one of `comment`, `code` and
+`text`, or to none: comment marks, `<?php`, `#!` and Python docstring delimiters belong to
+none. Quote marks of ordinary strings belong to `code`, while the words between them
+belong to `text`; a Python docstring's words belong to `comment`. `anywhere` is not their sum: it sees a mixed line such as
+`API = "http://x"  # test`, it sees the marks and it works for every language, including
+one the package does not know.
 
-| Type | For | Fields the project must fill | Checked in every file |
-|---|---|---|---|
-| `code` | modules that do something | `test`: path of its test; `doc`: path of its page; `uses`: the patterns it may import, everything else of the project is forbidden | the page names the file and is read again when the file changes (§ 2.2.2) |
-| `test` | tests | `tests`: path of what it proves | a function `test_*` with a body |
-| `page` | Markdown | – | one title; relative links and anchors lead somewhere |
-| `config` | settings that code reads | `read_by`: the pattern that reads it | some file of that pattern names it |
-| `data` | lists, samples, fixtures | `read_by`, as above | the same |
-| `free` | the rest | – | the place only |
+The marks of a comment are taken off before a line is compared: `"""`, `/**`, a leading
+`*`, `#`, `//`, `--` and `<!--`. So `Search: *` is written the same for every language.
+A file that cannot be taken apart — an open quote, or Python that does not parse — is one
+error at its line, while `anywhere` still works on the file. A file is taken apart only when a
+line's answer depends on it: when the fixed part of the line is nowhere in the file, the answer
+is known without taking it apart, and a "cannot be taken apart" fault appears only when the
+answer needs the places.
 
-- A field that does not apply is answered, not left out: `test: none, only constants`. The answer needs a reason and is counted in `map` like an exception.
-- A pattern may demand more than its type, never less.
-- One level: a type has no parent. New types and new demands arrive only with a new format (§ 6).
+### 2.1 System patterns
 
-#### 2.2.2 A change pulls the page with it
+The package ships its own patterns in `lekalo14/.lekalo14/patterns.yaml`, read by the same
+reader as a project: `lekalo` (the `.lekalo14/**/*.yaml` files), `lekalo_test`, `package`,
+`repository`, `validator` and `helper`. They are gathered into one pattern list ahead of
+the project's patterns, and every matching pattern is judged, system first. A project
+pattern adds its demands to a system pattern; it never takes one away. The `validator` and
+`helper` patterns are the naming rules: a validator is
+`.lekalo14/validators/{subject}_{check}.py` with `BAD = *` and `def {subject}_{check}(file):`,
+never `print(*`; a helper is `.lekalo14/helpers/{subject}_{what}.py` with
+`def {subject}_{what}(*`, never `print(*`. A validator or helper written in any other shape
+is a fault of the system pattern, not of the project.
 
-For `doc` the fingerprint of the file is kept in `.lekalo14/read.yaml`. When the file changes, the page is a fault until somebody has read it again: `lekalo14 check --read <page>` records it. For Python the fingerprint is taken from the syntax without comments and spaces, so formatting asks for nothing.
+### 2.2 Languages
 
-### 2.3 links.yaml
+One table by extension, and by `#!` when the file has no extension, drives one small
+scanner. Python uses `tokenize` and `ast`.
 
-The links a type demands stand in the pattern itself; here are the others.
+| Language | Files | Places |
+|---|---|---|
+| Python | `.py`, `python` in `#!` | `comment`, `code`, `text`, `anywhere` |
+| PHP | `.php`, `php` in `#!` | `comment`, `code`, `text`, `anywhere` |
+| JavaScript, TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx` | `comment`, `code`, `text`, `anywhere` |
+| CSS | `.css` | `comment`, `code`, `text`, `anywhere` |
+| shell | `.sh`, `.bash`, `.zsh`, `sh`/`bash`/`zsh` in `#!` | `comment`, `code`, `text`, `anywhere` |
+| SQL | `.sql` | `comment`, `code`, `text`, `anywhere` |
+| YAML, TOML, ini, `.env`, systemd units, Dockerfile | `.yaml`, `.yml`, `.toml`, `.ini`, `.cfg`, `.conf`, `.env`, `.service`, `.socket`, `.timer`, `.target`, `.mount`, `.path`, `.slice`, `.scope`, `.device`, `.swap`, `.automount`, `Dockerfile`, `*.dockerfile` | `comment`, `text`, `anywhere` |
+| Markdown, HTML | `.md`, `.markdown`, `.html`, `.htm` | `comment`, `text`, `anywhere` |
+| JSON | `.json` | `text`, `anywhere`; the whole file is text |
+| unknown | anything else | `text`, `anywhere`; the whole file is text |
+
+`code` asked of a file without code is an error of the pattern that names `text` in its
+place. PHP outside `<?php ... ?>` is text. A here-document is text. `//` inside quotes is
+not a comment, and a quote inside a comment opens nothing; the sample projects prove both
+for every language.
+
+### 2.3 One language for paths and lines
+
+There are no regular expressions. A path, a required line and a forbidden line are all
+written as the thing itself with gaps:
+
+| Gap | Means |
+|---|---|
+| `{name}` | one or more of `A-Z a-z 0-9 _ -` in a path; one or more of `A-Z a-z 0-9 _ . -` in a line; remembered under this name, and the same name again must be the same text |
+| `{name?}` | the same, may be empty |
+| `*` | anything inside one folder or one line |
+| `**` | any folders (paths only) |
+
+The name of the gap itself is in small letters. A path or a line needs fixed text besides
+the gaps, and two gaps never touch. A gap takes the shortest text up to what follows it. A
+line is judged like any other, however long: the match is linear in its length. Paths
+are compared letter for letter.
+
+### 2.4 Links and submodules
+
+A link to a file inside the project is read through and judged like that file. A link to a
+folder and a submodule are owned and counted, but their content is not read. A pattern
+that asks anything of content — `contain`, `not_contain`, or a validator — and owns such
+a path is a fault; a pattern with only `description` and `files` may own it, and the
+checks counted for that path are zero. A path whose content was not read satisfies no
+demand about content. So one condition decides every such path: does the pattern ask
+anything of the content? Without a demand nothing is read and there is no fault — a
+picture, a font, a file in the wrong encoding, a file with no read rights, a link to a
+folder or a submodule. With a demand the check says what to do in the project:
 
 ```yaml
-service <-> unit: deploy/{name}.service
-service -> setting:
-  path: app/settings.py
-  line: 'Setting("{key}"*'
+pic:
+  description: A picture
+  files: "*.png"
 ```
 
-`a -> b: path`: for every file of `a` the file `path` exists and belongs to `b`. `a <-> b`: also every file of `b` is needed by some `a`. The gaps are filled with the names remembered from the path and the lines of the file; a line that occurs several times gives several links. `line` must stand in the target file. A link to a pattern of the same name is allowed.
+That pattern owns a picture without reading it. A pattern that asks for text in a
+picture answers `not a text file, so its content cannot be checked: give it its own
+pattern without demands`. An empty file is read as empty and a large file is read whole.
 
-What the package knows by itself: when the target is a Markdown page, the page must name the file or its module; and in every `.md` a relative link leads to an existing file, its `#anchor` to an existing heading.
+## 3. Validators and helpers
 
-### 2.4 exceptions.yaml and debt.yaml
+A validator is a small function about one file, in
+`.lekalo14/validators/{subject}_{check}.py`, with the function `{subject}_{check}(file)`.
+It gets one ready `file` object and returns `True` when the file is in order, or the text
+of the error. Every name in the list is asked about every file of the pattern. The main
+process never runs project Python: each used validator runs in its own child process,
+the `BAD` probes first, then the files of the pattern, with helpers loaded once per
+child and the main process reading every file's text once into its snapshot. Each line of the text is its own error, printed as the text alone after
+the file and the line. A good text says what is wrong and what to do:
+`the value '1.0.0' stands also in app/other.py on line 1: remove it from one
+of the files`. A text that brings its own `Fix:` is printed as it stands. Nothing else is an answer: `None` (a forgotten
+`return`), an empty text, a list, a generator, `False`, `0`, `1` are errors that say
+"return True or the text of the error"; compare with `is True`. A function that raises
+gives an error with file, line and Fix, not a traceback.
+
+```python
+# .lekalo14/validators/max_300_lines.py
+"""A file has at most 300 lines."""
+
+BAD = "x\n" * 301
+
+
+def max_300_lines(file):
+    """Nobody reads a long file to its end."""
+    count = len(file.text.splitlines())
+    return True if count <= 300 else f"{count} lines, at most 300"
+```
+
+The file holds the function of its name, written there (an imported name is an error that
+says so), with a docstring, and `BAD`: one text, a list of texts and mappings, or a mapping of
+paths to texts. In a mapping only the first file needs a text; later files may be empty. The system `validator`
+pattern also requires the `BAD = *` assignment and the function by name, and forbids
+`print(*`. `BAD` is a literal,
+read without running the validator file. An empty text or an empty list is an error of the
+validator. The function must return a non-empty error text for every sample; if a sample
+gets through, the error names its number and its first line. One sample is enough when the
+validator checks one thing; give one sample per thing it checks. Validators need no other
+tests: the good examples are the files of the project. `BAD` is judged through the same
+`file` object, in the validator's child process, before
+the child answers for any file of the pattern.
+
+The `file` object has exactly these names, and no others:
+
+| Name | What it is |
+|---|---|
+| `file.path` | the path of the file relative to the project root, as a `PurePosixPath`. It was absolute in an older version: `file.path.relative_to(file.root)` is now `file.path` alone, and the absolute path is `file.root / file.path` |
+| `file.root` | the root of the project |
+| `file.comment`, `file.code`, `file.text`, `file.anywhere` | the four places, the same text a pattern judges |
+| `file.find("Documentation: *")` | the text standing in place of `*` on every fitting line of the three places (marks taken off) and of the raw lines; a line found both ways counts once, in file order; several `*` give tuples |
+| `file.line("Version:")` | the number of the first line where the text stands in the raw file; with a `*` the text is read like a pattern line; not found is an error, not 0 or None |
+| `file.open("docs/a.md")` | another file of the project as the same kind of object, by a root-relative path; a missing file or a path outside the project is an error the validator author understands |
+| `file.files("app/**/*.py")` | the project files that fit, the same list `check` uses |
+
+The object cannot be written to. A file is read and taken apart once in one check, however
+many validators ask, also through `open`; a place is taken apart only when it is asked
+for. `file.find` searches the lines of the three places with their marks taken off and the
+raw lines; a line found both ways counts once, in the order of the file, and the closing
+mark is not part of the answer. `file.files` takes the same path language as `files`.
+
+A helper lives in `.lekalo14/helpers/{subject}_{what}.py`: one function per file, named
+`{subject}_{what}`, and its docstring says what it is for. The system `helper` pattern
+requires the function by name and forbids `print(*`. A validator imports it through
+the package:
+
+```python
+from ..helpers.code_hash import code_hash
+```
+
+The `.lekalo14/` folder is loaded as a package under a private name, so the relative import
+works and the project's own `helpers` package never collides with it. The package ships no
+helpers and `init` writes none. There is no limit on the number or size of validators and helpers; their names follow
+the system `validator` and `helper` patterns. An unused validator or helper is not an
+error; `map` may show it as unused. A changed helper is covered by the ratchet like a
+changed validator, because it can weaken every validator that uses it, and `map` shows
+which validators use a helper. A helper may keep an answer for one check with `functools.cache`;
+nothing survives into the next validator's child or into the next check.
+
+## 4. Data in a file
+
+A link between files is data, and the data stands in the file itself. The pattern demands
+it with `contain`; a validator takes it out and compares it. A link alone needs nothing
+more, because `contain` is the check. Machine-written data carries the line
+`generated by <name>, do not edit`; `check` never writes into a project file. The guide
+shows a page that keeps a fingerprint of the code it describes in a comment at its end:
 
 ```yaml
-tools/old_/old_import.py:
-  "Search: *": removed together with the old import in March
+page:
+  description: A page about one tool
+  files: "docs/tool/{name}.md"
+  text:
+    contain: "Search: *"
+  comment:
+    contain: "generated by page_fresh, do not edit"
+  validators: page_fresh
 ```
 
-A fault is named by what the pattern says: the line, the link (`tool -> doc`) or the check. `debt.yaml` lists in place of the reason what exactly is wrong: the target of the link, or a short fingerprint of the forbidden line. A count would let a new fault take the place of a repaired one. An entry that nothing needs is an error in both.
+## 5. The command and the checks
 
-### 2.5 Patterns the package brings
-
-They are the same in every Python project, so nobody writes them. They are kept inside the package in the same YAML and pass the same checks.
-
-| Pattern | Files | What is checked |
-|---|---|---|
-| `lekalo` | `.lekalo14/*` | the files of § 1: names, fields, kinds of values, § 2.6 |
-| `lekalo_test` | the test that calls `lekalo14_check` | there is one, and its result is compared with `[]` |
-| `page` | no files of its own: every `.md` of any pattern | relative links and anchors lead somewhere |
-| `package` | `**/__init__.py` | the place only |
-| `repository` | files whose names are fixed by git, Python and pytest: `README.md`, `LICENSE`, `.gitignore`, `pyproject.toml`, `requirements*.txt`, `pytest.ini`, `conftest.py` | the place only |
-
-A pattern of the project wins over `package` and `repository` for the same file: that is how a project asks for more. `lekalo`, `lekalo_test` and `page` cannot be replaced or switched off. The call that `lekalo_test` looks for has no `only`: a test of a part does not stand for the whole. New built-in patterns arrive only with a new format (§ 6).
-
-### 2.6 The order: each step stands on a proven one
-
-| Step | Checks | When it fails |
-|---|---|---|
-| 1 | the YAML can be read; fields, kinds and names are right; the format is known | only these errors are returned |
-| 2 | the declarations agree: every name in a link exists, every gap can be filled, every line proves itself (§ 2.1), no exception without a reason | only these errors are returned |
-| 3 | every file has one pattern; a link target is looked up in the list of project files, letter for letter, not on the disk | goes on: the other files can be judged |
-| 4 | requirements, then links | all errors together |
-| 5 | nothing is left over: dead lines, links, exceptions, debt | all errors together |
-
-Advice, never a fault: a tighter path that fits the same files (`tools/{topic}_/{name}.py` where every file repeats its topic), a pattern with one file, a pattern of code that is `free`.
-
-A step never works with something the step before has refused, so no error is a consequence of another one.
-
-## 3. The test
+`lekalo14 check` is the way to work. The test below is optional, for those who want to
+check in tests:
 
 ```python
 from lekalo14 import lekalo14_check
@@ -158,83 +279,173 @@ def test_lekalo14():
 Every string of the list is one complete error:
 
 ```text
-tools/db_/db_read.py:1 tool -> doc: expected the file docs/tool/db_read.md, there is none. Fix: write it or correct "Documentation: {page}" in this file.
+tools/db_/db_read.py:1  Search: *: add the line
 ```
 
-## 4. Profiles and kinds of checks
+The package does four things and nothing else:
 
-`lekalo14_check(root, profile="soft", only=None)`
+1. every file has one pattern of the project, and every system pattern that names it is judged too, system first;
+2. what must be in a file is there, what must not be is not, in all four places;
+3. every validator answers `True`;
+4. the patterns themselves are right, and nobody softens them without a person's consent
+   (the ratchet, exceptions with reasons, debt, the permission code of § 6).
+
+The validators of a file are asked only after all its `contain` and `not_contain` lines
+have passed, so a missing line gives one error, not two. The lines of all four places are
+asked first. The check runs in two phases: phase 1 checks the system configuration
+against the project's `.lekalo14/` only — no git, no project files — and phase 2 reads
+the project files once into a snapshot and asks each validator in its own child
+process. `check --time` prints the two phase times and the slowest validators after
+the statistics, in the same output.
+
+The package knows nothing of tests, pages, imports or links between files beyond the data a
+pattern and a validator describe. Do not pack: one statement on a line, no body behind the
+colon, a docstring for every public function. The package proves that on itself through
+its own `.lekalo14/`.
+
+## 6. Exceptions, debt and the ratchet
+
+```yaml
+tools/old_/old_import.py:
+  "Search: *": removed together with the old import in March
+```
+
+A fault is named by what the pattern says: the line (`Search: *`, `# owner: *`), the
+validator name, the ownership of the file itself or the pattern field. `debt.yaml` lists
+in place of the reason what exactly is wrong: the text of the forbidden line or the line
+that is missing. A count would let a new fault take the place of a repaired one. An entry
+that nothing needs is an error in both.
+
+A red test can be made green in two ways: repair the code or soften the rule. The second
+needs a person. The package takes the files as they are now and lists the checks twice: by
+the description before the change and by the description after it. It compares by name,
+never by number: every check held at the base as `(file, pattern, requirement)` is looked
+for in the present state. A check that is gone is a loss, whatever was added.
+
+Softer is all of this, and each is an error until a person consents:
+
+| Softer | What is lost |
+|---|---|
+| a pattern is gone | every check of the pattern |
+| `files` is narrower | the files that no longer fit |
+| `except` is wider | the files that became excepted |
+| a `contain` or `not_contain` line is gone from any of the four places | that line for the files of the pattern |
+| a validator is gone | that validator for the files of the pattern |
+| a validator or helper text changed or is gone | the old check, with the old and new text fingerprints; adding a `BAD` sample while the rest of the validator is the same is no loss, removing or changing one is |
+| a new exception | the file and the fault it permits |
+| debt grew | the new debt |
+| a file is deleted | every check of that file |
+| `format` is lower | the format itself |
+| the profile in the settings is softer | the profile itself |
+
+Adding is always free. A new pattern, even a softer one, and new files under it are no
+loss; the answer names every new pattern, its file count, and says when it demands nothing.
+A rename with the same content and the same pattern loses nothing only when the target was
+not there at the base and one target answers for one file. A file deleted while another
+file with the same content already exists is a deletion, not a rename.
+
+"Before" is what passed the last deploy. The deploy names it with
+`lekalo14 check --base <ref>`. A softening pushed to the main branch without passing that
+deploy is not "before". Without `--base`, the main branch is the early warning on a
+developer machine: a loss is a warning with the losses, the code and the two
+ways, the lock line says the deploy will not pass, and the exit code stays 0;
+the answer names the ref it compared with and says that the deploy decides by
+its own base. An unreadable earlier description is an
+error with `--base` and a warning without it. A `--base` that does not exist, or a shallow
+clone that does not hold it, is an error, never a silent pass. The first run of a project
+without any earlier description passes and says so. A commit is shown by its first 12
+characters, in the lock line too.
+
+A lost check is listed in words, and the list ends with a permission code: the first 12
+hexadecimal digits of `sha256` over the resolved base commit and the sorted losses. The
+list of changed validators and helpers holds both the old and the new text fingerprints,
+so another edit gives another code. The same losses give the same code on every machine.
+The words are junior-readable: `app/pay.py: "Search: *" is no longer checked in its
+comments (pattern tool)`; a deleted file says `app/send.py is deleted: "Search: *" is no
+longer checked`; the same requirement lost on many files is one line with the number of
+files and the first three.
+
+The warning is the last thing the command and the test print, never folded into a count.
+The command prints the losses as a `LOST` block after the statistics and the faults:
+each loss, then the two ways — put it back, or ask a person for the permission code —
+and the sentence that nothing — a new pattern, an exception, another base or an edit of
+`.lekalo14/` — clears the list. In the deploy the lock line says
+`the deploy is stopped` and the command exits 1 until the consent fits.
+
+A person puts the code in the server's deploy settings; the deploy passes it as the
+environment variable `LEKALO14_CONSENT`. The linter computes the code again. Spaces around
+the value are cut off and capitals are accepted; an empty value is no consent. If they are
+equal, the check passes and prints what was consented to. If they are not equal, the error
+shows the losses and the code for them, and the deploy stays stopped. The code is read
+nowhere else: no project file, no command option. A consent with no loss is a note, not an
+error. The code says what was consented to; the person's consent is proven by the server
+settings, which the agent cannot reach.
+The guide states this openly, together with the other two conditions: the deploy installs
+a pinned version of the package afresh, and the deploy command is not one the agent can
+change. After a successful deploy the base moves and the old code is dead.
+
+The consent check lives in one small function. A second, stricter signature may join it
+later; it is not built now.
+
+`lekalo14_check()` in project tests emits the same warning as `check` without `--base`,
+with the losses, the code and the two ways, and returns no loss errors, so
+the suite stays green. The default base there is the main branch.
+
+## 7. Profiles and commands
+
+`lekalo14_check(root, profile=None, only=None)`
 
 | Profile | Fails on | For |
 |---|---|---|
 | `soft` | every new fault of a hard rule; old debt is forgiven, advice is printed as a warning | everyday tests, joining a project |
 | `strict` | everything: debt and advice too | release, CI of a finished project |
 
+When `profile` is omitted, the project's `profile` setting is used, and `soft` when
+the setting is absent.
+
+`project.yaml` may set `profile: strict` as the project's setting; a check with no
+`--profile` uses it. A softer profile in the settings is a loss for the ratchet.
+
 | `only` | What it checks |
 |---|---|
-| `files` | every file has exactly one pattern |
-| `structure` | the rules |
-| `links` | the links, both ends |
-| `patterns` | the YAML files themselves: blind or dead lines and links, exceptions, debt |
+| `files` | every file has one project pattern, and every system pattern naming it is judged |
+| `structure` | the rules and validators |
+| `patterns` | the YAML files themselves: blind or dead lines, validators, helpers, exceptions, debt, the ratchet |
 
-Without `only` all four run. A mistake that makes the answer unreliable (no patterns, a broken pattern file, unreadable files, failed git) is returned in every profile and with any `only`. There are no profiles of one's own: two words mean the same in every project.
-
-## 5. The commands
+Without `only` all three run. A mistake that makes the answer unreliable (no patterns, a
+broken pattern file, unreadable files, failed git) is returned in every profile and with
+any `only`.
 
 | Command | What it does |
 |---|---|
-| `lekalo14 init` | reads the project and writes `.lekalo14/` and the test (§ 5.1). In a project that has it: prints proposals for files without a pattern and changes nothing |
-| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any. `--changed`: only changed files and their linked neighbours. `--base <ref>`: compare with this commit in the ratchet (§ 5.2). `--allow`: a person permits what was lost. `--pay`: removes paid debt from the record |
-| `lekalo14 map [path]` | patterns, number of files, links; for a path: its pattern and its neighbours |
+| `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing |
+| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--pay`: removes paid debt from the record |
+| `lekalo14 map [path]` | patterns, their files, and marks a pattern that checks only the place; for a path: its pattern and what it requires; may show unused validators and helpers and which validators use a helper |
 
-### 5.1 What init finds out by itself
+### 7.1 What init finds out by itself
 
 Nobody writes these files from nothing. `init` proposes, the project corrects.
 
-1. **Patterns**: files whose paths differ only in places become one path with gaps; a folder name repeated in the file name becomes the same gap.
-2. **Lines**: a beginning that stands in the files of a pattern (`Search: `, `# … — …`, `def test_`) becomes a required line.
-3. **Links**: a path that can be filled from the names of a file and exists becomes a link, in both directions when it holds in both.
-4. **Threshold**: a proposal needs at least 3 files and must hold for at least 9 of 10; the count is written beside it as a comment (`# 61 of 66`). The rest becomes debt, so the test is green at once and the list of old faults is ready.
-5. **Reasons**: a program cannot know why. `why` is written as `TODO` (a bare `?` is not readable YAML), an unknown link as `none, TODO`: advice in `soft`, a fault in `strict`, until a person or an agent answers.
+1. **Patterns**: files whose paths differ only in places become one path with gaps; a folder
+   name repeated in the file name becomes the same gap.
+2. **Lines**: a beginning that stands in the files of a pattern (`Search: `, `# … — …`,
+   `def test_`) becomes a required line under `contain` of its place.
+3. **Threshold**: a proposal needs at least 3 files and must hold for at least 9 of 10; the
+   count is written beside it as a comment (`# 61 of 66`). The rest becomes debt, so `check` passes at once and the list of old faults is ready.
+4. **Reasons**: a program cannot know why. `description` is written as `TODO`: a person
+   writes in its place the entity which this pattern describes. A line that is missing
+   becomes debt. The same project gives the same files, byte for byte. What `init` writes
+   passes steps 1 to 3 before it is written; otherwise nothing is written.
 
-The same project gives the same files, byte for byte. What `init` writes passes steps 1 to 5 before it is written; otherwise nothing is written.
-
-### 5.2 The ratchet: a description moves only towards stricter
-
-A red test can be made green in two ways: repair the code or soften the rule. The second needs a person.
-
-Every pair of a file and a requirement is one check: a line, a forbidden line, a link, a field of the type, the ownership of the file itself. The package takes the files as they are now and lists the checks twice: by the description before the change and by the description after it.
-
-| Compared | Meaning |
-|---|---|
-| a check of the old list is missing in the new one | the rule was softened: an error that names the file and the requirement |
-| a check became advice, an exception or debt; a file became `free` or ignored | the same |
-| new checks | stricter: welcome |
-| a file was deleted | its checks are gone from both lists: nothing to say |
-
-- The lists are compared, not their lengths: ten new easy checks do not pay for one that disappeared.
-- The package need not know whether `*` is softer than `Search: *`: the old check is no longer there, and that is enough. A requirement that was reworded and not softened is asked about as well; one question too many is better than one too few.
-- "Before" is the description on the main branch, because that is where a softened rule would do harm. In this order: `--base <ref>`; the default branch of the remote (`origin/HEAD`, else `origin/main`, `origin/master`); the local `main` or `master` when the work is on another branch; without all of these the commit before the last change of `.lekalo14/`. Never the upstream of a working branch and never its own last commit: a rule softened and committed would be compared with itself.
-- Three answers are not the same and are never mixed up: the main branch has no `.lekalo14/` yet (the project joins now: nothing to compare, no error); its description cannot be read (an error with the reason); there is no git history (advice in `soft`, an error in `strict`).
-- Permission: `lekalo14 check --allow "<reason>"` shows the lost checks and asks a person at the terminal; the answer is written to `.lekalo14/allowed.yaml`: the lost checks and the reason. An entry fits only these checks. Without a terminal the command writes nothing and says that a person has to run it.
-- A program cannot tell a person from an agent that types for one. So `allowed.yaml` is the one file to put under a required review (`CODEOWNERS`): then the last word is outside the reach of whoever wrote the code.
-
-The answer shows the volume: `checks: 1240 before, 1236 now: 4 lost, 0 added`.
-
-## 6. Versions: an update never breaks a project
-
-Two numbers, two meanings:
+## 8. Formats
 
 | Number | What it says |
 |---|---|
 | `format` in `project.yaml` (1, 2, 3…) | by which contract these files are written and judged |
 | version of the package | which code runs; every version reads every format from 1 to its own newest |
 
-1. **Same format, same answer.** For files of one format a newer package gives the same errors. A stricter or new check, a changed meaning and a repaired check that would find more all arrive with the next `format`; until then they are printed as advice "from format N".
-2. **The project decides when to move**: `lekalo14 init --upgrade` shows what changes and what new findings appear, then rewrites the files. Nothing moves by itself.
-3. **A newer format than the package knows is one clear error**: which format is needed and that the package must be updated. It is never read by guess.
-4. **An old format is lifted in memory** step by step, 1 -> 2 -> 3, by one small function per step; the rest of the code knows only the newest format.
-5. **What is promised:** the file names and fields of § 1 and § 2, the arguments and the answer of a `check` function, `lekalo14_check(root, profile, only)`, the commands and exit codes. New arguments get defaults. The wording of an error is not promised.
-6. **Proof.** `tests/formats/<N>/` holds a small frozen project of every format with its expected errors (file, line, name of the fault). A released folder is never edited; every version of the package must pass all of them.
-
-Format 1 is frozen with package 1.0.0. Until then (0.x) it may still change after trials on real projects.
+Format 1 is frozen with package 1.0.0. Until then (0.x) it may still change after trials on
+real projects. Before the freeze there is no older format. An unreadable earlier description
+is an error with `--base` and a warning without it. A newer format than the package knows is
+one clear error: which format is needed and that the package must be updated. It is never
+read by guess.

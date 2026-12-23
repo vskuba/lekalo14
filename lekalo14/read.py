@@ -20,9 +20,16 @@ class Fault:
     soft: bool = False
     category: str = "structure"
     detail: str = ""
+    system: bool = False
+    raw: bool = False
+    line_rule: bool = False
 
     def __str__(self) -> str:
-        return f"{self.file}:{self.line} {self.name}: expected {self.expected}. Fix: {self.fix}"
+        if self.raw:
+            return f"{self.file}:{self.line}  {self.expected}"
+        if self.line_rule:
+            return f"{self.file}:{self.line}  {self.name}: {self.fix}"
+        return f"{self.file}:{self.line}  {self.name}: expected {self.expected}. Fix: {self.fix}"
 
 
 class Text(str):
@@ -66,14 +73,25 @@ def read_yaml(path: Path):
     except OSError as exc:
         return None, [Fault(str(path), 1, "yaml", f"a readable file ({type(exc).__name__})",
                             "make the file readable")]
-    for error in _slip_scan(text, _COMMENT_SLIPS):
+    for error in _slip_scan(path, text, _COMMENT_SLIPS):
         return None, [Fault(str(path), error.line, "yaml", error.expected, error.fix)]
     value, fault = _parse_text(path, text)
     if fault is not None or not isinstance(value, (dict, type(None))):
         # Only a file that cannot be read is searched for a slip: a file YAML accepts is never blamed.
-        for error in _slip_scan(text, _SLIPS):
+        for error in _slip_scan(path, text, _SLIPS):
             return None, [Fault(str(path), error.line, "yaml", error.expected, error.fix)]
     return (value, []) if fault is None else (None, [fault])
+
+
+def _text_of_bytes(data: bytes) -> tuple[str | None, str | None]:
+    """The UTF-8 text of bytes with folded line ends, or None and what it must be instead."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, "UTF-8 text"
+    if "\x00" in text:
+        return None, "text without NUL bytes"
+    return text.replace("\r\n", "\n").replace("\r", "\n"), None
 
 
 def _parse_text(path: Path, text: str):
@@ -85,8 +103,7 @@ def _parse_text(path: Path, text: str):
     except yaml.YAMLError as exc:
         line = getattr(getattr(exc, "problem_mark", None), "line", 0) + 1
         reason = getattr(exc, "problem", None) or type(exc).__name__
-        return None, Fault(str(path), line, "yaml", f"valid YAML: {reason}",
-                           "fix the YAML, one mapping per file")
+        return None, Fault(str(path), line, "yaml", f"valid YAML: {reason}", "", raw=True)
 
 
 def _quote(value: str) -> str:
@@ -158,16 +175,25 @@ _SLIPS = (
 )
 
 
-def _slip_scan(text: str, slips) -> list[YamlFault]:
-    """The first hand slip, with the corrected line written out."""
+def _slip_scan(path: Path, text: str, slips) -> list[YamlFault]:
+    """The first hand slip whose one-line correction the YAML reader accepts."""
     for number, line in enumerate(text.splitlines(), 1):
         for pattern, expected, fix in slips:
             match = re.match(pattern, line)
             if match:
                 corrected = fix(match)
-                if corrected is not None:
+                if corrected is not None and _reads_with_line(path, text, number, corrected):
                     return [YamlFault(number, expected, f"write it as: {corrected}")]
     return []
+
+
+def _reads_with_line(path: Path, text: str, number: int, corrected: str) -> bool:
+    """Does the file read as a mapping or nothing with this one line replaced?"""
+    lines = text.splitlines()
+    lines[number - 1] = corrected
+    tail = "\n" if text.endswith("\n") else ""
+    value, fault = _parse_text(path, "\n".join(lines) + tail)
+    return fault is None and isinstance(value, (dict, type(None)))
 
 
 def _parse_events(events):

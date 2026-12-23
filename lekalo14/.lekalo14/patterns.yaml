@@ -1,0 +1,37 @@
+lekalo:
+  description: A pattern file
+  files: ".lekalo14/**/*.yaml"
+lekalo_test:
+  description: The lekalo14 test
+  files: "**/test_lekalo14.py"
+  code:
+    contain:
+      - "*lekalo14_check*"
+      - "assert lekalo14_check(*"
+      - "* == []"
+    not_contain: "*only*"
+package:
+  description: A package marker
+  files: "**/__init__.py"
+repository:
+  description: A file with a fixed name
+  files:
+    - README.md
+    - LICENSE
+    - .gitignore
+    - pyproject.toml
+    - "requirements*.txt"
+    - pytest.ini
+    - "**/conftest.py"
+validator:
+  description: A validator
+  files: ".lekalo14/validators/{subject}_{check}.py"
+  code:
+    contain: ["BAD = *", "def {subject}_{check}(*"]
+    not_contain: "*print(*"
+helper:
+  description: A helper
+  files: ".lekalo14/helpers/{subject}_{what}.py"
+  code:
+    contain: "def {subject}_{what}(*"
+    not_contain: "*print(*"

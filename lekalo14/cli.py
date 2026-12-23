@@ -2,33 +2,27 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
-import tempfile
-from collections import Counter
+import time
 from pathlib import Path
+
+from dataclasses import dataclass
 
 from .config import Fault, config_read
-from .files import Cache, assign, git_run, list_files
-from .judge import _tree, judge_requirements
-from .links import judge_links
-from .ratchet import ratchet, summary
-from .report import fault_value, lekalo14_report
+from .files import (Cache, _contentless_paths, _owner, assign, git_run, list_files)
+from .ratchet import _count, _short_ref
+from .report import Stats, check_system_config, fault_value, lekalo14_report
 
-TEST_FILE = '''"""Check that the project obeys its patterns, from any folder."""
+@dataclass
+class Lock:
+    """What the second line and the LOST block say about the base."""
 
-from pathlib import Path
-
-from lekalo14 import lekalo14_check
-
-
-def test_lekalo14():
-    """Assert the project passes its patterns, so a broken pattern fails here."""
-    assert lekalo14_check(Path(__file__).parents[1]) == []
-
-
-if __name__ == "__main__":
-    test_lekalo14()
-'''
+    result: object
+    stopped: bool
+    permitted: bool
+    provided: str | None
+    unreadable: bool = False
 
 
 def main(argv=None) -> int:
@@ -37,19 +31,18 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command")
     check = sub.add_parser("check")
     check.add_argument("root", nargs="?", default=".")
-    check.add_argument("--profile", choices=["soft", "strict"], default="soft")
-    check.add_argument("--only", choices=["files", "structure", "links", "patterns"])
+    check.add_argument("--profile", choices=["soft", "strict"], default=None)
+    check.add_argument("--only", choices=["files", "structure", "patterns"])
     check.add_argument("--changed", action="store_true")
+    check.add_argument("--time", action="store_true")
     check.add_argument("--base", metavar="REF")
     check.add_argument("--pay", action="store_true")
-    check.add_argument("--read", metavar="PAGE", action="append")
-    check.add_argument("--allow", metavar="REASON")
     init_parser = sub.add_parser("init")
     init_parser.add_argument("root", nargs="?", default=".")
     init_parser.add_argument("--upgrade", action="store_true")
     map_parser = sub.add_parser("map")
     map_parser.add_argument("path", nargs="?")
-    args = parser.parse_args(_read_args(argv))
+    args = parser.parse_args(argv)
     if args.command == "map":
         if args.path and Path(args.path).is_dir():
             return _map(Path(args.path), None)
@@ -61,31 +54,241 @@ def main(argv=None) -> int:
 
 
 def _check(root: Path, args) -> int:
-    if getattr(args, "read", None):
-        return _read(root, args.read)
-    if getattr(args, "allow", None):
-        return _allow(root, args.allow, args.base)
     if args.pay:
         _pay(root)
     cache = Cache()
-    faults = lekalo14_report(root, profile=args.profile, only=args.only,
-                             base=args.base, cache=cache)
+    start = time.perf_counter()
+    phase1_start = time.perf_counter()
+    config, phase_errors = _load_phase(root, cache)
+    phase1_end = time.perf_counter()
+    profile = args.profile or (config.profile if config is not None else "soft")
+    if phase_errors:
+        visible = _phase_faults(phase_errors, profile)
+        if visible:
+            _not_checked(visible, ".lekalo14/", cache, phase1_start, phase1_end,
+                         bool(getattr(args, "time", False)))
+            return 1
+    listing = list_files(root)
+    names, expected, git_fault = listing
+    gitlinks = getattr(listing, "gitlinks", None) or []
+    if git_fault is not None:
+        _not_checked([git_fault], ".", cache, phase1_start, phase1_end,
+                     bool(getattr(args, "time", False)))
+        return 1
+    stats = Stats()
+    faults = lekalo14_report(root, config=config, profile="strict", only=args.only,
+                             cache=cache, names=names, ratchet=False, stats=stats,
+                             expected=expected, gitlinks=gitlinks)
+    soft, faults = _soft_split(faults, profile, config)
+    lock = None
+    if not args.only:
+        from .ratchet import list_checks, ratchet_result
+        result = ratchet_result(root, args.base, config=config, names=names, cache=cache)
+        if result.after == 0:
+            result.after = len(list_checks(
+                config, names, without_content=_contentless_paths(root, names, cache)))
+        if result.ref is None and args.base is not None:
+            result.ref = args.base
+        faults.extend(_result_faults(result, args.base))
+        faults, lock = _ratchet_answer(result, faults, args.base)
     if args.changed:
         faults = _changed_only(root, faults)
-    if args.base:
-        faults = faults + [f for f in _base_faults(root, args.base) if f not in faults]
-    for fault in faults:
-        print(fault)
-    if args.profile == "soft":
-        for fault in lekalo14_report(root, profile="strict", only=args.only,
-                                     cache=cache):
-            if fault.soft:
-                print(f"warning: {fault}", file=sys.stderr)
+    end = time.perf_counter()
+    return _finish_check(faults, soft, profile, lock, args, stats, start, end,
+                         cache, phase1_start, phase1_end)
+
+
+def _finish_check(faults: list[Fault], soft: list[Fault], profile: str, lock,
+                  args, stats: Stats, start: float, end: float, cache: Cache,
+                  phase1_start: float, phase1_end: float) -> int:
+    """Print statistics, faults and the lock, and return the check exit code."""
+    if profile == "soft":
+        soft.extend(f for f in faults if f.soft and f not in soft)
+        faults = [f for f in faults if not f.soft]
+    head = _first_line(faults, stats, start, end)
+    if lock is not None:
+        head += "\n" + _lock_line(lock, args.base is not None)
+        for name, count, empty in lock.result.new_patterns:
+            tail = ", demands nothing" if empty else ""
+            head += f"\nnote      new pattern {name}: {_count(count, 'file')}{tail}"
+    if getattr(args, "time", False):
+        head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, end))
+    if lock is not None and lock.provided and not lock.result.losses and not lock.unreadable:
+        head += f"\nnote      {lock.provided} has no loss to consent to"
+    parts = [head]
+    if faults or soft:
+        lines = [str(fault) for fault in faults]
+        lines += [f"warning: {fault}" for fault in soft]
+        parts.append("\n".join(lines))
+    block = _lock_block(lock) if lock is not None else ""
+    if block:
+        parts.append(block)
+    print("\n\n".join(parts))
+    if lock is not None and lock.stopped and (lock.result.losses or lock.unreadable) \
+            and not lock.permitted:
+        return 1
     return 1 if faults else 0
 
 
+def _first_line(faults: list[Fault], stats: Stats, start: float, end: float) -> str:
+    """The statistics line: what was judged and how long it took."""
+    seconds = f"{end - start:.1f} s"
+    counts = (f"{_count(stats.files, 'file')}, {_count(stats.patterns, 'pattern')}, "
+              f"{_count(stats.validators, 'validator')}, {seconds}")
+    if not faults:
+        return f"{'OK':<8}{counts}"
+    files = len({fault.file for fault in faults})
+    noun = "file" if files == 1 else "files"
+    return f"{'FAULTS':<8}{len(faults)} in {files} {noun}; {counts}"
+
+
+def _not_checked(faults: list[Fault], place: str, cache: Cache, phase1_start: float,
+                 phase1_end: float, time_on: bool) -> None:
+    """The files were not checked: one line, the time, then the faults."""
+    head = f"FAULTS  {len(faults)} in {place}; the files were not checked"
+    if time_on:
+        head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, phase1_end))
+    print("\n\n".join([head, "\n".join(str(fault) for fault in faults)]))
+
+
+def _load_phase(root: Path, cache: Cache):
+    """Read config and run phase one against the project's .lekalo14 only."""
+    config, config_errors = config_read(root, cache)
+    phase_errors = list(config_errors)
+    if config is not None:
+        phase_errors = check_system_config(root, config, cache) + phase_errors
+    return config, phase_errors
+
+
+def _phase_faults(phase_errors: list[Fault], profile: str) -> list[Fault]:
+    """The phase-one faults visible under one profile, in stable order."""
+    faults = [e for e in phase_errors if profile == "strict" or not e.soft]
+    return sorted(faults, key=lambda f: (f.file, f.line, f.name, f.expected))
+
+
+def _soft_split(faults: list[Fault], profile: str, config):
+    """Separate soft warnings from the faults the chosen profile reports."""
+    if profile != "soft":
+        return [], faults
+    soft = [f for f in faults if f.soft]
+    kept = [f for f in faults if not f.soft and not _forgiven_by_debt(f, config)]
+    return soft, kept
+
+
+def _result_faults(result, base: str | None) -> list[Fault]:
+    """The ratchet faults that belong in the main list for this base."""
+    if base is None and result.status in ("lost", "unreadable-base"):
+        return []
+    faults = list(result.faults)
+    for fault in faults:
+        fault.category = "patterns"
+    return faults
+
+
+def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
+                end: float) -> list[str]:
+    """Phase times and the three slowest validator children, when --time is asked."""
+    lines = [f"time: phase 1 {(phase1_end - phase1_start) * 1000:.1f} ms",
+             f"time: phase 2 {(end - phase1_end) * 1000:.1f} ms"]
+    for name, ms in sorted(cache.timings, key=lambda item: item[1], reverse=True)[:3]:
+        lines.append(f"time: validator {name} {ms:.1f} ms")
+    return lines
+
+
+def _forgiven_by_debt(fault: Fault, config) -> bool:
+    """Whether soft debt forgives exactly this fault."""
+    if getattr(fault, "system", False):
+        return False
+    entry = config.debt.get(fault.file, {}).get(fault.name)
+    return entry is not None and entry[0] == fault_value(fault)
+
+
+def _ratchet_answer(result, faults, base):
+    """Apply one ratchet result: drop its faults and shape the Lock for printing."""
+    from .ratchet import consent_matches, consent_value
+    provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
+    stopped = base is not None
+    if result.losses:
+        faults = [f for f in faults if f.name not in ("ratchet", "permission")]
+        return faults, Lock(result, stopped, consent_matches(result, provided), provided)
+    if result.status == "unreadable-base":
+        faults = [f for f in faults if f.name not in ("ratchet", "permission")]
+        return faults, Lock(result, stopped, stopped and consent_matches(result, provided),
+                            provided, unreadable=True)
+    return faults, Lock(result, stopped, False, provided)
+
+
+def _lock_line(lock: Lock, explicit: bool) -> str:
+    """The second line: the rules, what is lost, what it was compared with."""
+    result = lock.result
+    rules = _count(result.after, "rule")
+    if result.status in ("no-history", "first"):
+        return f"{'lock':<8}{rules}, no earlier rules: nothing to compare with"
+    if (result.losses or lock.unreadable) and not lock.permitted:
+        count = len(result.losses) if result.losses else 1
+        word = "the deploy is stopped" if lock.stopped else "the deploy will not pass"
+        return f"{'lock':<8}{rules}, {count} LOST: {word}"
+    if lock.permitted and result.losses:
+        permitted = len(result.losses)
+    elif lock.permitted and lock.unreadable:
+        permitted = 1
+    else:
+        permitted = 0
+    middle = f"0 lost, {permitted} permitted" if permitted else "0 lost"
+    return (f"{'lock':<8}{rules}, {middle}, {result.added} added "
+            f"{_since(result, explicit)}")
+
+
+def _since(result, explicit: bool) -> str:
+    """What the lock compared with, as one short phrase."""
+    if explicit:
+        return f"since the last deploy ({_short_ref(result.ref)})"
+    ref = result.ref or ""
+    if len(ref) == 40 and all(char in "0123456789abcdef" for char in ref):
+        return f"since {_short_ref(ref)}"
+    return f"since {ref}"
+
+
+def _lock_block(lock: Lock) -> str:
+    """The last part: the LOST or permitted block, or nothing when the lock is fine."""
+    result = lock.result
+    if lock.permitted and result.losses:
+        lines = [f"permitted  {loss.detail}" for loss in result.losses]
+        lines.append(f"{'':>11}with the permission code {result.code}")
+        return "\n".join(lines)
+    if lock.permitted and lock.unreadable:
+        lines = [f"permitted  the earlier description at {_short_ref(result.ref)} cannot be read"]
+        lines.append(f"{'':>11}with the permission code {result.code}")
+        return "\n".join(lines)
+    if result.losses and not lock.permitted:
+        lines = [f"LOST    {loss.detail}" for loss in result.losses]
+        lines.extend(_lock_ways(lock, "Put it back."))
+        return "\n".join(lines)
+    if lock.unreadable and not lock.permitted:
+        reason = result.faults[0].expected if result.faults else "the description is missing"
+        lines = [f"LOST    the earlier description at {_short_ref(result.ref)} cannot be read: {reason}"]
+        lines.extend(_lock_ways(lock, "Fix the earlier description on the base branch."))
+        return "\n".join(lines)
+    return ""
+
+
+def _lock_ways(lock: Lock, first_way: str) -> list[str]:
+    """The two ways out of the LOST block, the given code, and the sentence that stays."""
+    lines = []
+    if lock.provided:
+        lines.append(f"        You gave {lock.provided}; this change needs {lock.result.code}.")
+    lines.append(f"        1. {first_way}")
+    lines.append(f"        2. Or ask a person for the permission code {lock.result.code}.")
+    if not lock.stopped:
+        lines.append(f"        This check compared with {_short_ref(lock.result.ref)}; "
+                     "the deploy decides by its own base.")
+    lines.append("        New patterns, exceptions, another base or an edit of .lekalo14/ "
+                 "do not clear this list.")
+    return lines
+
+
 def _changed_only(root: Path, faults: list[Fault]) -> list[Fault]:
-    names, git_fault = list_files(root)
+    names, _expected, git_fault = list_files(root)
     if git_fault is not None:
         return faults
     try:
@@ -95,27 +298,11 @@ def _changed_only(root: Path, faults: list[Fault]) -> list[Fault]:
             return faults
     except OSError:
         return faults
-    import os
     changed = {os.fsdecode(p) for p in diff.stdout.split(b"\0") if p}
     changed |= {os.fsdecode(p) for p in untracked.stdout.split(b"\0") if p}
     if any(path.startswith(".lekalo14/") for path in changed):
         return faults
-    config, errors = config_read(root)
-    if errors or config is None:
-        return faults
-    infos, _own = assign(root, names, config)
-    owners = {info.path: info.owner for info in infos if info.owner}
-    neighbour_patterns = set()
-    for path in changed:
-        if owners.get(path):
-            neighbour_patterns.add(owners[path])
-    for link in config.links:
-        for side in ("from", "to"):
-            if link[side] in neighbour_patterns:
-                neighbour_patterns.add(link["from"])
-                neighbour_patterns.add(link["to"])
-    keep = set(changed) | {info.path for info in infos if info.owner in neighbour_patterns}
-    return [f for f in faults if f.file in keep or f.category == "patterns"]
+    return [f for f in faults if f.file in changed or f.category == "patterns"]
 
 
 def _pay(root: Path) -> None:
@@ -123,11 +310,11 @@ def _pay(root: Path) -> None:
     config, errors = config_read(root)
     if errors or config is None or not config.debt:
         return
-    names, _fault = list_files(root)
+    names, _expected, _fault = list_files(root)
     infos, _own = assign(root, names, config)
-    req_faults, _hits = judge_requirements(root, infos, config)
-    link_faults, _hit, _t = judge_links(root, infos, config, names)
-    standing = {(f.file, f.name, fault_value(f)) for f in req_faults + link_faults}
+    from .judge import judge_requirements
+    req_faults, _hits, _asked = judge_requirements(root, infos, config)
+    standing = {(f.file, f.name, fault_value(f)) for f in req_faults}
     new_debt: dict[str, dict[str, str]] = {}
     for file, entries in sorted(config.debt.items()):
         for name, (value, _line) in sorted(entries.items()):
@@ -141,49 +328,76 @@ def _pay(root: Path) -> None:
         path.unlink()
 
 
-def _base_faults(root: Path, ref: str) -> list[Fault]:
-    """The checks lost since ref, plus the summary line."""
-    print(summary(root, ref))
-    faults = ratchet(root, ref) or []
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        base_root = Path(tmp) / "base"
-        base_root.mkdir()
-        from .ratchet import _unpack
-        if _unpack(root, ref, base_root):
-            old, old_errors = config_read(base_root)
-            new, new_errors = config_read(root)
-            if not old_errors and not new_errors and old is not None and new is not None:
-                for entry in new.ignore:
-                    if not any(e["files"] == entry["files"] for e in old.ignore):
-                        faults.append(Fault(".lekalo14/project.yaml", 1, "base",
-                                            "no new ignore", "drop the ignore or say why"))
-    return faults
-
 def _init(root: Path, upgrade: bool = False) -> int:
-    """Write the folder and the test, or only propose when it already has patterns."""
+    """Write the folder, or only propose when it already has patterns."""
     if (root / ".lekalo14" / "project.yaml").is_file():
-        if upgrade:
-            print("the newest format is in use")
-            return 0
+        return _init_existing(root, upgrade)
+    files = _propose_files(root)
+    check_errors = _probe_files(files)
+    if check_errors:
+        for fault in check_errors:
+            print(fault)
+        return 1
+    written = _write_files(root, files)
+    config, errors = config_read(root)
+    if errors or config is None:
+        for fault in errors:
+            print(fault)
+        return 1
+    names, _expected, _fault = list_files(root)
+    cache = Cache()
+    infos, _own = assign(root, names, config, cache)
+    faults = lekalo14_report(root, profile="soft")
+    debt = _debt_map(faults)
+    if debt:
+        _write_debt(root, debt)
+        written.append(".lekalo14/debt.yaml")
         config, errors = config_read(root)
         if errors or config is None:
             for fault in errors:
                 print(fault)
             return 1
-        names, _fault = list_files(root)
-        infos, _own = assign(root, names, config)
-        for info in infos:
-            if info.owner is None:
-                print(f"no pattern for {info.path}")
+    _init_summary(config, infos, written, debt)
+    return 0
+
+
+def _init_existing(root: Path, upgrade: bool) -> int:
+    """The project already has a description: upgrade, check or show owners."""
+    if upgrade:
+        config, errors = config_read(root)
+        if errors:
+            for fault in errors:
+                print(fault)
+            return 1
+        print("the newest format is in use")
         return 0
+    config, errors = config_read(root)
+    if errors or config is None:
+        for fault in errors:
+            print(fault)
+        return 1
+    names, _expected, _fault = list_files(root)
+    infos, _own = assign(root, names, config)
+    for info in infos:
+        if info.owner is None:
+            print(f"no pattern for {info.path}")
+    return 0
+
+
+def _propose_files(root: Path) -> dict[str, str]:
+    """Propose the files, or the starter folder until propose.py arrives."""
     try:
         from .propose import propose_files
-        files = propose_files(root)
+        return propose_files(root)
     except ImportError:
-        print("propose.py has not arrived yet: the folder and the test are written, "
+        print("propose.py has not arrived yet: the folder is written, "
               "the patterns come by hand for now")
-        files = _starter_files()
+        return _starter_files()
+
+
+def _probe_files(files: dict[str, str]) -> list[Fault]:
+    """Check the proposed folder in a temporary project before writing it."""
+    import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "proj"
         probe.mkdir()
@@ -194,10 +408,11 @@ def _init(root: Path, upgrade: bool = False) -> int:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
         _config, check_errors = config_read(probe)
-    if check_errors:
-        for fault in check_errors:
-            print(fault)
-        return 1
+    return check_errors
+
+
+def _write_files(root: Path, files: dict[str, str]) -> list[str]:
+    """Write the proposed files that do not exist yet and name them."""
     written = []
     for rel, text in sorted(files.items()):
         target = root / rel
@@ -206,41 +421,26 @@ def _init(root: Path, upgrade: bool = False) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         written.append(rel)
-    from .links import page_fingerprints
-    config, errors = config_read(root)
-    if errors or config is None:
-        for fault in errors:
-            print(fault)
-        return 1
-    names, _fault = list_files(root)
-    cache = Cache()
-    infos, _own = assign(root, names, config, cache)
-    reads = {page: value for page, (value, _paths) in
-             page_fingerprints(root, infos, config, cache).items()}
-    if reads:
-        import yaml
-        (root / ".lekalo14" / "read.yaml").write_text(
-            yaml.safe_dump(reads, sort_keys=True), encoding="utf-8")
-        written.append(".lekalo14/read.yaml")
-        config, errors = config_read(root)
-        if errors or config is None:
-            for fault in errors:
-                print(fault)
-            return 1
-    faults = lekalo14_report(root, profile="soft")
+    return written
+
+
+def _debt_map(faults: list[Fault]) -> dict[str, dict[str, str]]:
+    """Collect the old faults by file and name for debt.yaml."""
     debt: dict[str, dict[str, str]] = {}
     for fault in faults:
         debt.setdefault(fault.file, {})[fault.name] = fault_value(fault)
-    if debt:
-        import yaml
-        (root / ".lekalo14" / "debt.yaml").write_text(
-            yaml.safe_dump(debt, sort_keys=True), encoding="utf-8")
-        written.append(".lekalo14/debt.yaml")
-        config, errors = config_read(root)
-        if errors or config is None:
-            for fault in errors:
-                print(fault)
-            return 1
+    return debt
+
+
+def _write_debt(root: Path, debt: dict[str, dict[str, str]]) -> None:
+    """Write the old faults into debt.yaml."""
+    import yaml
+    (root / ".lekalo14" / "debt.yaml").write_text(
+        yaml.safe_dump(debt, sort_keys=True), encoding="utf-8")
+
+
+def _init_summary(config, infos, written: list[str], debt: dict) -> None:
+    """Print what init wrote and what waits for a person."""
     patterns = sum(1 for name, pattern in config.patterns.items()
                    if not pattern.get("builtin"))
     covered = sum(1 for info in infos
@@ -249,30 +449,22 @@ def _init(root: Path, upgrade: bool = False) -> int:
     print(f"patterns: {patterns}, files: {covered}")
     print(f"debt: {sum(len(entries) for entries in debt.values())} old fault(s)")
     print(f"TODO: {len(config.todo_faults)} wait for a person")
-    print("next: answer the TODO reasons, then run python -m lekalo14 check --profile strict .")
-    return 0
+    print("next: answer the TODO descriptions, then run lekalo14 check")
 
 
 def _starter_files() -> dict[str, str]:
-    """Until propose.py arrives: the folder and the test, no patterns yet."""
-    return {
-        ".lekalo14/project.yaml": "format: 1\n",
-        "tests/test_lekalo14.py": TEST_FILE,
-    }
+    """Until propose.py arrives: the folder, no patterns yet."""
+    return {".lekalo14/project.yaml": "format: 1\n"}
 
 
 def _fit100(line: str) -> str:
-    """One line, at most 100 characters: the why is cut, never wrapped."""
+    """One line, at most 100 characters: the description is cut, never wrapped."""
     return line if len(line) <= 100 else line[:99] + "…"
 
 
-def _match_owner(config, rel: str) -> list[str]:
-    """Patterns whose files fit the path and whose except does not, project first."""
-    hits = [name for name, pattern in config.patterns.items()
-            if not any(gap.match(rel) is not None for gap in pattern.get("except", []))
-            and any(gap.match(rel) is not None for gap in pattern.get("files", []))]
-    project = [name for name in hits if not config.patterns[name].get("builtin")]
-    return project or hits
+def _place_only(pattern: dict) -> bool:
+    """Whether a pattern checks the place only: no lines and no validators."""
+    return not pattern.get("requirements") and not pattern.get("validators")
 
 
 def _map(root: Path, path: str | None) -> int:
@@ -281,7 +473,7 @@ def _map(root: Path, path: str | None) -> int:
         for fault in errors:
             print(fault)
         return 1
-    names, _fault = list_files(root)
+    names, _expected, _fault = list_files(root)
     infos, _own = assign(root, names, config)
     if path:
         rel = path
@@ -290,144 +482,74 @@ def _map(root: Path, path: str | None) -> int:
                 rel = Path(path).resolve().relative_to(root.resolve()).as_posix()
             except ValueError:
                 pass
-        owners = _match_owner(config, rel)
-        if not owners:
+        owner, _captures, competing = _owner(rel, config)
+        if competing:
+            print(f"{path} fits several patterns: {', '.join(sorted(competing))}")
+            return 1
+        if owner is None:
             print(f"no pattern for {path}")
             return 1
-        if len(owners) > 1:
-            print(f"{path} fits several patterns: {', '.join(sorted(owners))}")
-            return 1
-        print(f"{path} -> {owners[0]} (type: {config.patterns[owners[0]].get('type', '')})")
-        _describe_pattern(config.patterns[owners[0]], rel)
+        print(f"{path} -> {owner}")
+        _describe_pattern(config.patterns[owner], rel)
         return 0
     for name, pattern in sorted(config.patterns.items()):
         count = sum(1 for info in infos if info.owner == name)
-        why = " ".join(str(pattern.get("why", "")).split())
-        print(_fit100(f"{name}: type={pattern.get('type', '')} files={count} why={why}"))
-    seen: set[tuple[str, str]] = set()
-    for link in config.links:
-        key = (link["from"], link["to"])
-        if key not in seen:
-            seen.add(key)
-            print(f"link: {link['from']} {'<->' if link['back'] else '->'} {link['to']}")
-    for name in sorted(config.patterns):
-        for field_name in ("test", "doc", "tests", "read_by"):
-            field = config.patterns[name].get("type_fields", {}).get(field_name)
-            if field and field.get("path") is not None and (name, field_name) not in seen:
-                seen.add((name, field_name))
-                print(f"link: {name} -> {field_name}")
+        description = " ".join(str(pattern.get("description", "")).split())
+        place = " place" if _place_only(pattern) else ""
+        print(_fit100(f"{name}: files={count}{place} description={description}"))
+    _map_unused(root, config)
     print("hint: lekalo14 map <path> says which pattern a path belongs to")
     return 0
 
 
+def _map_unused(root: Path, config) -> None:
+    """Show unused validators and helpers, and which validators use each helper."""
+    used = set()
+    for pattern in config.patterns.values():
+        used.update(ask["name"] for ask in pattern.get("validators", []))
+    validators = []
+    vfolder = root / ".lekalo14" / "validators"
+    if vfolder.is_dir():
+        validators = sorted(path.stem for path in vfolder.glob("*.py"))
+    from .modules import helper_users
+    for name in validators:
+        if name not in used:
+            print(f"unused validator: {name}")
+    hfolder = root / ".lekalo14" / "helpers"
+    if hfolder.is_dir():
+        for path in sorted(hfolder.glob("*.py")):
+            users = helper_users(root, path.stem, validators)
+            if users:
+                print(f"helper {path.stem}: used by {', '.join(users)}")
+            else:
+                print(f"unused helper: {path.stem}")
+
+
+def _shown_ask(ask: dict) -> str:
+    """One validator ask for map: its name, and its settings when it has any."""
+    if not ask["settings"]:
+        return ask["name"]
+    settings = ", ".join(f"{key}={value}" for key, value in sorted(ask["settings"].items()))
+    return f"{ask['name']} ({settings})"
+
+
 def _describe_pattern(pattern: dict, rel: str) -> None:
-    """What the file must have: lines, test, page and the rest; its own names stand in the paths."""
-    names = next(found for found in (gap.match(rel) for gap in pattern["files"]) if found is not None)
-    why = " ".join(str(pattern.get("why", "")).split())
-    print(_fit100(f"why: {why}"))
+    """What the file must have: lines, forbidden lines and validators."""
+    names = next(found for found in (gap.match(rel) for gap in pattern["files"])
+                 if found is not None)
+    description = " ".join(str(pattern.get("description", "")).split())
+    print(_fit100(f"description: {description}"))
     for requirement in pattern.get("requirements", []):
-        print(_fit100(f"requires: {requirement['zone']} {requirement['gap'].raw}"))
-    for field_name in ("test", "doc", "tests", "read_by"):
-        field = pattern.get("type_fields", {}).get(field_name)
-        if not field:
-            continue
-        if field.get("path") is not None:
-            print(_fit100(f"{field_name}: {field['path'].fill(names) or field['path'].raw}"))
-        elif field.get("pattern"):
-            print(_fit100(f"{field_name}: {field['pattern']}"))
-        elif field.get("none"):
-            print(_fit100(f"{field_name}: none, {field['none']}"))
-        else:
-            print(_fit100(f"{field_name}: none"))
-    if pattern.get("uses") is not None:
-        uses = pattern["uses"]
-        print(_fit100(f"uses: {', '.join(uses) if uses else 'none'}"))
+        kind = "not_contain" if requirement["never"] else "contain"
+        raw = requirement["gap"].raw
+        try:
+            shown = requirement["gap"].fill(names) or raw
+        except Exception:  # noqa: BLE001
+            shown = raw
+        print(_fit100(f"{requirement['place']}: {kind} {shown}"))
+    if pattern.get("validators"):
+        print(_fit100(f"validators: {', '.join(_shown_ask(ask) for ask in pattern['validators'])}"))
+    if _place_only(pattern):
+        print("place only")
 
 
-def _read_args(argv):
-    """Turn `--read a b` plus a trailing root folder into repeated --read values."""
-    raw = list(sys.argv[1:] if argv is None else argv)
-    out: list[str] = []
-    index = 0
-    while index < len(raw):
-        if raw[index] != "--read":
-            out.append(raw[index])
-            index += 1
-            continue
-        values, end = [], index + 1
-        while end < len(raw) and not raw[end].startswith("-"):
-            values.append(raw[end])
-            end += 1
-        trailing = []
-        if len(values) > 1 and Path(values[-1]).is_dir():
-            values, trailing = values[:-1], [values[-1]]
-        for value in values:
-            out.extend(["--read", value])
-        out.extend(trailing)
-        index = end
-    return out
-
-
-def _read(root: Path, pages: str | list[str]) -> int:
-    """Record that the pages were read against the current files they document."""
-    if isinstance(pages, str):
-        pages = [pages]
-    config, errors = config_read(root)
-    if errors or config is None:
-        for fault in errors:
-            print(fault)
-        return 1
-    names, _fault = list_files(root)
-    cache = Cache()
-    infos, _own = assign(root, names, config, cache)
-    from .links import page_fingerprints
-    fingerprints = dict(config.read_fingerprints)
-    failed, changed = False, False
-    reads = page_fingerprints(root, infos, config, cache, pages=set(pages))
-    for page in pages:
-        found = reads.get(page)
-        if found is None:
-            print(f"no page {page!r} in the description")
-            failed = True
-            continue
-        value, paths = found
-        fingerprints[page] = value
-        print(f"read: {page} against {', '.join(paths)}")
-        changed = True
-    if changed:
-        import yaml
-        config.folder.joinpath("read.yaml").write_text(
-            yaml.safe_dump(fingerprints, sort_keys=True), encoding="utf-8")
-    return 1 if failed else 0
-
-
-
-def _allow(root: Path, reason: str, base: str | None) -> int:
-    """Print the lost checks and, on a terminal only, permit them with a reason."""
-    lost = ratchet(root, base)
-    if lost is None:
-        print("no base to compare against")
-        return 1
-    for fault in lost:
-        print(fault)
-    if not sys.stdin.isatty():
-        print("no terminal: a person has to run this at a terminal; nothing was written")
-        return 0
-    print(f'Permit? type yes')
-    if input().strip() != "yes":
-        print("not permitted")
-        return 1
-    config, errors = config_read(root)
-    if errors or config is None:
-        for fault in errors:
-            print(fault)
-        return 1
-    import yaml
-    allowed: dict[str, dict[str, str]] = {
-        file: dict(entries) for file, entries in config.allowed.items()}
-    for fault in lost:
-        allowed.setdefault(fault.file, {})[fault.detail] = reason
-    config.folder.joinpath("allowed.yaml").write_text(
-        yaml.safe_dump(allowed, sort_keys=True), encoding="utf-8")
-    print(f"allowed: {len(lost)} check(s)")
-    return 0

@@ -1,130 +1,292 @@
-"""judge: text, docstring and code zones, never, empty, checks."""
-import subprocess
+"""The fixed-text shortcut: same answers as scanning, without taking the file apart."""
+from pathlib import Path
 
-from lekalo14.config import config_read
-from lekalo14.files import assign, list_files
-from lekalo14.judge import judge_requirements
+from lekalo14.files import FileInfo
+from lekalo14.gaps import gaps_line
+from lekalo14.judge import _judge_one, _validator_workers
+from lekalo14.view import fixed_segment
+from lekalo14.view import Cache
 
 
-def project(tmp_path, patterns, files, extra=None):
+def _req(place, raw, never=False):
+    return {"place": place, "gap": gaps_line(raw), "never": never, "line": 1}
+
+
+def _judge(tmp_path, rel, text, place, raw, never=False):
+    target = tmp_path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+    info = FileInfo(path=rel, text=text)
+    return _judge_one(tmp_path, info, {"name": "tool"}, _req(place, raw, never),
+                      Cache())
+
+
+def test_shortcut_matches_scanning_for_all_places(tmp_path):
+    """Absent fixed text: contain fails and not_contain passes, in every place."""
+    text = '"""Search: rows\n"""\ndef real():\n    pass\n'
+    for place in ("comment", "code", "text", "anywhere"):
+        faults, hit, stop = _judge(tmp_path, "tools/x.py", text, place, "TODO*", True)
+        assert faults == [] and not hit and not stop, place
+        faults, hit, stop = _judge(tmp_path, "tools/x.py", text, place, "ZZZ*", False)
+        assert len(faults) == 1 and "add the line" in faults[0].fix, place
+    # present fixed text still finds the line
+    faults, _hit, _stop = _judge(tmp_path, "tools/x.py", text, "comment", "Search: *", False)
+    assert faults == []
+    faults, _hit, _stop = _judge(tmp_path, "tools/x.py", text, "code", "def *(*", False)
+    assert faults == []
+
+
+def test_shortcut_keeps_the_take_apart_fault(tmp_path):
+    """A file that cannot be taken apart still gives its own fault."""
+    text = 'def broken(:\n    pass\n'
+    faults, _hit, stop = _judge(tmp_path, "tools/x.py", text, "code", "def *(*", False)
+    assert faults and stop, faults
+    assert "syntax" in str(faults[0]).lower() or "loads" in str(faults[0]).lower()
+
+
+def test_fixed_segment_is_the_longest_fixed_run(tmp_path):
+    """The shortcut key is the longest fixed run; a line of only gaps has none."""
+    assert fixed_segment("def *(*") == "def"
+    assert fixed_segment("Search: *") == "Search:"
+    assert fixed_segment("* *") is None
+
+
+def test_every_file_is_asked_not_only_the_first_hundred(tmp_path):
+    """Faults in the 5th, 150th and 349th of 350 files are all reported."""
+    import subprocess
     root = tmp_path / "proj"
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-    for name, text in files.items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+    (root / ".lekalo14").mkdir()
+    (root / ".lekalo14/project.yaml").write_text("format: 1\n")
+    (root / ".lekalo14/patterns.yaml").write_text(
+        'tool:\n  description: A tool module\n  files: "tools/{name}.py"\n  validators: flagged_names\n')
+    (root / ".lekalo14/validators").mkdir()
+    (root / ".lekalo14/validators/flagged_names.py").write_text(
+        '"""Flag three names."""\nBAD = "flagged"\n'
+        'FLAGGED = {"f004.py", "f149.py", "f348.py"}\n\n\n'
+        'def flagged_names(file):\n    """A few files are flagged on purpose."""\n'
+        '    if file.path.name in FLAGGED or file.text == "flagged":\n'
+        '        return "flagged on purpose"\n    return True\n')
+    (root / "tools").mkdir()
+    for index in range(350):
+        (root / f"tools/f{index:03d}.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "base"], cwd=root, check=True)
+    from lekalo14 import lekalo14_check
+    faults = lekalo14_check(root)
+    named = sorted(f.split(":")[0] for f in faults)
+    assert named == ["tools/f004.py", "tools/f149.py", "tools/f348.py"], faults
+
+
+def test_a_child_that_answers_fewer_files_is_an_error(tmp_path):
+    """When the child answers fewer files than it was asked, the check says so."""
+    from lekalo14.runner import ask_child
+
+    class ShortChild:
+        """A child that answers only one file per batch, in the real answer shape."""
+
+        name = "short_check"
+
+        def ask_many(self, items, files):
+            """Answer the first item and forget the rest."""
+            return [{"answer": True} for _ in items[:1]]
+
+    asks = [("tools/x.py", "x = 1\n"), ("tools/y.py", "y = 1\n")]
+    faults = ask_child("short_check", ShortChild(), asks, [])
+    assert len(faults) == 1
+    assert "asked 2" in faults[0].expected and "answered 1" in faults[0].expected
+
+
+def test_shortcut_never_takes_the_file_apart_when_the_fixed_part_is_absent(tmp_path):
+    """A missing fixed part is an answer: no take-apart fault, no code fault."""
+    faults, _hit, stop = _judge(tmp_path, "tools/x.py", "# Title\n\nBody.\n",
+                                "code", "def *(*")
+    assert len(faults) == 1 and "add the line" in faults[0].fix and not stop, faults
+    assert "a file with code" not in faults[0].expected
+    faults, _hit, stop = _judge(tmp_path, "docs/page.md", "# Title\n\nBody.\n",
+                                "code", "def *(*")
+    assert len(faults) == 1 and "a file with code" in faults[0].expected, faults
+    faults, _hit, stop = _judge(tmp_path, "tools/x.py", "def broken(:\n    pass\n",
+                                "code", "ZZZ*", False)
+    assert len(faults) == 1 and "add the line" in faults[0].fix, faults
+    faults, _hit, stop = _judge(tmp_path, "tools/x.py", "def broken(:\n    pass\n",
+                                "code", "TODO*", True)
+    assert faults == [] and not stop
+
+
+def _padded_project(tmp_path):
+    """Sixty owned files, half without the required comment line, each several KB."""
+    import subprocess
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     folder = root / ".lekalo14"
-    folder.mkdir(exist_ok=True)
+    folder.mkdir()
     (folder / "project.yaml").write_text("format: 1\n")
-    (folder / "patterns.yaml").write_text(patterns)
-    for name, text in (extra or {}).items():
-        (folder / name).write_text(text)
-    config, errors = config_read(folder)
-    assert errors == [], errors
-    return root, config
+    (folder / "patterns.yaml").write_text(
+        'tool:\n  description: A tool module\n  files: "tools/{name}.py"\n'
+        '  comment:\n    contain: "Search: *"\n  code:\n    contain: "def *(*"\n')
+    (root / "tools").mkdir()
+    for index in range(60):
+        header = '"""Search: tool\n"""\n' if index % 2 == 0 else ""
+        padding = "# padding\n" * 600
+        (root / f"tools/t{index:02d}.py").write_text(
+            header + padding + "def work():\n    pass\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "base"], cwd=root, check=True)
+    return root
 
 
-def judge(root, config):
-    infos, _faults = assign(root, list_files(root)[0], config)
-    return judge_requirements(root, infos, config)[0]
+def test_parallel_place_checks_match_the_serial_answer(tmp_path, monkeypatch):
+    """The forked place workers give the same faults, hits and pending as one process."""
+    import lekalo14.judge as judge
+    from lekalo14.config import config_read
+    from lekalo14.files import assign
+    from lekalo14.view import Cache
+    root = _padded_project(tmp_path)
+    config, _errors = config_read(root)
+    names = sorted((root / "tools").glob("t*.py"))
+    infos, _faults = assign(root, [name.relative_to(root).as_posix() for name in names],
+                            config, Cache())
+    monkeypatch.setattr(judge, "_place_workers", lambda infos: 1)
+    serial = judge._parallel_place_checks(root, infos, config, Cache())
+    monkeypatch.undo()
+    parallel = judge._parallel_place_checks(root, infos, config, Cache())
+    assert sorted(str(fault) for fault in parallel[0]) == sorted(str(fault) for fault in serial[0])
+    assert parallel[1] == serial[1]
+    assert [info.path for info in parallel[2]] == [info.path for info in serial[2]]
 
 
-PATTERNS = """tool:
-  why: Tools need a search line in the docstring.
-  files: "tools/{topic}_/{topic}_{matter?}.py"
-  docstring: "Search: *"
-  type: code
-  test: none, no tests yet
-  doc: none, no page yet
-  uses: []
-  never:
-    text: "*TODO*"
-"""
+def test_a_place_worker_that_fails_is_an_error_not_a_pass(tmp_path, monkeypatch):
+    """A lost place worker is named, so the check does not pass silently."""
+    import lekalo14.judge as judge
+    from lekalo14.config import config_read
+    from lekalo14.files import assign
+    from lekalo14.view import Cache
+    root = _padded_project(tmp_path)
+    config, _errors = config_read(root)
+    names = sorted((root / "tools").glob("t*.py"))
+    infos, _faults = assign(root, [name.relative_to(root).as_posix() for name in names],
+                            config, Cache())
+    def boom(_root, _chunk, _config, _cache):
+        raise RuntimeError("lost")
+    monkeypatch.setattr(judge, "_place_chunk", boom)
+    faults, _hits, _pending = judge._parallel_place_checks(root, infos, config, Cache())
+    assert len(faults) == 1 and faults[0].name == "check" and "lost place answers" in faults[0].fix
 
 
-def test_docstring_zone_requires_the_line(tmp_path):
-    """A Search line in the docstring passes; one in a comment does not."""
-    root, config = project(tmp_path, PATTERNS, {
-        "tools/db_/db_read.py": '"""Read rows.\n\nSearch: read rows.\n"""\n',
-        "tools/db_/db_bad.py": '# Search: read rows\n"""Read rows."""\n',
-    })
-    faults = judge(root, config)
-    assert [f.file for f in faults] == ["tools/db_/db_bad.py"]
-    assert faults[0].line == 1 and "Search: *" in faults[0].name
+def test_one_cache_per_child_for_the_whole_run(tmp_path):
+    """A file opened after it was judged sees the text from the request, not the disk."""
+    import subprocess
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    folder = root / ".lekalo14" / "validators"
+    folder.mkdir(parents=True)
+    (root / ".lekalo14" / "project.yaml").write_text("format: 1\n")
+    (root / ".lekalo14" / "patterns.yaml").write_text(
+        'tool:\n  description: A tool module\n  files: "tools/{name}.py"\n'
+        "  validators: shared_view\n")
+    (folder / "shared_view.py").write_text(
+        '"""Shared view."""\nBAD = "nope"\n\n\n'
+        "def shared_view(file):\n"
+        '    """See whether the child kept the text it was given."""\n'
+        '    if "MARKER" in file.open("tools/b.py").anywhere:\n'
+        '        return "cached"\n'
+        '    return "disk"\n')
+    tools = root / "tools"
+    tools.mkdir()
+    (tools / "a.py").write_text("x = 1\n")
+    (tools / "b.py").write_text("y = 2\n")
+    from lekalo14.runner import ValidatorChild, ask_child
+    child = ValidatorChild(root, "shared_view", 60).start()
+    try:
+        faults = ask_child("shared_view", child,
+                           [("tools/b.py", "MARKER\n"), ("tools/a.py", "x = 1\n")],
+                           ["tools/a.py", "tools/b.py"])
+    finally:
+        child.close()
+    assert {fault.file for fault in faults} == {"tools/a.py", "tools/b.py"}
+    assert all("cached" in fault.expected for fault in faults)
 
 
-def test_never_line_names_the_line_it_stands_on(tmp_path):
-    """A forbidden line reports the line it stands on, not line 1."""
-    root, config = project(tmp_path, PATTERNS, {
-        "tools/db_/db_read.py": '"""Read rows.\n\nSearch: read rows.\n"""\n# TODO fix\n',
-    })
-    faults = judge(root, config)
-    assert [(f.file, f.line, f.name) for f in faults] == [
-        ("tools/db_/db_read.py", 5, "*TODO*")]
+def test_many_files_use_several_children_with_the_same_answers(tmp_path, monkeypatch):
+    """One validator in several children answers the same faults, in the same order."""
+    import subprocess
+    from lekalo14 import lekalo14_check
+    from lekalo14 import judge
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (root / ".lekalo14/validators").mkdir(parents=True)
+    (root / ".lekalo14/project.yaml").write_text("format: 1\n")
+    (root / ".lekalo14/patterns.yaml").write_text(
+        'tool:\n  description: A tool module\n  files: "tools/{name}.py"\n'
+        '  validators: flagged_names\n')
+    (root / ".lekalo14/validators/flagged_names.py").write_text(
+        '"""Flag every third file."""\nBAD = "flagged"\n\n\n'
+        'def flagged_names(file):\n    """Flag every third file."""\n'
+        '    if file.text == "flagged" or file.path.name in {f"f{i:03d}.py" for i in range(0, 45, 3)}:\n'
+        '        return "flagged on purpose"\n    return True\n')
+    (root / "tools").mkdir()
+    for index in range(45):
+        (root / f"tools/f{index:03d}.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    monkeypatch.setattr(judge, "_validator_workers", lambda total: 1)
+    one = lekalo14_check(root)
+    monkeypatch.setattr(judge, "_validator_workers", lambda total: 3)
+    several = lekalo14_check(root)
+    assert len(one) == 15, one
+    assert one == several
 
 
-def test_code_zone_ignores_comments_and_strings(tmp_path):
-    """Code requirements do not see words in comments or strings."""
-    patterns = """tool:
-  why: Tools define tests.
-  files: "tools/{topic}_/{topic}_{matter?}.py"
-  code: "def test_*(*"
-  type: test
-  tests: none, proves a tool
-"""
-    root, config = project(tmp_path, patterns, {
-        "tools/db_/db_read.py": '# def test_x(:\n"""def test_x(:"""\ndef real():\n    pass\n',
-    })
-    assert len(judge(root, config)) == 1
+def test_validator_workers_needs_enough_asks_and_text(tmp_path):
+    """Few asks or little text is one child; enough of both is several."""
+    key = ("check_00", ())
+    small = [(key, [("app/f.py", "x = 1\n")] * 39, {})]
+    assert _validator_workers(small) == 1
+    thin = [(key, [("app/f.py", "x = 1\n")] * 40, {})]
+    assert _validator_workers(thin) == 1
+    heavy = [(key, [("app/f.py", "x" * 6000 + "\n")] * 40, {})]
+    assert _validator_workers(heavy) > 1
 
 
-def test_empty_pattern_and_check_function(tmp_path):
-    """An empty pattern wants no content; a check returns its own faults."""
-    patterns = """marker:
-  why: Marks a package.
-  type: free
-  files: "**/__init__.py"
-  empty: yes
-tool:
-  why: Tools are checked by a function.
-  files: "tools/{topic}_/{topic}_{matter?}.py"
-  check: spot_it
-  type: code
-  test: none, no tests yet
-  doc: none, no page yet
-  uses: []
-"""
-    root, config = project(tmp_path, patterns, {
-        "pkg/__init__.py": "x = 1\n",
-        "tools/db_/db_read.py": "BAD\n",
-    }, extra={"checks.py": (
-        'def spot_it(path):\n    """Spot the bad word."""\n'
-        '    return [(1, "no BAD word", "remove it")] if "BAD" in path.read_text() else []\n'
-        'spot_it_BAD = "BAD"\n')})
-    faults = judge(root, config)
-    assert {(f.file, f.name) for f in faults} == {
-        ("pkg/__init__.py", "empty"), ("tools/db_/db_read.py", "spot_it")}
-
-
-def test_a_name_of_the_path_is_the_same_text_in_a_line(tmp_path):
-    """`order_item_send.py` in `order_item_` must hold `def order_item_send(`, no other function."""
-    patterns = """tool:
-  why: The function is called like its file.
-  files: "app/{topic}_/{topic}_{matter}.py"
-  code: "def {topic}_{matter}(*"
-  type: free
-unit:
-  why: A unit is called like its file.
-  files: "deploy/{name}.service"
-  text: "Description={name} *"
-  type: free
-"""
-    root, config = project(tmp_path, patterns, {
-        "app/order_item_/order_item_send.py": "def order_item_send():\n    return 1\n",
-        "app/order_/order_send.py": "def other_name():\n    return 1\n",
-        "deploy/order.service": "Description=wrong one\n"})
-    faults = judge(root, config)
-    assert [(fault.file, fault.expected) for fault in faults] == [
-        ("app/order_/order_send.py", "a line matching 'def order_send(*'"),
-        ("deploy/order.service", "a line matching 'Description=order *'")]
+def test_a_validators_time_is_wall_time_not_the_sum_of_children(tmp_path, monkeypatch, capsys):
+    """A validator's number never exceeds the whole run, however many children answered."""
+    import re
+    import subprocess
+    import time
+    import lekalo14.judge as judge
+    from lekalo14.cli import main
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    folder = root / ".lekalo14"
+    (folder / "validators").mkdir(parents=True)
+    (folder / "project.yaml").write_text("format: 1\n")
+    (folder / "patterns.yaml").write_text(
+        'tool:\n  description: A tool module\n  files: "tools/{name}.py"\n'
+        "  validators: slow_check\n")
+    (folder / "validators/slow_check.py").write_text(
+        '"""Slow validator."""\nimport time\n\nBAD = "flagged"\n\n\n'
+        'def slow_check(file):\n'
+        '    """Take a short while for every file."""\n'
+        '    time.sleep(0.02)\n'
+        '    if file.text == "flagged":\n'
+        '        return "flagged on purpose"\n'
+        '    return True\n')
+    (root / "tools").mkdir()
+    for index in range(60):
+        (root / f"tools/t{index:02d}.py").write_text("x = 1\n" * 800, encoding="utf-8")
+    monkeypatch.setattr(judge.os, "cpu_count", lambda: 4)
+    started = time.perf_counter()
+    code = main(["check", "--time", str(root)])
+    elapsed = (time.perf_counter() - started) * 1000.0
+    out = capsys.readouterr().out
+    shown = [float(number) for number in
+             re.findall(r"time: validator slow_check ([0-9.]+) ms", out)]
+    assert code == 0 and shown
+    assert max(shown) <= elapsed

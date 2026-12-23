@@ -7,8 +7,8 @@ from functools import lru_cache
 
 GAP = re.compile(r'\{([^{}]*)\}|(\*\*/)|(\*\*)|(\*)')
 NAME = re.compile(r'[a-z][a-z0-9_]*')
+FIXED = re.compile(r'\w|[^\s\w/.]')
 STARS = 4
-LONG = 2000
 
 
 class GapError(ValueError):
@@ -31,10 +31,10 @@ class Gaps:
     def lines(self, text: str) -> list[tuple[int, dict[str, str]]]:
         """Every fitting line as (number, names); indentation and trailing spaces do not matter.
 
-        A line longer than LONG is not read: `gaps_long_lines` names it for the caller.
+        Every line is read; the match is linear in the line's length.
         """
         rows = ((number, self.match(line.strip()))
-                for number, line in enumerate(text.splitlines(), 1) if len(line) <= LONG)
+                for number, line in enumerate(text.splitlines(), 1))
         return [(number, names) for number, names in rows if names is not None]
 
     def fill(self, names: dict[str, str]) -> str | None:
@@ -45,13 +45,13 @@ class Gaps:
 
 
 def gaps_path(raw: str) -> Gaps:
-    """Compile a path: names are `a-z 0-9 _`, `*` stays inside a folder, `**` is any folders."""
+    """Compile a path: names are letters, digits, `_` and `-`, `*` stays inside a folder, `**` is any folders."""
     parts = raw.split('/')
     if any(part in ('', '.', '..') for part in parts) or '\\' in raw:
         raise GapError(f'{raw!r}: write a path from the project root, with single slashes')
     if any('**' in part and part != '**' for part in parts):
         raise GapError(f'{raw!r}: `**` stands alone between slashes')
-    return _gaps_compile(raw, name='[a-z0-9_]', star='[^/]*')
+    return _gaps_compile(raw, name='[A-Za-z0-9_-]', star='[^/]*')
 
 
 def gaps_line(raw: str) -> Gaps:
@@ -73,11 +73,6 @@ def gaps_bind(gap: Gaps, names: tuple[tuple[str, str], ...]) -> Gaps:
     return gap if raw == gap.raw else gaps_line(raw)
 
 
-def gaps_long_lines(text: str) -> list[int]:
-    """Numbers of the lines too long to judge: a forbidden line could hide in one."""
-    return [number for number, line in enumerate(text.splitlines(), 1) if len(line) > LONG]
-
-
 def _gaps_compile(raw: str, name: str, star: str) -> Gaps:
     """Turn the text into one regular expression that never tries a choice twice.
 
@@ -88,7 +83,7 @@ def _gaps_compile(raw: str, name: str, star: str) -> Gaps:
     ends = [gap.start() for gap in found[1:]] + [len(raw)]
     after = [raw[gap.end():end] for gap, end in zip(found, ends)]
     head = raw[:found[0].start()] if found else raw
-    if not re.search(r'\w|[^\s\w/.]', head + ''.join(after)):
+    if not FIXED.search(head + ''.join(after)):
         raise GapError(f'{raw!r}: needs some fixed text besides the gaps')
     names: list[str] = []
     out, opened = re.escape(head), 0

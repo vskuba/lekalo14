@@ -1,0 +1,10 @@
+format: 1
+ignore:
+  - files: vendor/**
+    description: vendored code
+  - files: ["build/**", "dist/**"]
+    description: generated output
+  - files:
+      - "*.log"
+      - "*.tmp"
+    description: logs and temp files

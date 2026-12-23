@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lekalo14"
 version = "0.1.0"
-description = "Declared file patterns, their structure and the links between them, checked by one function in the tests"
+description = "Declared file patterns and system patterns, lines, validators and helpers, checked by one command"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -22,7 +22,7 @@ lekalo14 = "lekalo14.cli:main"
 packages = ["lekalo14"]
 
 [tool.setuptools.package-data]
-lekalo14 = ["builtin/*.yaml"]
+lekalo14 = [".lekalo14/*.yaml", ".lekalo14/*/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

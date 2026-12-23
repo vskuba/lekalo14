@@ -7,6 +7,8 @@ from pathlib import Path
 
 from .gaps import GapError, gaps_path
 
+_PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+
 def propose_groups(paths):
     """Group paths whose shape is the same and give each group one path with gaps.
 
@@ -168,7 +170,7 @@ def _segments(values, gap):
     """A fixed suffix stays, the rest becomes the gap; a bad segment becomes a star."""
     suffix = _common_suffix(values)
     keep = [value[:-len(suffix)] if suffix else value for value in values]
-    bad = sum(1 for value in keep if any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_' for ch in value))
+    bad = sum(1 for value in keep if any(ch not in _PATH_CHARS for ch in value))
     if bad * 10 > len(values) or any(not value for value in keep):
         return '*' + suffix if suffix else '*'
     return '{' + gap + '}' + suffix
@@ -191,10 +193,10 @@ def _stem_template(stems, split):
             return prefix + '{topic}_{matter?}' + suffix
     if len(set(stems)) == 1:
         fixed = stems[0]
-        if any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_' for ch in fixed):
+        if any(ch not in _PATH_CHARS for ch in fixed):
             return prefix + '*' + suffix
         return prefix + fixed + suffix
-    bad = sum(any(ch not in 'abcdefghijklmnopqrstuvwxyz0123456789_' for ch in stem) for stem in stems)
+    bad = sum(any(ch not in _PATH_CHARS for ch in stem) for stem in stems)
     if bad * 10 > len(stems) or any(not stem for stem in stems):
         return prefix + '*' + suffix
     return prefix + '{name}' + suffix

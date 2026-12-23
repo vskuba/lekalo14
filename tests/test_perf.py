@@ -6,7 +6,7 @@ from lekalo14 import lekalo14_check
 
 
 def test_thousand_files_under_two_seconds(tmp_path):
-    """1000 files, one free pattern: the whole check stays under 2 seconds."""
+    """1000 files, one place pattern: the whole check stays under 2 seconds."""
     root = tmp_path / "proj"
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
@@ -18,10 +18,33 @@ def test_thousand_files_under_two_seconds(tmp_path):
     folder.mkdir()
     (folder / "project.yaml").write_text("format: 1\n")
     (folder / "patterns.yaml").write_text(
-        "source:\n  why: Source files.\n  files: 'src/**/*.py'\n  type: free\n")
+        "source:\n  description: Source files.\n  files: 'src/**/*.py'\n")
     started = time.perf_counter()
     assert lekalo14_check(root) == []
     assert time.perf_counter() - started < 2.0
+
+
+def test_three_thousand_code_files_under_three_seconds(tmp_path):
+    """3000 code files with a docstring line each check in under 3 seconds."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    for topic in range(30):
+        folder = root / f"tools/topic{topic}_"
+        folder.mkdir(parents=True)
+        for index in range(100):
+            (folder / f"topic{topic}_file{index}.py").write_text(
+                f'"""Search: tool {index}.\n"""\n')
+    folder = root / ".lekalo14"
+    folder.mkdir()
+    (folder / "project.yaml").write_text("format: 1\n")
+    (folder / "patterns.yaml").write_text(
+        "tool:\n  description: Tools.\n"
+        "  files: \"tools/{topic}_/{topic}_{name}.py\"\n"
+        '  comment:\n    contain: "Search: *"\n')
+    started = time.perf_counter()
+    assert lekalo14_check(root) == []
+    assert time.perf_counter() - started < 3.0
 
 
 def _committed_project(root, patterns, files):
@@ -42,35 +65,19 @@ def _committed_project(root, patterns, files):
 
 
 def test_each_file_is_parsed_at_most_once(tmp_path, monkeypatch):
-    """One run parses every file once: docstring, fingerprint, uses and links share the tree."""
+    """One run parses every file once: docstring and code share the cached tree."""
     import ast
     from lekalo14.cli import main
     root = tmp_path / "proj"
     patterns = """code:
-  type: code
-  why: Code needs search.
+  description: Code needs search.
   files: "app/{name}.py"
-  docstring: "Search: *"
-  test: "app/{name}_test.py"
-  doc: "docs/{name}.md"
-  uses: []
-test:
-  type: test
-  why: Tests prove code.
-  files: "app/{name}_test.py"
-  code: "def test_*(*"
-  tests: "app/{name}.py"
-docs_page:
-  type: page
-  why: Pages describe code.
-  files: "docs/{name}.md"
+  comment:
+    contain: "Search: *"
 """
     files = {}
     for name in ("a", "b", "c"):
         files[f"app/{name}.py"] = f'"""Topic {name}.\n\nSearch: {name}\n"""\n'
-        files[f"app/{name}_test.py"] = (
-            f"import app.{name}\n\ndef test_{name}():\n    assert True\n")
-        files[f"docs/{name}.md"] = f"# Page {name}\n\nSee `app/{name}.py`.\n"
     _committed_project(root, patterns, files)
     lines = (root / "app/a.py").read_text()
     lines2 = (root / "app/b.py").read_text()
@@ -92,7 +99,7 @@ docs_page:
 def test_git_process_count_does_not_depend_on_file_count(tmp_path, monkeypatch):
     """The base description costs a constant number of git processes however many files."""
     from lekalo14 import lekalo14_check
-    patterns = "tool:\n  type: free\n  why: Tools.\n  files: 'tools/**'\n"
+    patterns = "tool:\n  description: Tools.\n  files: 'tools/**'\n"
 
     def make(name, count):
         root = tmp_path / name

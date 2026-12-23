@@ -1,29 +1,65 @@
 # Every correct way to write a value. A version of the package that blames a line here is wrong.
 one_word_list:
-  type: code
-  why: A list of one word needs no quotes.
+  description: A tool module
   files: tools/{topic}_/{topic}_{name}.py
   except: [tools/old_/old_one.py]
-  docstring: "Search: *"
-  test: tests/test_{topic}_{name}.py
-  doc: none, the code says it all
-  uses: [one_word_list]
+  comment:
+    contain: "Search: *"
+  validators: [spot]
 long_lists:
-  type: code
-  why: >
-    Free text of several lines: a colon, a page http://example.org/a:b,
-    -a dash, @a name and 100% of the signs are only text here.
+  description: >
+    A module: free text of several lines: a colon, a page http://example.org/a:b,
+    - a dash, @a name and 100% of the signs are only text here.
   files:
     - "lib/{name}.py"
     - 'app/{name}.py'
   except: ["lib/old.py", app/old.py]
-  test: none, "a word in quotes" stays text
-  doc: docs/{name}.md
-  uses: [one_word_list, long_lists]
-empty_list:
-  type: code
-  why: 'Single quotes: a colon inside'
-  files: "bin/{name}.py"
-  test: none, tried by hand
-  doc: none, small
-  uses: []
+  comment:
+    contain:
+      - "Search: *"
+      - "Documentation: *"
+  text:
+    not_contain: "*TODO*"
+  code:
+    not_contain: ["print(*", "import requests"]
+single_forms:
+  description: A tool module
+  files: tools/{topic}_/{topic}_{name}.py
+  except: "tools/{topic}_/{topic}_{name}_skip.py"
+  comment:
+    contain: "Search: *"
+  text:
+    contain: "Search: *"
+    not_contain: "TODO*"
+  code:
+    contain: "def *(*"
+  validators: spot
+flow_forms:
+  description: A test file
+  files: ["tests/test_{name}.py", "tests/{name}_test.py"]
+  except: ["tests/test_lekalo14.py"]
+  code:
+    contain: ["def test_*(*"]
+block_forms:
+  description: A module
+  files:
+    - "lib/{name}.py"
+    - 'app/{name}.py'
+  except:
+    - "lib/old.py"
+    - app/old.py
+  comment:
+    contain:
+      - "Search: *"
+      - "Documentation: *"
+  text:
+    contain:
+      - "Search: *"
+    not_contain: "*TODO*"
+  code:
+    contain:
+      - "def *(*"
+    not_contain: ["bad*"]
+place_only:
+  description: A data file
+  files: "data/{name}.txt"

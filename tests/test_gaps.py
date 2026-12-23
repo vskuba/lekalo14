@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from lekalo14.gaps import LONG, GapError, gaps_line, gaps_long_lines, gaps_path
+from lekalo14.gaps import GapError, gaps_line, gaps_path
 
 TOOL = 'tools/{topic}_/{topic}_{matter?}.py'
 
@@ -15,7 +15,8 @@ TOOL = 'tools/{topic}_/{topic}_{matter?}.py'
     ('tools/db_/log_read.py', None),
     ('tools/db_/sub/db_read.py', None),
     ('tools/db_/db_read.py\n', None),
-    ('tools/db_/db_Read.py', None),
+    ('tools/db_/db_Read.py', {'topic': 'db', 'matter': 'Read'}),
+    ('tools/db-1_/db-1_Read-2.py', {'topic': 'db-1', 'matter': 'Read-2'}),
     ('tools/db_/db_r\u0435ad.py', None),
 ])
 def test_path_reads_its_names(path, names):
@@ -64,8 +65,8 @@ def test_wrong_text_is_refused(compile_it, raw):
 
 
 @pytest.mark.parametrize('raw, text', [
-    ('{a}a*a*a*a*!', 'a' * LONG), ('*a*a*a*a!', 'a' * LONG),
-    ('{a}-{b}-{c}-{d}!', '-' * LONG), ('* {a}-{b}!', ' a-' * (LONG // 3)),
+    ('{a}a*a*a*a*!', 'a' * 2000), ('*a*a*a*a!', 'a' * 2000),
+    ('{a}-{b}-{c}-{d}!', '-' * 2000), ('* {a}-{b}!', ' a-' * 666),
 ])
 def test_a_crafted_line_does_not_hang(raw, text):
     """The most gaps a line may have, on the longest line that almost fits."""
@@ -74,11 +75,14 @@ def test_a_crafted_line_does_not_hang(raw, text):
     assert time.perf_counter() - start < 2
 
 
-def test_a_line_too_long_to_judge_is_named():
-    """It is not read, and the caller is told, so nothing hides there in silence."""
-    text = 'ok\n' + 'x' * (LONG + 1)
-    assert gaps_line('x*').lines(text) == []
-    assert gaps_long_lines(text) == [2]
+def test_a_line_of_one_megabyte_is_judged_linearly():
+    """A long line is read like any other: several stars, one megabyte, linear time."""
+    line = "x" * (1024 * 1024 - 2) + "yz"
+    start = time.perf_counter()
+    assert gaps_line("*x*y*z*").match(line) is not None
+    assert gaps_line("*x*y*z*").lines(line) == [(1, {})]
+    assert time.perf_counter() - start < 2
+    assert gaps_line("x*").lines("ok\n" + "x" * 2001) == [(2, {})]
 
 
 @pytest.mark.parametrize('raw, text, fits', [

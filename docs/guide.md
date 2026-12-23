@@ -1,89 +1,170 @@
-# Guide: join an existing project in five steps
+# Guide: join an existing project in four steps
 
-The project has `app.py` and a `README.md`. Five steps; the test is
-green at the end. Each step shows its command and the real output.
+The project has `app.py` and a `README.md`. Four steps; the check passes at
+the end. Each step shows its command and the real output.
+
+The description never becomes softer without a person's consent. Every other
+rule serves that: a pattern says what its files must contain, a validator says
+what a line cannot, and the ratchet names every check that was lost until the
+person consents in the deploy settings.
 
 ## 1. Read the project and write the description
 
 ```sh
-python -m lekalo14 init
+lekalo14 init
 ```
 
 ```text
-wrote: .lekalo14/links.yaml, .lekalo14/patterns.yaml, .lekalo14/project.yaml, tests/test_lekalo14.py
+wrote: .lekalo14/patterns.yaml, .lekalo14/project.yaml
 patterns: 1, files: 1
 debt: 0 old fault(s)
 TODO: 1 wait for a person
-next: answer the TODO reasons, then run python -m lekalo14 check --profile strict .
+next: answer the TODO descriptions, then run lekalo14 check
 ```
 
-`init` reads the project and writes `.lekalo14/` and the test that
-calls `lekalo14_check`. It never overwrites a file that exists. The
-patterns come from what the project already does; the rest is debt,
-so the test is green at once.
+`init` reads the project and writes `.lekalo14/`. It never overwrites a file
+that exists. The patterns come from what the project already does; the rest is
+debt, so `check` passes at once. Everything lekalo14 reads lies in the project
+and in the installed package: the linter cannot judge an external resource,
+so it uses none. When you work on lekalo14 itself, install it from the
+checkout with `pip install -e .`: then `lekalo14 check` in your own project
+uses your code, not a copy.
 
-## 2. Answer why each pattern exists
+## 2. Answer what each pattern describes
 
 ```sh
-sed -i 's/^  why: TODO$/  why: The app module is the only entry point of the project./' .lekalo14/patterns.yaml
+sed -i 's/^  description: TODO$/  description: The app module/' .lekalo14/patterns.yaml
 cat .lekalo14/patterns.yaml
 ```
 
 ```text
 # 1 of 1
 other:
-  type: free
-  why: The app module is the only entry point of the project.
+  description: The app module
   files: app.py
 ```
 
-A program cannot know why a pattern exists, so `init` writes `TODO`.
-Replace every `TODO` with a real reason, and correct the pattern by
-hand where it does not fit. Everything that can weaken a check lives
-in `.lekalo14/`, so one review rule guards it all.
+A program cannot know what a pattern describes, so `init` writes `TODO`. In
+place of `description: TODO` write the entity which this pattern describes.
+Correct the pattern by hand where it does not fit. Everything that can weaken
+a check lives in `.lekalo14/`, so one review rule guards it all.
 
-## 3. See what the patterns cover
+A picture, a font or an archive gets a pattern with only `description` and `files`;
+lekalo14 owns it without reading it:
+
+```yaml
+pic:
+  description: A picture
+  files: "*.png"
+```
+
+A pattern that asks for text in such a file answers that it is not a text file, and
+tells you to give the file its own pattern without demands.
+
+## 3. Check the project
 
 ```sh
-python -m lekalo14 map
+lekalo14 check
 ```
 
 ```text
-lekalo: type=free files=3 why=The pattern folder itself: its files are the only place checks may be…
-lekalo_test: type=free files=1 why=The test that calls lekalo14_check must exist and compare its an…
-other: type=free files=1 why=The app module is the only entry point of the project.
-package: type=free files=0 why=Marks a folder as a package and does nothing else.
-page: type=page files=1 why=Every Markdown page is checked for relative links and anchors by the pa…
-repository: type=free files=0 why=Files whose names are fixed by git, Python and pytest: only the p…
-hint: lekalo14 map <path> says which pattern a path belongs to
+OK      4 files, 1 pattern, 0 validators, 0.0 s
+lock    4 rules, no earlier rules: nothing to compare with
+
+warning: .lekalo14:1  ratchet: expected a git history to compare against. Fix: commit something, then check again
 ```
 
-`map` lists each pattern with its type, file count and why. Before
-writing a new file, run `lekalo14 map <path>`: it says which pattern
-the path belongs to and what the file must have, also for a path that
-does not exist yet.
+The first line says what was judged and how long it took; the second is the
+lock: the rules, what is lost, and what it was compared with. A loss with
+permission is counted there too: `839 rules, 0 lost, 1 permitted, 0 added
+since ...`. The lock line, like the LOST block, cuts every commit to its first 12 characters.
+`check` only checks: it repairs nothing, and it does not say there must be
+something to repair. A fault names the file, the line and how to repair it. A loss against
+the last deploy is a warning here, with exit code 0; the deploy decides.
 
-## 4. Commit the description and check strictly
+## 4. Put the lock into the deploy
 
 ```sh
 printf '__pycache__/\n' > .gitignore
 git add -A
 git -c user.name=you -c user.email=you@example.com commit -qm "join the project"
-python -m lekalo14 check --profile strict
+lekalo14 check --profile strict
 ```
 
 ```text
-(no output)
+OK      5 files, 1 pattern, 0 validators, 0.0 s
+lock    5 rules, 0 lost, 0 added since <the previous commit>
 ```
 
-No output means the project obeys its patterns. The commit comes
-first, so the ratchet has a history to compare against. `strict`
-fails on debt and advice too; `soft` forgives old debt for everyday
-runs.
-
-## 5. Run the test in the project's own suite
+Then put this into the deploy, with the last deploy as the base:
 
 ```sh
+lekalo14 check --base HEAD
+```
+
+```text
+OK      5 files, 1 pattern, 0 validators, 0.0 s
+lock    5 rules, 0 lost, 0 added since the last deploy (HEAD)
+```
+
+The lock line says the project obeys its patterns and the rules did not
+become weaker. The commit comes first, so the ratchet has a history to
+compare against. `strict` fails on debt too; `soft` forgives old debt for
+everyday runs.
+
+## When something is unclear
+
+```sh
+lekalo14 map app.py
+```
+
+```text
+app.py -> other
+description: The app module
+place only
+```
+
+`lekalo14 map <path>` says which patterns a file has and what they ask, also
+for a path that does not exist yet. Before writing a new file, run it on the
+path: it says which pattern the file belongs to and what the file must have.
+
+```sh
+lekalo14 map
+```
+
+```text
+helper: files=0 description=A helper
+lekalo: files=2 place description=A pattern file
+...
+hint: lekalo14 map <path> says which pattern a path belongs to
+```
+
+`lekalo14 map` with no path lists every pattern with its file count and
+description.
+
+## Optional: check together with your tests
+
+To work with lekalo the command is enough; the test is only for those who want
+to check in tests:
+
+```sh
+mkdir -p tests
+cat > tests/test_lekalo14.py <<'PY'
+"""Check that the project obeys its patterns, from any folder."""
+
+from pathlib import Path
+
+from lekalo14 import lekalo14_check
+
+
+def test_lekalo14():
+    """Assert the project passes its patterns, so a broken pattern fails here."""
+    assert lekalo14_check(Path(__file__).parents[1]) == []
+
+
+if __name__ == "__main__":
+    test_lekalo14()
+PY
 python -m pytest tests/test_lekalo14.py -q
 ```
 
@@ -91,9 +172,236 @@ python -m pytest tests/test_lekalo14.py -q
 1 passed in 0.05s
 ```
 
-The written test calls `lekalo14_check` on the project root, from
-any folder, so a pattern change that breaks a file fails in the
-suite like any other test. One file stays under a required review:
-`.lekalo14/allowed.yaml`, written by `check --allow` when a rule
-softens. Put it in `CODEOWNERS`, so the last word is outside the
-reach of whoever wrote the code.
+The fault is seen in every run of the tests. When a rule became softer, that
+test emits a warning with the losses, the permission code and the two ways;
+the suite stays green and the warning is the last thing it prints. The same
+is true of `lekalo14 check` without `--base`: the exit code stays 0.
+
+## For agents: the warning and the deploy
+
+A loss is a warning in `lekalo14_check()` and in `lekalo14 check` without
+`--base`: the exit code stays 0, the losses and the code are named, and
+the lock line says the deploy will not pass. It is not a pass. The deploy
+runs `lekalo14 check --base <ref>`, makes this same comparison, and stops
+with an error until the consent fits. The lock line then says the deploy is
+stopped. Do not spend a deploy to find out: the warning already says that
+the deploy will not pass.
+
+```text
+OK      5 files, 1 pattern, 0 validators, 0.0 s
+lock    4 rules, 1 LOST: the deploy will not pass
+
+LOST    app/send.py is deleted: "Search: *" is no longer checked
+        1. Put it back.
+        2. Or ask a person for the permission code 7f3a91c2.
+        New patterns, exceptions, another base or an edit of .lekalo14/ do not clear this list.
+```
+
+When the base on the machine may differ from the base of the deploy, the
+text names the ref it compared with and says that the deploy decides by
+its own. New patterns, exceptions, another base or an edit of
+`.lekalo14/` do not clear the list.
+
+To see how long each part takes, run the check with times; they print after
+the statistics:
+
+```sh
+lekalo14 check --time
+```
+
+```text
+OK      5 files, 1 pattern, 0 validators, 0.0 s
+lock    5 rules, 0 lost, 0 added since the last deploy (HEAD)
+time: phase 1 9.2 ms
+time: phase 2 817.9 ms
+time: validator one_statement 110.7 ms
+```
+
+## Validators and helpers: what a line cannot say
+
+A line sees the file, not the function. A validator is one Python file
+under `.lekalo14/validators/{subject}_{check}.py`, with the function
+`{subject}_{check}(file)`, a docstring as the reason, and `BAD`: one bad text, a list of bad texts and mappings, or a mapping of
+paths to bad texts, every one of which it must catch. The system
+`validator` pattern enforces the name, the `BAD = *` assignment and no
+`print(*`. The function receives one ready `file` object and answers
+`True` or the text of the error. The main process never runs project
+Python: each used validator runs in its own child process, the `BAD`
+probes first, then the files. A helper lives in
+`.lekalo14/helpers/{subject}_{what}.py`, one function `{subject}_{what}`
+of that name; a validator imports it with
+`from ..helpers.{subject}_{what} import {subject}_{what}`. The system
+`helper` pattern enforces its name and no `print(*`. There is no limit on
+the number or size of validators and helpers, an unused one is not an
+error, and `map` shows which validators use a helper. A helper may cache
+an answer for one check with `functools.cache`; nothing survives into the
+next validator's child or into the next check.
+
+The `file` object has exactly these names: `file.path` (the path
+relative to the project root, as a `PurePosixPath`), `file.root` (the
+absolute project root), `file.comment`, `file.code`, `file.text`,
+`file.anywhere`, `file.find("Documentation: *")`,
+`file.open("docs/a.md")` (by a root-relative path) and
+`file.files("app/**/*.py")`. `find` looks at the lines of the three places
+with their marks taken off and at the raw lines; a line found both ways
+counts once, in the order of the file, and the closing mark is not part
+of the answer. It cannot be written to. A file is read and taken apart
+once in one check, however many validators ask, and a place is taken
+apart only when it is asked for. The lines of all four places are asked
+before any validator, so a missing line gives one error.
+
+`BAD` is a literal, read without running the validator file: one text, a
+list of texts and mappings, or a mapping of paths to texts. In a mapping only the first
+file needs a text; later files may be empty. It is probed in the validator's child process before the
+child answers for any file. An empty text or an empty list is an error of the
+validator. The function must answer every sample with an error text; if
+one gets through, the error names the sample number and its first line.
+One sample is enough when the validator checks one thing; give one sample
+per thing it checks. Validators need no other tests: the good examples
+are the files of the project.
+
+`max_300_lines` is the smallest useful validator:
+
+```python
+"""A file stays short enough to read in one sitting."""
+BAD = "line\n" * 301
+
+
+def max_300_lines(file):
+    """A file longer than 300 lines is too long."""
+    if len(file.text.splitlines()) > 300:
+        return "the file has more than 300 lines"
+    return True
+```
+
+`has_test` checks the neighbour of a source file, which no path pattern can
+ask for:
+
+```python
+"""Every source module has a test named after it."""
+BAD = ["x = 1\n"]
+
+
+def has_test(file):
+    """A source module needs test_<name>.py beside it."""
+    test = file.root / file.path.with_name(f"test_{file.path.name}")
+    if not test.is_file():
+        return f"no {test.name} beside {file.path.name}"
+    return True
+```
+
+A validator may start another program. A parser is the clear example:
+
+```python
+"""The Python file must parse with the interpreter."""
+import subprocess
+import sys
+
+BAD = "def broken(:\n"
+
+
+def python_parses(file):
+    """Ask a fresh interpreter whether the file parses."""
+    run = subprocess.run(
+        [sys.executable, "-c", "import ast, sys; ast.parse(open(sys.argv[1]).read())",
+         str(file.path)], capture_output=True)
+    if run.returncode:
+        return f"{file.path.name} does not parse"
+    return True
+```
+
+A subprocess per file is easy to read and expensive: about 20 ms for each
+file, so 2000 files add 40 seconds. Use such a validator only on a pattern
+with a few files; for the whole tree parse in process with `ast`, as the
+package itself does.
+
+## Data in a file: a page that keeps its code fingerprint
+
+A link between files is data, and the data stands in the file itself. The
+pattern demands it with `contain`; a validator takes it out and compares
+it. A link alone needs nothing more, because `contain` is the check.
+Machine-written data carries the line `generated by <name>, do not edit`;
+`check` never writes into a project file. Here a page keeps a fingerprint
+of the code it describes in a comment at its end:
+
+```yaml
+page:
+  description: A page about one tool
+  files: "docs/tool/{name}.md"
+  text:
+    contain: "Search: *"
+  comment:
+    contain: "generated by page_fresh, do not edit"
+  validators: page_fresh
+```
+
+The validator and its helper are two files under `.lekalo14/`. The
+validator is also a command: after a person has read the page again,
+`python .lekalo14/validators/page_fresh.py docs/tool/<name>.md` writes the
+new fingerprints into the page. The command writes only the page it is
+given; `check` itself never writes a project file.
+
+```python
+# .lekalo14/helpers/code_hash.py
+"""Fingerprint of a Python file without its layout."""
+import ast
+import hashlib
+
+
+def code_hash(text):
+    """The first eight hexadecimal digits of the syntax tree's hash."""
+    return hashlib.sha256(ast.dump(ast.parse(text)).encode()).hexdigest()[:8]
+```
+
+```python
+# .lekalo14/validators/page_fresh.py
+"""A page is read again when the code it describes has changed.
+
+After reading: python .lekalo14/validators/page_fresh.py docs/tool/<page>.md
+"""
+import re
+import sys
+from pathlib import Path
+
+try:
+    from ..helpers.code_hash import code_hash
+except ImportError:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "helpers"))
+    from code_hash import code_hash
+
+BAD = "# Tool\n\n<!-- generated by page_fresh, do not edit\ntools/gone.py 00000000\n-->\n"
+ROW = re.compile(r"^(\S+\.py) ([0-9a-f]{8}|new)$", re.M)
+
+
+def page_fresh(file):
+    """A page that nobody reads after a change describes a tool that no longer exists."""
+    rows = ROW.findall(file.anywhere)
+    if not rows:
+        return "the generated block names no code"
+    changed = [path for path, known in rows if _hash(file, path) != known]
+    return "\n".join(f"{path} changed: read the page again, then run "
+                     f"python .lekalo14/validators/page_fresh.py {file.path.name}"
+                     for path in changed) or True
+
+
+def _hash(file, path):
+    try:
+        return code_hash(file.open(path).anywhere)
+    except (FileNotFoundError, ValueError):
+        return "gone"
+
+
+def _write(page):
+    root = next(folder for folder in page.resolve().parents if (folder / ".lekalo14").is_dir())
+    text = page.read_text(encoding="utf-8")
+    page.write_text(ROW.sub(lambda row: f"{row[1]} {_file_hash(root / row[1])}", text),
+                    encoding="utf-8")
+
+
+def _file_hash(path):
+    return code_hash(path.read_text(encoding="utf-8")) if path.is_file() else "gone"
+
+
+if __name__ == "__main__":
+    _write(Path(sys.argv[1]))
+```

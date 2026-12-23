@@ -1,18 +1,16 @@
-# Principles — what the package promises
+# Every file is cut from a pattern.
 
-> Every file of a project has one declared pattern, every pattern has a checked structure, and every link between patterns is checked from both ends.
-
-1. **Registry.** The patterns are the files of one folder; a file without a pattern is an error.
-2. **Structure and lint.** A pattern describes the structure of its files and carries the rules that check it.
-3. **Links are checked.** Rules cover the links between patterns as far as a machine can decide them.
-4. **A change pulls its neighbours.** Changing a file names the files of linked patterns to check again.
-5. **Exactly one pattern per file.** Two matching patterns are an error, like none.
-6. **A link is data.** It is declared in the pattern, not hidden in the code of a rule.
-7. **A link has two ends.** A reference to nothing is an error; so is a file that must be referenced and is not.
-8. **Exact answers only.** No scores, network, clock or randomness: one tree, one answer.
-9. **A check is proven.** The package proves every line by itself: it must accept a line made from it and fail without one; a line or a link that meets no file is an error; a function carries a text it must catch.
-10. **An error says what to do.** File, line, what was expected and how to fix it; never the content of the file.
-11. **A description moves only towards stricter.** A check that existed and is gone is an error until a person permits it; exceptions, ignored files and old debt stand in one folder with their reasons.
-12. **Old debt only shrinks.** Known findings are recorded when a project joins; new ones fail, and a paid one must leave the record.
-13. **A pattern is a few lines.** The reason and the declaration stand together and can be read aloud; there is nothing beside them to disagree with.
-14. **The package obeys itself.** Its own files have patterns and its own tests call the same function.
+1. **Every file has a pattern.** A file without one is an error.
+2. **One file, one pattern.** Two patterns of a project for one file are an error, like none.
+3. **A pattern is a few lines.** It is plain YAML and can be read aloud.
+4. **Every line has its place.** A rule looks in the comments, the code, the text, or anywhere.
+5. **A link stands in the file.** The pattern demands it, a validator checks where it leads.
+6. **Exact answers only.** One project, one answer: no guesses, no scores, no network.
+7. **A validator proves itself.** It must catch its own bad sample at every check.
+8. **An error says what to do.** The file, the line, what is wrong, how to repair it.
+9. **Rules never become weaker.** Every check is compared with the last deploy.
+10. **Only a person opens the lock.** The permission code is entered on the server, once.
+11. **No code judges itself.** Validators run apart and cannot change the answer.
+12. **System patterns come first.** A project can add rules to them, never take one away.
+13. **Old debt only shrinks.** What was wrong before is written down; new faults do not pass.
+14. **lekalo14 obeys itself.** Its own repository has the same folder and the same check.

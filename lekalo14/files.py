@@ -4,10 +4,12 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Config, Fault
+from .view import Cache, cache_text, read_text
 
 
 @dataclass
@@ -17,63 +19,61 @@ class FileInfo:
     path: str
     owner: str | None = None
     captures: dict[str, str] = field(default_factory=dict)
+    matches: list[tuple[str, dict]] = field(default_factory=list)
     text: str | None = None
     read_fault: Fault | None = None
     symlink_out: bool = False
 
 
-@dataclass
-class Cache:
-    """What one run keeps for a file: its text, parsed tree, zone texts and fingerprint."""
-
-    texts: dict[str, str | None] = field(default_factory=dict)
-    read_faults: dict[str, Fault | None] = field(default_factory=dict)
-    trees: dict[str, tuple[object | None, Fault | None]] = field(default_factory=dict)
-    zones: dict[tuple[str, str], tuple[str | None, Fault | None]] = field(default_factory=dict)
-    docstrings: dict[str, tuple[int, str]] = field(default_factory=dict)
-    fingerprints: dict[str, str] = field(default_factory=dict)
-
-
 def git_env() -> dict[str, str]:
-    """The environment for git: no GIT_* leaks, no fsmonitor."""
-    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    """The environment for git: no GIT_* leaks, no fsmonitor, no replacements."""
+    return {**{key: value for key, value in os.environ.items()
+               if not key.startswith("GIT_")},
+            "GIT_NO_REPLACE_OBJECTS": "1"}
 
 
-def git_run(root: Path, *args: str) -> subprocess.CompletedProcess:
+def git_run(root: Path, *args: str,
+            input: bytes | None = None) -> subprocess.CompletedProcess:
     """Run git read-only, with the fsmonitor switched off."""
     return subprocess.run(
-        ["git", "-C", str(root), "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
-         *args],
-        capture_output=True, env=git_env(), check=False)
+        ["git", "--no-replace-objects", "-C", str(root),
+         "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", *args],
+        input=input, capture_output=True, env=git_env(), check=False)
 
 
-def list_files(root: Path) -> tuple[list[str], Fault | None]:
-    """Every file of the project, NUL-separated so new lines in names survive."""
+def list_files(root: Path) -> tuple[list[str], list[str], Fault | None]:
+    """The judged files, every path git names that stands on disk, and the git fault."""
+    names, expected, fault, gitlinks = _file_listing(root)
+    return _FileList(names, expected, fault, gitlinks)
+
+
+def _file_listing(root: Path) -> tuple[list[str], list[str], Fault | None, list[str]]:
+    """The files, expected paths, git fault and submodule paths git names."""
     if not root.is_dir():
-        return [], Fault(str(root), 1, "root", "an existing project folder",
-                         "check the path")
+        return [], [], Fault(str(root), 1, "root", "an existing project folder",
+                             "check the path"), []
     try:
-        run = git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        run = git_run(root, "ls-files", "-z", "--cached", "--others",
+                      "--exclude-standard", "--stage")
     except OSError:
-        return [], Fault(".", 1, "git", "a git repository", "run git init or check the path")
+        return [], [], Fault(".", 1, "git", "a git repository",
+                             "run git init or check the path"), []
     if run.returncode != 0:
-        return [], Fault(".", 1, "git", "a git repository",
-                         "check that this is a git repository")
-    names = [os.fsdecode(part) for part in run.stdout.split(b"\0") if part]
-    return sorted({name for name in names if (root / name).is_file()}), None
+        return [], _walk_names(root), Fault(".", 1, "git", "a git repository",
+                                            "check that this is a git repository"), []
+    entries = _git_entries(run.stdout)
+    expected = sorted({name for name, mode in entries if _stands(root, name, mode)})
+    gitlinks = sorted({name for name, mode in entries if mode == "160000"})
+    return list(expected), expected, None, gitlinks
 
 
-def read_text(root: Path, path: str) -> tuple[str | None, Fault | None]:
-    """Read one file as text with line ends folded to new lines."""
-    try:
-        data = (root / path).read_bytes()
-    except OSError:
-        return None, Fault(path, 1, "read", "a readable file", "make the file readable")
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        return None, Fault(path, 1, "read", "UTF-8 text", "save the file as UTF-8")
-    return text.replace("\r\n", "\n").replace("\r", "\n"), None
+class _FileList(tuple):
+    """The three parts of a file listing, with submodule paths kept beside them."""
+
+    def __new__(cls, names, expected, fault, gitlinks):
+        obj = super().__new__(cls, (names, expected, fault))
+        obj.gitlinks = gitlinks
+        return obj
 
 
 def _nearest(rel: str, config: Config) -> tuple[str, str]:
@@ -99,47 +99,116 @@ def _nearest(rel: str, config: Config) -> tuple[str, str]:
     return best[1] or "?", best[2] or "the shape does not fit"
 
 
-def _owner(rel: str, config: Config) -> tuple[str | None, dict, list[str]]:
-    """Who owns one path, and the competing names when there are two."""
-    project_hits: list[tuple[str, dict]] = []
-    builtin_hits: list[tuple[str, dict]] = []
-    for name, pattern in config.patterns.items():
+def _pattern_list(config: Config) -> list[dict]:
+    """Every pattern in the one order: system first, then project."""
+    if config.pattern_list:
+        return config.pattern_list
+    return list(config.patterns.values())
+
+
+def matching_patterns(rel: str, config: Config,
+                      include_project: bool = True) -> list[tuple[str, dict, dict]]:
+    """Every pattern that matches one path, system first, with its captures."""
+    found: list[tuple[str, dict, dict]] = []
+    for pattern in _pattern_list(config):
+        if not pattern.get("builtin") and not include_project:
+            continue
         if any(gap.match(rel) is not None for gap in pattern.get("except", [])):
             continue
         for gap in pattern.get("files", []):
             captures = gap.match(rel)
             if captures is not None:
-                (builtin_hits if pattern.get("builtin") else project_hits).append((name, captures))
+                found.append((pattern["name"], pattern, captures))
                 break
-    fixed = sorted(hit for hit in builtin_hits
-                   if hit[0] in ("lekalo", "lekalo_test"))
+    return found
+
+
+def _owner(rel: str, config: Config,
+           matches: list[tuple[str, dict, dict]] | None = None) -> tuple[str | None, dict, list[str]]:
+    """Who owns one path for map and lock: system fixed names win, then project, then system."""
+    if matches is None:
+        matches = matching_patterns(rel, config)
+    project_hits = [(name, captures) for name, pattern, captures in matches
+                    if not pattern.get("builtin")]
+    system_hits = [(name, captures) for name, pattern, captures in matches
+                   if pattern.get("builtin")]
+    fixed = sorted(hit for hit in system_hits if hit[0] in ("lekalo", "lekalo_test"))
     if fixed:
         return fixed[0][0], fixed[0][1], []
     if len(project_hits) == 1:
         return project_hits[0][0], project_hits[0][1], []
     if len(project_hits) > 1:
-        names_hit = sorted(name for name, _c in project_hits)
+        names_hit = sorted(name for name, _captures in project_hits)
         return names_hit[0], project_hits[0][1], names_hit
-    if len(builtin_hits) > 1:
-        return sorted(builtin_hits)[0][0], sorted(builtin_hits)[0][1], []
-    if len(builtin_hits) == 1:
-        return builtin_hits[0][0], builtin_hits[0][1], []
+    if len(system_hits) > 1:
+        ordered = sorted(system_hits)
+        return ordered[0][0], ordered[0][1], []
+    if len(system_hits) == 1:
+        return system_hits[0][0], system_hits[0][1], []
     return None, {}, []
 
 
 def assign(root: Path, names: list[str], config: Config,
-           cache: Cache | None = None) -> tuple[list[FileInfo], list[Fault]]:
-    """Give every file exactly one pattern; project patterns win over built-in ones."""
+           cache: Cache | None = None,
+           gitlinks: Iterable[str] = ()) -> tuple[list[FileInfo], list[Fault]]:
+    """Give every file its matching patterns, system first, then project patterns."""
     infos: list[FileInfo] = []
     faults: list[Fault] = []
+    gitlink_set = set(gitlinks)
     for rel in names:
-        if _is_ignored(rel, config):
+        ignored = _is_ignored(rel, config)
+        matches = matching_patterns(rel, config, include_project=not ignored)
+        if ignored and not matches:
             continue
         absolute = root / rel
-        symlink_out = absolute.is_symlink() and not _inside(root, absolute)
+        is_link = absolute.is_symlink()
+        link = _link_kind(root, absolute) if is_link else ""
+        symlink_out = link == "outside"
         info = FileInfo(path=rel, symlink_out=symlink_out)
-        owner, captures, competing = _owner(rel, config)
+        info.matches = [(name, captures) for name, _pattern, captures in matches]
+        gitlink = rel in gitlink_set
+        owner, captures, competing = _owner(rel, config, matches)
+        if ignored:
+            owner, captures, competing = (None, {}, [])
+            system_matches = [(name, captures) for name, pattern, captures in matches
+                              if pattern.get("builtin")]
+            if system_matches:
+                owner, captures = system_matches[0]
         info.owner, info.captures = owner, captures
+        if link == "outside":
+            faults.append(Fault(rel, 1, "files",
+                                "the link leads outside the project: replace it with a regular file or remove it",
+                                "", raw=True))
+        elif link == "nowhere":
+            faults.append(Fault(rel, 1, "files",
+                                "the link leads nowhere: remove it or correct its target",
+                                "", raw=True))
+        elif link == "folder" and _asks_content(info.matches, config):
+            faults.append(Fault(rel, 1, "files",
+                                "a link to a folder has no content to check: put the file here, or give the link its own pattern without demands",
+                                "", raw=True))
+        elif link == "special" and _asks_content(info.matches, config):
+            faults.append(Fault(rel, 1, "files",
+                                "a link to a named pipe or device has no content to check: replace it with a regular file or remove it",
+                                "", raw=True))
+        elif not is_link and (absolute.is_dir() or gitlink) \
+                and _asks_content(info.matches, config):
+            faults.append(Fault(rel, 1, "files",
+                                "a submodule is not checked: check it in its own repository, and give it its own pattern without demands",
+                                "", raw=True))
+        elif not is_link and not absolute.exists() and not gitlink \
+                and _asks_content(info.matches, config):
+            faults.append(Fault(rel, 1, "read", "a file that stays while the check runs",
+                                "run the check again"))
+        elif not is_link and not absolute.is_file() and _asks_content(info.matches, config):
+            if absolute.is_fifo():
+                faults.append(Fault(rel, 1, "files",
+                                    "a named pipe has no content to check: replace it with a regular file or remove it",
+                                    "", raw=True))
+            else:
+                faults.append(Fault(rel, 1, "files",
+                                    "a socket or device has no content to check: replace it with a regular file or remove it",
+                                    "", raw=True))
         if len(competing) > 1:
             faults.append(Fault(rel, 1, "files", f"one pattern, not {', '.join(competing)}",
                                 "add except to one pattern so it wins"))
@@ -147,19 +216,43 @@ def assign(root: Path, names: list[str], config: Config,
             nearest, part = _nearest(rel, config)
             faults.append(Fault(rel, 1, "files", f"one pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))
-        if not symlink_out:
-            if cache is not None and rel in cache.texts:
-                text, fault = cache.texts[rel], cache.read_faults.get(rel)
+        if not gitlink and _has_content(absolute, link) \
+                and (_asks_content(info.matches, config) or link == "file"):
+            if cache is not None:
+                text, fault = cache_text(cache, root, rel)
             else:
                 text, fault = read_text(root, rel)
-                if cache is not None:
-                    cache.texts[rel] = text
-                    cache.read_faults[rel] = fault
             info.text, info.read_fault = text, fault
             if fault is not None:
-                faults.append(fault)
+                faults.append(Fault(rel, 1, "files",
+                                    "not a text file, so its content cannot be checked: "
+                                    "give it its own pattern without demands",
+                                    "", raw=True))
         infos.append(info)
     return infos, faults
+
+
+def _contentless_paths(root: Path, names: Iterable[str],
+                       cache: Cache | None = None) -> set[str]:
+    """The paths whose content is not read: links without a file, submodules and unreadable files."""
+    root = Path(root)
+    out: set[str] = set()
+    for rel in names:
+        path = root / rel
+        if path.is_symlink():
+            if _link_kind(root, path) != "file":
+                out.add(rel)
+                continue
+        elif not path.is_file():
+            out.add(rel)
+            continue
+        if cache is not None:
+            text, fault = cache_text(cache, root, rel)
+        else:
+            text, fault = read_text(root, rel)
+        if fault is not None or text is None:
+            out.add(rel)
+    return out
 
 
 def _segment_fits(segment: str, part: str) -> bool:
@@ -169,7 +262,7 @@ def _segment_fits(segment: str, part: str) -> bool:
     while index < len(segment):
         if segment[index] == "{":
             end = segment.find("}", index)
-            regex += "[a-z0-9_]*" if segment[index + 1:end].endswith("?") else "[a-z0-9_]+"
+            regex += "[A-Za-z0-9_-]*" if segment[index + 1:end].endswith("?") else "[A-Za-z0-9_-]+"
             index = end + 1
         elif segment[index] == "*":
             regex += "[^/]*"
@@ -180,13 +273,82 @@ def _segment_fits(segment: str, part: str) -> bool:
     return re.fullmatch(regex, part) is not None
 
 
-def _inside(root: Path, path: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
+def _git_entries(data: bytes) -> list[tuple[str, str | None]]:
+    """The names git lists and their index mode; an untracked name has no mode."""
+    entries: list[tuple[str, str | None]] = []
+    for part in data.split(b"\0"):
+        if not part:
+            continue
+        text = os.fsdecode(part)
+        head, tab, name = text.partition("\t")
+        if tab and re.fullmatch(r"[0-7]{6} [0-9a-f]{40,64} [0-3]", head):
+            entries.append((name, head.split()[0]))
+        else:
+            entries.append((text, None))
+    return entries
+
+
+def _stands(root: Path, name: str, mode: str | None) -> bool:
+    """Is the path on disk the kind git names: a file, a link or a gitlink folder?"""
+    path = root / name
+    if mode == "160000":
         return True
-    except (ValueError, OSError):
-        return False
+    if path.is_file() or path.is_symlink():
+        return True
+    return path.exists() and not path.is_dir()
+
+
+def _link_kind(root: Path, absolute: Path) -> str:
+    """One link's kind: outside, nowhere, folder or file, by its resolved target."""
+    try:
+        target = absolute.resolve(strict=False)
+    except (OSError, RuntimeError):
+        return "nowhere"
+    try:
+        target.relative_to(root.resolve())
+    except ValueError:
+        return "outside"
+    if not target.exists():
+        return "nowhere"
+    if target.is_dir():
+        return "folder"
+    return "file" if target.is_file() else "special"
+
+
+def _has_content(absolute: Path, link: str) -> bool:
+    """Is the path a regular file (possibly reached through a link) with text to read?"""
+    if link:
+        return link == "file"
+    return absolute.is_file()
+
+
+def _asks_content(matches: list[tuple[str, dict]], config: Config) -> bool:
+    """Does any pattern that judged this path ask for its content?"""
+    for name, _captures in matches:
+        pattern = config.patterns.get(name, {})
+        if pattern.get("requirements") or pattern.get("validators"):
+            return True
+    return False
 
 
 def _is_ignored(rel: str, config: Config) -> bool:
     return any(gap.match(rel) is not None for entry in config.ignore for gap in entry["files"])
+
+
+def _walk_names(root: Path) -> list[str]:
+    """Every path of a plain walk, links to folders as paths, without the git folder."""
+    names: list[str] = []
+    for base, dirs, files in os.walk(root, followlinks=False):
+        relative = Path(base).relative_to(root)
+        kept = []
+        for name in sorted(dirs):
+            if name == ".git":
+                continue
+            path = Path(base) / name
+            if path.is_symlink():
+                names.append((relative / name).as_posix())
+            else:
+                kept.append(name)
+        dirs[:] = kept
+        names.extend((relative / name).as_posix() for name in files)
+    return sorted(set(names))

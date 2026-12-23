@@ -6,6 +6,7 @@ from lekalo14.config import config_read
 
 
 def project(tmp_path, patterns, files, extra=None):
+    """Create a git project with the given patterns, files and extra folder files."""
     root = tmp_path / "proj"
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
@@ -23,13 +24,10 @@ def project(tmp_path, patterns, files, extra=None):
 
 
 PATTERNS = """tool:
-  why: Tools need a search line.
+  description: Tools need a search line.
   files: "tools/{topic}_/{topic}_{matter?}.py"
-  docstring: "Search: *"
-  type: code
-  test: none, no tests yet
-  doc: none, no page yet
-  uses: []
+  comment:
+    contain: "Search: *"
 """
 
 
@@ -38,8 +36,17 @@ def test_missing_search_line_is_one_error(tmp_path):
     root = project(tmp_path, PATTERNS, {
         "tools/db_/db_read.py": '"""Read rows."""\n'})
     errors = lekalo14_check(root)
-    assert len(errors) == 1 and errors[0].startswith("tools/db_/db_read.py:1 Search: *")
-    assert "Fix:" in errors[0]
+    assert len(errors) == 1 and errors[0] == "tools/db_/db_read.py:1  Search: *: add the line"
+
+
+def test_report_stats_count_what_was_judged(tmp_path):
+    """Stats count judged files, patterns owning files and validators asked."""
+    from lekalo14.report import Stats
+    root = project(tmp_path, PATTERNS, {
+        "tools/db_/db_read.py": '"""Read rows.\n\nSearch: read\n"""'})
+    stats = Stats()
+    assert lekalo14_report(root, stats=stats) == []
+    assert stats.files >= 1 and stats.patterns == 1 and stats.validators == 0
 
 
 def test_debt_counts_and_payable(tmp_path):
@@ -73,3 +80,21 @@ def test_only_filters_kinds(tmp_path):
     })
     assert all(f.name == "files" for f in lekalo14_report(root, only="files"))
     assert all("Search" in f.name for f in lekalo14_report(root, only="structure"))
+
+
+def test_a_name_lost_between_git_and_the_judge_is_a_fault(tmp_path, monkeypatch):
+    """A name the git listing has but the judged list misses is a fault of the check."""
+    import lekalo14.report as report_module
+    root = project(tmp_path, PATTERNS, {
+        "tools/db_/db_read.py": '"""Read rows.\n\nSearch: read\n"""',
+        "tools/db_/other.py": '"""Search: other\n"""\n'})
+    real = report_module.list_files
+
+    def lossy(root):
+        listed = real(root)
+        names = [name for name in listed[0] if name != "tools/db_/other.py"]
+        return (names, *listed[1:])
+
+    monkeypatch.setattr(report_module, "list_files", lossy)
+    errors = lekalo14_check(root)
+    assert any("every file git knows judged" in str(error) for error in errors)

@@ -1,38 +1,50 @@
+# Format 1 description of this package.
 module:
-  type: code
-  why: A module has functions a reader can find by name.
+  description: A module
   files: "lekalo14/{name}.py"
   except:
     - "lekalo14/__init__.py"
-    - "lekalo14/__main__.py"
-  code: "def *(*"
-  test: "tests/test_{name}.py"
-  doc: none, the package documents itself in docs/contract.md
-  uses: []
+  code:
+    contain: "def *(*"
+  validators: [one_statement, public_docstrings]
 package_init:
-  type: free
-  why: The package marker only exports names.
+  description: A package marker
   files: "lekalo14/__init__.py"
-main_entry:
-  type: free
-  why: The module entry only runs main.
-  files: "lekalo14/__main__.py"
 test:
-  type: test
-  why: A test file has tests a reader can run by name.
+  description: A test file
   files: "tests/test_*.py"
   except: "tests/test_lekalo14.py"
-  code: "def test_*(*"
-  tests: none, these tests prove the whole package, not one file
+  code:
+    contain: "def test_*(*"
+  validators: [one_statement, public_docstrings]
 docs_page:
-  type: page
-  why: Documentation pages are checked for links by the package itself.
+  description: A documentation page
   files: "docs/*.md"
-builtin_yaml:
-  type: free
-  why: Built-in patterns are read by the same code as project patterns.
-  files: "lekalo14/builtin/*.yaml"
+changelog:
+  description: The changelog of the package
+  files: "CHANGELOG.md"
+system_yaml:
+  description: A system pattern file
+  files:
+    - "lekalo14/.lekalo14/*.yaml"
+    - "lekalo14/.lekalo14/patterns/*.yaml"
+system_validator:
+  description: A system validator
+  files: "lekalo14/.lekalo14/validators/{subject}_{check}.py"
+  code:
+    contain: ["BAD = *", "def {subject}_{check}(*"]
+    not_contain: "*print(*"
+system_helper:
+  description: A system helper
+  files: "lekalo14/.lekalo14/helpers/{subject}_{what}.py"
+  code:
+    contain: "def {subject}_{what}(*"
+    not_contain: "*print(*"
 format_sample:
-  type: free
-  why: Frozen format projects are data, not code of this package.
+  description: A frozen format sample
   files: "tests/formats/**"
+picture:
+  description: A README drawing
+  files: "docs/img/{name}.svg"
+  anywhere:
+    not_contain: ["*<script*", "*<foreignObject*", "*href=*", "*@import*"]

@@ -1,347 +1,401 @@
-"""Judge files against their patterns: requirements in text, docstring and code zones."""
+"""Judge files against their patterns: four places first, then validators."""
 from __future__ import annotations
 
-import ast
-import io
-import tokenize
+import os
+import pickle
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .config import Config, Fault
-from .files import Cache, FileInfo
-from .gaps import gaps_bind, gaps_long_lines
+from .config import Config, Fault, bad_literal
+from .files import FileInfo
+from .gaps import GAP, gaps_bind
+from .scanner import CannotTakeApart, take_apart
+from .view import Cache, ViewError, cache_places, cache_text, fixed_segment
 
 
-def _tree(info: FileInfo, cache: Cache) -> tuple[ast.AST | None, Fault | None]:
-    """Parse one file once per run; a syntax error is kept beside the tree."""
-    if info.path in cache.trees:
-        return cache.trees[info.path]
-    try:
-        result = (ast.parse(info.text or ""), None)
-    except SyntaxError as exc:
-        result = (None, Fault(info.path, exc.lineno or 1, info.owner or "python",
-                              "valid Python", "fix the syntax"))
-    cache.trees[info.path] = result
-    return result
+def _workers(count: int) -> int:
+    """At most one child per processor, never more children than validators."""
+    return max(1, min(count, os.cpu_count() or 1))
 
 
-def _docstring_info(info: FileInfo, cache: Cache) -> tuple[int, str]:
-    """The module docstring and the line it starts on, from the cached tree."""
-    if info.path in cache.docstrings:
-        return cache.docstrings[info.path]
-    tree, _fault = _tree(info, cache)
-    start, text = 1, ""
-    if tree is not None:
-        for node in tree.body:
-            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) \
-                    and isinstance(node.value.value, str):
-                start, text = node.lineno, node.value.value
-                break
-    cache.docstrings[info.path] = (start, text)
-    return start, text
-
-
-def _zone_text(info: FileInfo, zone: str, root: Path,
-               cache: Cache) -> tuple[str | None, Fault | None]:
-    """The text a zone judges, with a fault when it cannot be read."""
-    key = (info.path, zone)
-    if key in cache.zones:
-        return cache.zones[key]
-    if zone == "text":
-        result = (info.text, info.read_fault)
-    elif info.text is None:
-        result = (None, info.read_fault)
-    elif zone == "docstring":
-        _tree_result, fault = _tree(info, cache)
-        result = (None, fault) if fault is not None else (_docstring_info(info, cache)[1], None)
-    elif zone == "code":
-        try:
-            tokens = list(tokenize.generate_tokens(io.StringIO(info.text).readline))
-            result = (_mask(info.text, tokens), None)
-        except (tokenize.TokenError, IndentationError, SyntaxError) as exc:
-            line = getattr(exc, "lineno", 1) or 1
-            result = (None, Fault(info.path, line, info.owner or "python",
-                                  "valid Python", "fix the syntax"))
-    else:
-        result = (info.text, info.read_fault)
-    cache.zones[key] = result
-    return result
-
-
-def _mask(text: str, tokens) -> str:
-    """Blank comments and strings, keeping every line where it stands."""
-    lines = text.splitlines(True)
-    for token in tokens:
-        if token.type not in (tokenize.COMMENT, tokenize.STRING):
+def _validator_names(infos: list[FileInfo], config: Config) -> list[str]:
+    """Every validator any owned file may need, in first-seen order."""
+    names: list[str] = []
+    for info in infos:
+        if info.owner is None or info.text is None or info.symlink_out:
             continue
-        for row in range(token.start[0] - 1, token.end[0]):
-            if not 0 <= row < len(lines):
-                continue
-            start = token.start[1] if row == token.start[0] - 1 else 0
-            end = token.end[1] if row == token.end[0] - 1 else len(lines[row])
-            lines[row] = lines[row][:start] + "".join(
-                " " if ch != "\n" else "\n" for ch in lines[row][start:end]) + lines[row][end:]
-    return "".join(lines)
+        for name, _captures in info.matches:
+            for ask in config.patterns.get(name, {}).get("validators", []):
+                if ask["name"] not in names:
+                    names.append(ask["name"])
+    return names
+
+
+def _start_probes(root: Path, infos: list[FileInfo], config: Config, cache: Cache):
+    """Start every validator child at once and probe them while places are judged."""
+    names = _validator_names(infos, config)
+    if not names:
+        return ()
+    from .runner import ValidatorChild
+    samples = {name: _validator_samples(root, name, cache) for name in names}
+    # Fork every child in this thread first: a fork inside a worker thread
+    # can inherit a lock the child then waits on forever.
+    children = {name: ValidatorChild(root, name, config.timeout).start()
+                for name in names}
+    pool = ThreadPoolExecutor(max_workers=_workers(len(names)))
+    started = time.perf_counter()
+    futures = {name: pool.submit(_probe_run, children[name], name, samples[name])
+               for name in names}
+    return pool, children, futures, started
+
+
+def _probe_run(child, name: str, samples):
+    """Run the BAD probes and return their faults."""
+    from .runner import probe_started
+    return probe_started(child, name, samples)
+
+
+def _place_workers(infos: list[FileInfo]) -> int:
+    """One process per processor, only when the files to judge pay for the fork."""
+    active = [info for info in infos
+              if info.owner is not None and info.text is not None and not info.symlink_out]
+    total = sum(len(info.text or "") for info in active)
+    if len(active) < 40 or total < 200_000:
+        return 1
+    return max(1, min(os.cpu_count() or 1, len(active)))
+
+
+def _place_chunk(root: Path, chunk: list[FileInfo], config: Config, cache: Cache):
+    """Judge the place requirements of one chunk: faults, hit counts and pending paths."""
+    faults, hits, pending = _place_checks(root, chunk, config, cache)
+    return faults, hits, [info.path for info in pending]
+
+
+def _parallel_place_checks(root: Path, infos: list[FileInfo], config: Config,
+                           cache: Cache):
+    """Run the place checks in several forked processes when there are enough files."""
+    workers = _place_workers(infos)
+    if workers <= 1:
+        return _place_checks(root, infos, config, cache)
+    chunks = [infos[index::workers] for index in range(workers)]
+    running = []
+    for chunk in chunks:
+        if not chunk:
+            continue
+        read_fd, write_fd = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(read_fd)
+            try:
+                data = pickle.dumps(_place_chunk(root, chunk, config, cache))
+            except BaseException:  # noqa: BLE001
+                data = pickle.dumps(None)
+            with os.fdopen(write_fd, "wb") as stream:
+                stream.write(data)
+            os._exit(0)
+        os.close(write_fd)
+        running.append((pid, read_fd))
+    faults: list[Fault] = []
+    hits: dict[tuple[str, str], int] = {}
+    failed: set[str] = set()
+    lost = False
+    for pid, read_fd in running:
+        with os.fdopen(read_fd, "rb") as stream:
+            raw = stream.read()
+        try:
+            status = os.waitpid(pid, 0)[1]
+        except ChildProcessError:
+            status = 0
+        try:
+            data = pickle.loads(raw) if raw else None
+        except (pickle.UnpicklingError, EOFError, AttributeError, ImportError):
+            data = None
+        if data is None or status != 0:
+            lost = True
+            continue
+        one_faults, one_hits, one_pending = data
+        faults.extend(one_faults)
+        for key, count in one_hits.items():
+            hits[key] = hits.get(key, 0) + count
+        failed.update(one_pending)
+    if lost:
+        faults.append(Fault(".lekalo14", 1, "check",
+                            "a place check worker that finishes",
+                            "fix lekalo14: it lost place answers"))
+    pending = [info for info in infos if info.path in failed]
+    return faults, hits, pending
 
 
 def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
                        cache: Cache | None = None):
-    """Step 4, requirements: every owned file against its pattern's lines.
-
-    Returns (faults, hits) where hits counts, per (pattern, line), how many files
-    had the line, so a line that met no file can be named dead in step 5.
-    """
+    """Judge every owned file: every matching pattern, places first, then validators."""
     cache = cache or Cache()
-    faults: list[Fault] = []
-    hits: dict[tuple[str, str], int] = {}
-    for info in infos:
-        if info.owner is None or info.text is None or info.symlink_out:
-            continue
-        pattern = config.patterns.get(info.owner, {})
-        if pattern.get("empty") and info.text.strip():
-            faults.append(Fault(info.path, 1, "empty", "an empty file", "remove the content"))
-        for req in pattern.get("requirements", []):
-            one, hit = _judge_one(root, info, pattern, req, cache)
-            faults.extend(one)
-            if hit:
-                hits[(info.owner, req["gap"].raw)] = hits.get((info.owner, req["gap"].raw), 0) + 1
-        if pattern.get("check"):
-            faults.extend(_judge_check(root, info, pattern))
-    return faults, hits
-
-
-def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
-               cache: Cache) -> tuple[list[Fault], bool]:
-    zone, gap = req["zone"], req["gap"]
-    own = gaps_bind(gap, tuple(sorted(info.captures.items())))
-    if zone == "docstring" and not info.path.endswith(".py"):
-        return [Fault(info.path, 1, pattern["name"], "a Python file for docstring",
-                      "use text instead, or restrict the pattern to .py")], False
-    if zone == "code" and not info.path.endswith(".py"):
-        return [Fault(info.path, 1, pattern["name"], "a Python file for code",
-                      "use text instead, or restrict the pattern to .py")], False
-    zone_text, zone_fault = _zone_text(info, zone, root, cache)
-    if zone_fault is not None:
-        return [zone_fault], False
-    if zone_text is None:
-        return [], False
-    if zone == "docstring":
-        hits = _docstring_hits(info, own, zone_text, cache)
-    else:
-        hits = [(number, names) for number, names in own.lines(zone_text)]
-    if req["never"]:
-        out = [Fault(info.path, number, gap.raw, f"no line matching {own.raw!r}",
-                     "remove the line", detail=zone_text.splitlines()[number - 1].strip() if number - 1 < len(zone_text.splitlines()) else gap.raw)
-               for number, _n in hits]
-        out.extend(Fault(info.path, number, gap.raw, "no line longer than 2000 characters",
-                         "shorten the line") for number in gaps_long_lines(zone_text))
-        return out, bool(hits)
-    if not hits:
-        return [Fault(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
-                      "add the line", soft=req["advice"], detail=gap.raw)], False
-    return [], True
-
-
-def _docstring_hits(info: FileInfo, gap, docstring: str,
-                    cache: Cache | None = None) -> list[tuple[int, dict]]:
-    """Matching lines of the module docstring, numbered as in the file."""
-    cache = cache or Cache()
-    start, _text = _docstring_info(info, cache)
-    return [(start + number - 1, names) for number, names in gap.lines(docstring)]
-
-
-def _judge_check(root: Path, info: FileInfo, pattern: dict) -> list[Fault]:
-    func_name = pattern["check"]
-    path = config_path = config_folder(root) / "checks.py"
-    if not path.is_file():
-        return [Fault(info.path, 1, func_name, "a .lekalo14/checks.py file",
-                      "add the check function there")]
-    import importlib.util
+    faults, hits, pending = _parallel_place_checks(root, infos, config, cache)
+    probe_run = _start_probes(root, infos, config, cache)
+    asks, order = _collect_asks(pending, config)
+    if not order:
+        if probe_run:
+            pool, children, futures, started = probe_run
+            for future in futures.values():
+                future.result()
+            for child in children.values():
+                child.close()
+            pool.shutdown(wait=True)
+            ended = time.perf_counter()
+            cache.timings.extend((name, (ended - started) * 1000.0) for name in children)
+        return faults, hits, []
+    pool, children, futures, started = probe_run
+    probes = {name: future.result() for name, future in futures.items()}
+    pool.shutdown(wait=True)
+    ends = {name: time.perf_counter() for name in probes}
+    by_name: dict[str, list] = {}
+    for key in order:
+        by_name.setdefault(key[0], []).append((key, asks[key], dict(key[1])))
+    files = sorted(info.path for info in infos)
+    all_children: dict[str, list] = {}
     try:
-        spec = importlib.util.spec_from_file_location("lekalo14_checks", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-    except Exception as exc:  # noqa: BLE001
-        return [Fault(info.path, 1, func_name, "a checks.py that loads",
-                      f"fix it ({type(exc).__name__})")]
-    func = getattr(module, func_name, None)
-    if not callable(func):
-        return [Fault(info.path, 1, func_name, "a function of this name", "add it to checks.py")]
-    try:
-        found = func(root / info.path)
-    except Exception as exc:  # noqa: BLE001
-        return [Fault(info.path, 1, func_name, "a check that runs", f"fix it ({type(exc).__name__})")]
-    out: list[Fault] = []
-    for row in found or []:
-        if not (isinstance(row, tuple) and len(row) == 3):
-            out.append(Fault(info.path, 1, func_name, "(line, expected, fix) for each fault",
-                             "return one tuple per fault"))
-            continue
-        line, expected, fix = row
-        out.append(Fault(info.path, max(1, int(line)), func_name, str(expected), str(fix),
-                         detail=str(expected)))
+        from .runner import ValidatorChild
+        # Fork every child in this thread first: a fork while a worker thread
+        # runs can inherit a lock the child then waits on forever.
+        for name, work in by_name.items():
+            if probes[name]:
+                continue
+            all_children[name] = [children[name]] + [
+                ValidatorChild(root, name, config.timeout).start()
+                for _ in range(_validator_workers(work) - 1)]
+        with ThreadPoolExecutor(max_workers=_workers(len(by_name))) as ask_pool:
+            results = {}
+            for name, work in by_name.items():
+                if probes[name]:
+                    results[name] = ask_pool.submit(_ask_probed, probes[name], work)
+                else:
+                    results[name] = ask_pool.submit(_ask_children, name,
+                                                    all_children[name], work, files)
+            for name in by_name:
+                for key, one in results[name].result():
+                    faults.extend(one)
+                ends[name] = time.perf_counter()
+    finally:
+        for child in children.values():
+            child.close()
+        for group in all_children.values():
+            for child in group[1:]:
+                child.close()
+    ended = time.perf_counter()
+    cache.timings.extend((name, (ends.get(name, ended) - started) * 1000.0)
+                         for name in children)
+    return faults, hits, sorted({key[0] for key in order})
+
+
+def _total_asks(work: list) -> int:
+    """Every file one validator is asked about, over all its settings."""
+    return sum(len(asks) for _key, asks, _settings in work)
+
+
+def _validator_workers(work: list) -> int:
+    """Several children only when the asks pay for the fork; never more than processors."""
+    if _total_asks(work) < 40:
+        return 1
+    size = sum(len(text) for _key, asks, _settings in work for _path, text in asks)
+    if size < 200_000:
+        return 1
+    return max(1, min(8, os.cpu_count() or 1, _total_asks(work)))
+
+
+def _ask_probed(probe: list, work: list) -> list:
+    """A validator whose BAD samples failed answers the same faults to every ask."""
+    return [(key, probe) for key, _asks, _settings in work]
+
+
+def _ask_children(name: str, children: list, work: list, files: list[str]) -> list:
+    """Ask one validator in several children and merge the answers in work order."""
+    if len(children) == 1:
+        child = children[0]
+        out = []
+        from .runner import ask_child
+        for key, asks, settings in work:
+            faults = ask_child(child.name, child, asks, files, settings)
+            out.append((key, faults))
+        return out
+    shares = [_split_work(work, index, len(children)) for index in range(len(children))]
+    with ThreadPoolExecutor(max_workers=len(children)) as pool:
+        results = [pool.submit(_ask_share, name, child, share, files)
+                   for child, share in zip(children, shares)]
+        answered = [future.result() for future in results]
+    out = []
+    for key, asks, settings in work:
+        out.append((key, _merge_share(name, key, asks, answered)))
     return out
 
 
-def config_folder(root: Path) -> Path:
-    """The .lekalo14 folder of a project root."""
-    return root / ".lekalo14"
+def _split_work(work: list, index: int, count: int) -> list:
+    """One child's share of every ask, round-robin, keeping each key's order."""
+    return [(key, asks[index::count], settings)
+            for key, asks, settings in work]
 
 
-def judge_uses(root: Path, infos: list[FileInfo], config: Config,
-               cache: Cache | None = None) -> list[Fault]:
-    """Step 4, uses: a code file imports only its own pattern and the listed ones."""
-    cache = cache or Cache()
-    python = sorted(info.path for info in infos if info.path.endswith(".py"))
-    roots = import_roots(infos, cache)
-    by_path = {info.path: info for info in infos}
+def _ask_share(name: str, child, share: list, files: list[str]):
+    """Ask one child's share and return per-key per-ask faults."""
+    from .runner import _ask_per_ask
+    per_key = {}
+    for key, asks, settings in share:
+        per_key[key] = _ask_per_ask(name, child, asks, files, settings)
+    return per_key
+
+
+def _merge_share(name: str, key, asks: list, answered: list) -> list:
+    """Rebuild one key's faults in ask order from every child's share."""
     faults: list[Fault] = []
-    for info in infos:
-        if info.owner is None or info.text is None or not info.path.endswith(".py"):
-            continue
-        pattern = config.patterns.get(info.owner, {})
-        if pattern.get("type") != "code" or not isinstance(pattern.get("uses"), list):
-            continue
-        allowed = set(pattern["uses"]) | {info.owner}
-        seen: set[tuple[int, str]] = set()
-        for line, module in _imports(info, cache):
-            for target_path in resolve_import(module, info.path, python, roots):
-                target = by_path.get(target_path)
-                if target is None or target.owner in allowed \
-                        or config.patterns.get(target.owner or "", {}).get("builtin"):
-                    continue
-                if (line, target.path) in seen:
-                    continue
-                seen.add((line, target.path))
-                faults.append(Fault(info.path, line, info.owner,
-                                    f"imports {target.path} ({target.owner})",
-                                    f"remove the import or add {target.owner} to uses", detail=target.path))
+    count = len(answered)
+    for index, _ask in enumerate(asks):
+        per = answered[index % count][key]
+        position = index // count
+        if position < len(per):
+            faults.extend(per[position])
+    total = sum(len(per_key[key]) for per_key in answered)
+    if total != len(asks):
+        faults.append(Fault(f".lekalo14/validators/{name}.py", 1, name,
+                            f"one answer for every file asked (asked {len(asks)}, answered {total})",
+                            "fix lekalo14: it lost answers"))
     return faults
 
 
-def _is_init(path: str) -> bool:
-    """Whether a path is a package __init__.py file."""
-    return path == "__init__.py" or path.endswith("/__init__.py")
-
-
-def _base_parts(path: str) -> tuple[str, ...]:
-    """The path parts before the file name, with __init__ left out."""
-    if _is_init(path):
-        base = path[:-len("/__init__.py")] if "/" in path else ""
-    elif path.endswith(".py"):
-        base = path[:-3]
-    else:
-        return ()
-    return tuple(part for part in base.split("/") if part)
-
-
-def _module_parts(module: str) -> tuple[str, ...]:
-    """The dotted parts of an imported module, without empty relative prefixes."""
-    return tuple(part for part in module.split(".") if part)
-
-
-def _matches_suffix(base: tuple[str, ...], parts: tuple[str, ...]) -> bool:
-    """Whether the module parts are the end of the file's path."""
-    if not parts or len(parts) > len(base):
-        return False
-    tail = tuple(part.lstrip(".") for part in base[-len(parts):])
-    return tail == parts
-
-
-def import_roots(infos: list[FileInfo], cache: Cache | None = None) -> set[str]:
-    """Folders the project's dotted imports prove to be import roots."""
-    cache = cache or Cache()
-    paths = sorted(info.path for info in infos if info.path.endswith(".py"))
-    bases = [(path, _base_parts(path)) for path in paths]
-    roots: set[str] = set()
+def _place_checks(root: Path, infos: list[FileInfo], config: Config, cache: Cache):
+    """Run the four-place requirements and return the faults, hits and pending files."""
+    faults: list[Fault] = []
+    hits: dict[tuple[str, str], int] = {}
+    pending: list[FileInfo] = []
     for info in infos:
-        if not info.path.endswith(".py") or info.text is None:
+        if info.owner is None or info.text is None or info.symlink_out:
             continue
-        for _line, module in _imports(info, cache):
-            parts = _module_parts(module)
-            if len(parts) < 2:
+        if _judge_matches(root, info, config, cache, hits, faults):
+            continue
+        pending.append(info)
+    return faults, hits, pending
+
+
+def _judge_matches(root: Path, info: FileInfo, config: Config, cache: Cache,
+                   hits: dict[tuple[str, str], int], faults: list[Fault]) -> bool:
+    """Judge every matching pattern's requirements for one file; True when one failed."""
+    failed = False
+    for name, captures in info.matches:
+        pattern = config.patterns.get(name, {})
+        fatal = False
+        pattern_failed = False
+        for req in pattern.get("requirements", []):
+            if fatal and req["place"] != "anywhere":
                 continue
-            for _path, base in bases:
-                if _matches_suffix(base, parts):
-                    roots.add("/".join(base[:-len(parts)]))
-    return roots
+            one, hit, stop = _judge_one(root, info, pattern, req, cache, captures)
+            for fault in one:
+                fault.system = bool(pattern.get("builtin"))
+                fault.category = "structure"
+            faults.extend(one)
+            if hit:
+                key = (name, req["gap"].raw)
+                hits[key] = hits.get(key, 0) + 1
+            if one:
+                pattern_failed = True
+                failed = True
+            if stop:
+                fatal = True
+        if pattern_failed or fatal:
+            continue
+    return failed
 
 
-def resolve_import(module: str, importer: str, paths: list[str],
-                   roots: set[str]) -> list[str]:
-    """The project files one import fits: dotted by path end, bare only at a root."""
-    parts = _module_parts(module)
-    if not parts:
-        return []
-    if len(parts) > 1:
-        full = sorted({path for path in paths
-                       if _matches_suffix(_base_parts(path), parts)})
-        if full:
-            return full
-        return sorted({path for path in paths if _is_init(path)
-                       and _matches_suffix(_base_parts(path), parts[:-1])})
-    name = parts[0]
-    folder = importer.rsplit("/", 1)[0] if "/" in importer else ""
-    candidates = {""} | roots | {folder}
-    existing = set(paths)
-    found: set[str] = set()
-    for root in candidates:
-        prefix = root + "/" if root else ""
-        for target in (prefix + name + ".py", prefix + name + "/__init__.py"):
-            if target in existing:
-                found.add(target)
-    return sorted(found)
+def _bind_settings(settings: dict, captures: dict) -> dict:
+    """The settings of one file: its gaps in place, {value} left for the validator."""
+    bound = {}
+    for key, value in settings.items():
+        def replace(match, captures=captures):
+            word = (match.group(1) or "").rstrip("?")
+            if match.group(1) and word != "value" and word in captures:
+                return captures[word]
+            return match.group(0)
+        bound[key] = GAP.sub(replace, value)
+    return bound
 
 
-def _imports(info: FileInfo, cache: Cache | None = None) -> list[tuple[int, str]]:
-    """Every imported module, absolute and relative, inside functions too."""
-    cache = cache or Cache()
-    tree, _fault = _tree(info, cache)
-    if tree is None:
-        return []
-    out: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for name in node.names:
-                out.append((node.lineno, name.name))
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = _package_of(info.path, node.level)
-                if base is not None:
-                    if node.module:
-                        joined = node.module if not base else f"{base}.{node.module}"
-                        out.append((node.lineno, joined))
-                        for alias in node.names:
-                            out.append((node.lineno, f"{joined}.{alias.name}"))
-                    else:
-                        out.append((node.lineno, base))
-                        for alias in node.names:
-                            joined = f"{base}.{alias.name}" if base else alias.name
-                            out.append((node.lineno, joined))
-            elif node.module:
-                out.append((node.lineno, node.module))
-                for alias in node.names:
-                    out.append((node.lineno, f"{node.module}.{alias.name}"))
-        elif isinstance(node, ast.Call) and node.args \
-                and isinstance(node.args[0], ast.Constant) \
-                and isinstance(node.args[0].value, str):
-            called = False
-            if isinstance(node.func, ast.Attribute) and node.func.attr == "import_module" \
-                    and isinstance(node.func.value, ast.Name) \
-                    and node.func.value.id == "importlib":
-                called = True
-            elif isinstance(node.func, ast.Name) and node.func.id == "import_module":
-                called = True
-            if called:
-                out.append((node.lineno, node.args[0].value))
-    return out
+def _collect_asks(infos: list[FileInfo], config: Config):
+    """Group asks to the files that need them, in first-seen order."""
+    asks: dict[tuple[str, tuple[tuple[str, str], ...]], list[tuple[str, str]]] = {}
+    order: list[tuple[str, tuple[tuple[str, str], ...]]] = []
+    for info in infos:
+        asked: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
+        for name, captures in info.matches:
+            pattern = config.patterns.get(name, {})
+            for ask in pattern.get("validators", []):
+                bound = _bind_settings(ask["settings"], captures or info.captures)
+                key = (ask["name"], tuple(sorted(bound.items())))
+                if key in asked:
+                    continue
+                asked.add(key)
+                if key not in asks:
+                    asks[key] = []
+                    order.append(key)
+                asks[key].append((info.path, info.text))
+    return asks, order
 
 
-def _package_of(path: str, level: int) -> str | None:
-    """The package a relative import stands in, level 1 = the file's own package."""
-    parts = path[:-3].replace("/", ".").split(".") if path.endswith(".py") else []
-    if path.endswith("/__init__.py"):
-        parts = path[:-len("/__init__.py")].replace("/", ".").split(".") if "/" in path else []
-    package = parts if path.endswith("/__init__.py") else parts[:-1]
-    if level - 1 > len(package):
-        return None
-    return ".".join(package[:len(package) - (level - 1)]) if level > 1 else ".".join(package)
+def _validator_samples(root: Path, validator: str, cache: Cache):
+    """The BAD samples of one validator, read from the text already in the cache."""
+    if validator.startswith("internal."):
+        try:
+            text = (Path(__file__).resolve().parent / ".lekalo14" / "validators"
+                    / f"{validator[len('internal.'):]}.py").read_text(encoding="utf-8")
+        except OSError:
+            return []
+    else:
+        text, _fault = cache_text(cache, root, f".lekalo14/validators/{validator}.py")
+        if text is None:
+            return []
+    samples, error, _line = bad_literal(text)
+    return samples if error is None and samples is not None else []
+
+def _has_code(info: FileInfo) -> bool:
+    """Whether the file's kind has a code place at all."""
+    from .scanner import language_of
+    return bool(language_of(info.path, info.text or "").code)
+
+
+def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
+               cache: Cache, captures: dict | None = None) -> tuple[list[Fault], bool, bool]:
+    place, gap = req["place"], req["gap"]
+    own = gaps_bind(gap, tuple(sorted((captures if captures is not None else info.captures).items())))
+    segment = fixed_segment(own.raw)
+    if segment is not None and segment not in (info.text or "") \
+            and not (place == "code" and not _has_code(info)):
+        # No place can hold a text whose fixed part is nowhere in the file:
+        # the answer is known without taking the file apart.
+        if req["never"]:
+            return [], False, False
+        return [Fault(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
+                      "add the line", detail=gap.raw, line_rule=True)], False, False
+    try:
+        if place == "anywhere":
+            place_text = info.text
+        else:
+            places = cache_places(cache, root, info.path)
+            place_text = getattr(places, place)
+            if place == "code" and place_text is None:
+                return [Fault(info.path, 1, pattern["name"], "a file with code for code",
+                              "use text in place of code for this file")], False, True
+    except CannotTakeApart as exc:
+        return [Fault(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
+    except ViewError as exc:
+        return [Fault(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
+    if place_text is None:
+        return [], False, False
+    hits = own.lines(place_text)
+    if req["never"]:
+        rows = (info.text or place_text).splitlines()
+        out = [Fault(info.path, number, gap.raw, f"no line matching {own.raw!r}",
+                     "remove the line", line_rule=True,
+                     detail=rows[number - 1].strip() if number - 1 < len(rows) else gap.raw)
+               for number, _n in hits]
+        return out, bool(hits), False
+    if not hits:
+        return [Fault(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
+                      "add the line", detail=gap.raw, line_rule=True)], False, False
+    return [], True, False

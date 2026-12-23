@@ -14,24 +14,8 @@ from .propose_groups import propose_groups
 from .propose_lines import _builtin, _read, _sources, _stands_source, propose_lines, propose_model
 
 TEST_FILE = 'tests/test_lekalo14.py'
-_TEST = '''"""Check that the project obeys its patterns, from any folder."""
-
-from pathlib import Path
-
-from lekalo14 import lekalo14_check
-
-
-def test_lekalo14():
-    """Assert the project passes its patterns, so a broken pattern fails here."""
-    assert lekalo14_check(Path(__file__).parents[1]) == []
-
-
-if __name__ == "__main__":
-    test_lekalo14()
-'''
-
 def propose_files(root):
-    """All files init writes: the pattern folder that proposes them and the test.
+    """All files init writes: the pattern folder that proposes them.
 
     Search: read a project into patterns, draft pattern files
     """
@@ -48,12 +32,10 @@ def propose_files(root):
     patterns = propose_model(root, paths, all_paths=all_paths)
     if not patterns:
         patterns = [{'name': 'source', 'path': '**/*.py', 'paths': ['**/*.py'],
-                     'files': [], 'type': 'free', 'lines': [], 'except': [], 'total': 0}]
+                     'files': [], 'lines': [], 'except': [], 'total': 0}]
     return {
         '.lekalo14/project.yaml': 'format: 1\n',
         '.lekalo14/patterns.yaml': _patterns_yaml(root, patterns),
-        '.lekalo14/links.yaml': '{}\n',
-        TEST_FILE: _TEST,
     }
 
 def _is_check_test(path, text):
@@ -105,11 +87,11 @@ def _patterns_yaml(root, patterns):
         covered = 0
         for path in pattern['files']:
             text = _read(Path(root) / path)
-            if text is not None and all(_stands_source(_sources(text, path), item['line']) for item in pattern['lines']):
+            if text is not None and all(_stands_source(_sources(text, path), item['line'])
+                                        for item in pattern['lines']):
                 covered += 1
         lines = [f'# {covered} of {total}', f"{pattern['name']}:"]
-        lines.append(f"  type: {pattern['type']}")
-        lines.append('  why: TODO')
+        lines.append('  description: TODO')
         if pattern['path'] is not None:
             paths = pattern.get('paths') or [pattern['path']]
             value = _list_value(paths) if len(paths) > 1 else _yaml_text(paths[0])
@@ -119,25 +101,23 @@ def _patterns_yaml(root, patterns):
         if pattern['except']:
             value = _list_value(pattern['except'])
             lines.append('  except:' + value if value.startswith('\n') else f'  except: {value}')
-        for field in ('text', 'docstring', 'code'):
-            items = [item for item in pattern['lines'] if item['field'] == field]
+        grouped = {field: [item for item in pattern['lines'] if item['field'] == field]
+                   for field in ('comment', 'code', 'text', 'anywhere')}
+        for field in ('comment', 'code', 'text', 'anywhere'):
+            items = grouped[field]
             if not items:
                 continue
             lines.append(f'  {field}:')
+            if len(items) == 1:
+                lines.append(f"    contain: {_yaml_text(items[0]['line'], force=True)}")
+                continue
+            lines.append('    contain:')
             for item in items:
-                lines.append(f"    # {item['count']} of {len(pattern['files'])}")
-                lines.append(f"    - {_yaml_text(item['line'], force=True)}")
-        if pattern['type'] == 'code':
-            lines.append(f"  test: {_yaml_text(pattern.get('test', 'none, TODO'))}")
-            lines.append(f"  doc: {_yaml_text(pattern.get('doc', 'none, TODO'))}")
-            uses = pattern.get('uses', [])
-            value = 'none, nothing imported today' if not uses else '[' + ', '.join(
-                _yaml_text(name, flow=True) for name in uses) + ']'
-            lines.append(f'  uses: {value}')
-        elif pattern['type'] == 'test':
-            lines.append(f"  tests: {_yaml_text(pattern.get('tests', 'none, TODO'))}")
-        elif pattern['type'] == 'data':
-            lines.append(f"  read_by: {_yaml_text(pattern.get('read_by', 'none, TODO'))}")
+                count = sum(1 for path in pattern['files']
+                            if (text := _read(Path(root) / path)) is not None
+                            and _stands_source(_sources(text, path), item['line']))
+                lines.append(f"      # {count} of {len(pattern['files'])}")
+                lines.append(f"      - {_yaml_text(item['line'], force=True)}")
         blocks.append('\n'.join(lines))
     return '\n\n'.join(blocks) + ('\n' if blocks else '')
 
