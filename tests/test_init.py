@@ -78,3 +78,62 @@ def test_init_records_a_page_shared_by_several_files_once_in_read(tmp_path):
     read = yaml.safe_load((root / ".lekalo14" / "read.yaml").read_text())
     assert "docs/shared.md" in read
     assert not any("the page read" in error for error in lekalo14_check(root))
+
+
+def test_init_debt_has_exactly_the_faults_that_were_built(tmp_path):
+    """After init the debt holds the built faults by name and nothing else."""
+    import yaml
+    root = tmp_path / "exact"
+    build(root)
+    assert main(["init", str(root)]) == 0
+    debt = yaml.safe_load((root / ".lekalo14" / "debt.yaml").read_text())
+    assert debt == {
+        "app/extra_test.py": {"doc_test -> tests": "app/extra.py"},
+        "app/j.py": {"app -> test": "app/j_test.py"},
+        "docs/a.md": {"page": "missing.md"},
+        "tests/test_check.py": {
+            "files": "one pattern; nearest is 'app' ('tests' does not fit 'app')"},
+    }
+
+
+def test_a_five_file_project_has_no_debt_and_is_clean_in_strict(tmp_path):
+    """A five-file project starts with no debt and has no strict fault once TODO is answered."""
+    import yaml
+    root = tmp_path / "five"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / "app").mkdir()
+    (root / "tests").mkdir()
+    for number, name in enumerate("abcde"):
+        (root / f"app/{name}.py").write_text(f"x = {number}\n")
+        (root / f"tests/test_{name}.py").write_text(
+            f"from app.{name} import x\n\n\ndef test_{name}():\n    assert x == {number}\n")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "base"], cwd=root, check=True)
+    assert main(["init", str(root)]) == 0
+    debt_path = root / ".lekalo14" / "debt.yaml"
+    assert not debt_path.exists() or yaml.safe_load(debt_path.read_text()) == {}
+    assert main(["check", "--profile", "soft", str(root)]) == 0
+    patterns = root / ".lekalo14" / "patterns.yaml"
+    text = patterns.read_text()
+    text = text.replace("why: TODO", "why: One file for each name.")
+    text = text.replace("doc: none, TODO", "doc: none, no page yet.")
+    patterns.write_text(text)
+    assert "TODO" not in text
+    assert main(["check", "--profile", "strict", str(root)]) == 0
+
+
+def test_init_puts_a_deep_leftover_in_other(tmp_path):
+    """A nested file that fits nowhere gets the other pattern after init."""
+    root = tmp_path / "leftover"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / ".clacoto").mkdir()
+    (root / ".clacoto/.gitignore").write_text(".venv/\n")
+    assert main(["init", str(root)]) == 0
+    text = (root / ".lekalo14" / "patterns.yaml").read_text()
+    assert "other:" in text and ".clacoto/.gitignore" in text
+    assert not any(error.startswith(".clacoto/.gitignore")
+                   for error in lekalo14_check(root))
+    assert main(["check", "--profile", "soft", str(root)]) == 0

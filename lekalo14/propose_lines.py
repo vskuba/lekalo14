@@ -296,11 +296,14 @@ def _conflicts(patterns, all_paths):
         pattern['except'] = excepts
 
 def _builtin(path):
-    """Whether a built-in pattern already owns this path."""
+    """Whether a path is a file of a built-in pattern, at the place its pattern names."""
     name = path.rsplit('/', 1)[-1]
-    return (path.startswith('.lekalo14/') or name in {'__init__.py', 'test_lekalo14.py'}
-            or name in {'README.md', 'LICENSE', '.gitignore', 'pyproject.toml', 'pytest.ini', 'conftest.py'}
-            or fnmatch.fnmatch(name, 'requirements*.txt'))
+    if path.startswith('.lekalo14/') or name in {'__init__.py', 'test_lekalo14.py', 'conftest.py'}:
+        return True
+    if '/' in path:
+        return False
+    return name in {'README.md', 'LICENSE', '.gitignore', 'pyproject.toml', 'pytest.ini'} \
+        or fnmatch.fnmatch(name, 'requirements*.txt')
 
 def _read(path):
     try:
