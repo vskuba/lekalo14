@@ -5,12 +5,13 @@ Documentation: lekalo14_propose
 """
 import ast
 import fnmatch
+import re
 from pathlib import Path
 
 from .files import Cache, FileInfo
 from .gaps import GapError, gaps_line, gaps_path
 from .judge import _imports, import_roots, resolve_import
-from .propose_groups import _key, _partner_pairs, propose_groups
+from .propose_groups import _clean_name, _key, _partner_pairs, propose_groups
 
 def propose_lines(root, files, known=()):
     """Required lines: labels and the few beginnings, when they stand in 9 of 10 files.
@@ -62,7 +63,10 @@ def propose_model(root, paths, all_paths=None):
     paths = sorted(paths)
     all_paths = sorted(all_paths) if all_paths is not None else list(paths)
     patterns, taken = [], set()
-    for group in propose_groups(paths):
+    for generated in _generated_patterns(paths):
+        patterns.append(generated)
+        taken.update(generated["files"])
+    for group in propose_groups([path for path in paths if path not in taken]):
         files = sorted(group['files'])
         taken.update(files)
         kind = _type(files)
@@ -74,12 +78,47 @@ def propose_model(root, paths, all_paths=None):
     if rest:
         patterns.append({'name': 'other', 'path': None, 'paths': [], 'files': rest,
                          'type': 'free', 'lines': [], 'except': [], 'total': len(rest)})
+    seen: set[str] = set()
+    for pattern in patterns:
+        base, count = pattern['name'], 2
+        while pattern['name'] in seen:
+            pattern['name'] = f'{base}_{count}'
+            count += 1
+        seen.add(pattern['name'])
     patterns = _merge_depth(patterns)
     _pairs(patterns)
     _docs(root, patterns)
     _uses(root, patterns)
     _conflicts(patterns, all_paths)
     return patterns
+
+def _is_generated(path: str) -> bool:
+    """A name made by a tool: hex digits, a date, or a number only."""
+    stem = Path(path).stem
+    if stem.isdigit():
+        return True
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}([._-].*)?", stem):
+        return True
+    return bool(re.fullmatch(r"[0-9a-fA-F]{12,}", stem)) and any(ch.isdigit() for ch in stem)
+
+
+def _generated_patterns(paths: list[str]) -> list[dict]:
+    """A free pattern with a gap for each folder holding only generated names."""
+    by_folder: dict[tuple[str, str], list[str]] = {}
+    for path in paths:
+        if _is_generated(path):
+            by_folder.setdefault((str(Path(path).parent), Path(path).suffix), []).append(path)
+    patterns = []
+    for (parent, suffix), files in sorted(by_folder.items()):
+        if any(not _is_generated(path) for path in paths
+               if str(Path(path).parent) == parent):
+            continue
+        raw = f"{parent}/{{name}}{suffix}" if parent != "." else f"{{name}}{suffix}"
+        patterns.append({"name": _clean_name(parent.rsplit("/", 1)[-1]) or "generated",
+                         "path": raw, "paths": [raw], "files": sorted(files),
+                         "type": "free", "lines": [], "except": [], "total": len(files)})
+    return patterns
+
 
 def _merge_depth(patterns):
     """Join groups under one folder that differ by one gap level and agree on lines and type."""

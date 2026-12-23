@@ -376,3 +376,36 @@ def test_the_builtin_test_is_not_counted_or_excepted(tmp_path):
     out = propose_files(tmp_path)
     text = out[".lekalo14/patterns.yaml"]
     assert "test_lekalo14.py" not in text
+
+
+def test_a_single_generated_file_gets_a_free_pattern_with_a_gap(tmp_path):
+    """One hex-named file is a free pattern with a gap, not a name in other."""
+    (tmp_path / 'data').mkdir()
+    path = 'data/0123456789abcdef.json'
+    (tmp_path / path).write_text('{}\n')
+    model = propose_model(tmp_path, [path])
+    assert len(model) == 1
+    assert model[0]['type'] == 'free' and model[0]['path'] == 'data/{name}.json'
+    assert model[0]['files'] == [path]
+
+
+def test_generated_names_in_one_folder_share_one_free_pattern(tmp_path):
+    """Hex, date and number names in one folder become one free pattern."""
+    paths = ['data/0123456789abcdef.json', 'data/2024-01-15.json', 'data/42.json']
+    for path in paths:
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text('{}\n')
+    model = propose_model(tmp_path, paths)
+    assert len(model) == 1 and model[0]['type'] == 'free'
+    assert model[0]['path'] == 'data/{name}.json' and model[0]['files'] == sorted(paths)
+
+
+def test_generated_names_beside_named_files_stay_in_other(tmp_path):
+    """A folder with named files keeps its generated files in other, by name."""
+    paths = ['data/0123456789abcdef.json', 'data/report.json']
+    for path in paths:
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text('{}\n')
+    model = propose_model(tmp_path, paths)
+    assert model == [{'name': 'other', 'path': None, 'paths': [], 'files': sorted(paths),
+                      'type': 'free', 'lines': [], 'except': [], 'total': 2}]
