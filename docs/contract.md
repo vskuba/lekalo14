@@ -16,7 +16,7 @@ Five small files, each with one purpose. Only the first two are needed.
 
 `.lekalo14/checks.py` is there only when a project has a check that YAML cannot express. When `patterns.yaml` passes about 150 lines it may be split into `patterns/<topic>.yaml`; one of the two forms, not both. Any other file is an error. Everything that can weaken a check is in this folder, so one review rule guards it all; there are no exception marks inside the checked files.
 
-The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An unknown or repeated key, an anchor or a tag is an error with file and line. Wherever a list is allowed, one value may stand without the list.
+The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An unknown or repeated key, an empty value, an anchor or a tag is an error with file and line. A comment stands on a line of its own: in `text: # *` YAML takes the line for a comment and the requirement would vanish in silence, so a `#` after a value outside quotes is an error, and where quotes are missing the error says so. Wherever a list is allowed, one value may stand without the list.
 
 ## 2. The files
 
@@ -87,7 +87,7 @@ tools/old_/old_import.py:
   "Search: *": removed together with the old import in March
 ```
 
-A fault is named by what the pattern says: the line, the link (`tool -> doc`) or the check. `debt.yaml` has a number of faults in place of the reason. An entry that nothing needs is an error in both.
+A fault is named by what the pattern says: the line, the link (`tool -> doc`) or the check. `debt.yaml` lists in place of the reason what exactly is wrong: the target of the link, or a short fingerprint of the forbidden line. A count would let a new fault take the place of a repaired one. An entry that nothing needs is an error in both.
 
 ### 2.5 Patterns the package brings
 
@@ -101,7 +101,7 @@ They are the same in every Python project, so nobody writes them. They are kept 
 | `package` | `**/__init__.py` | the place only |
 | `repository` | files whose names are fixed by git, Python and pytest: `README.md`, `LICENSE`, `.gitignore`, `pyproject.toml`, `requirements*.txt`, `pytest.ini`, `conftest.py` | the place only |
 
-A pattern of the project wins over a built-in one for the same file: that is how a project asks for more. New built-in patterns arrive only with a new format (§ 6).
+A pattern of the project wins over `package` and `repository` for the same file: that is how a project asks for more. `lekalo`, `lekalo_test` and `page` cannot be replaced or switched off. The call that `lekalo_test` looks for has no `only`: a test of a part does not stand for the whole. New built-in patterns arrive only with a new format (§ 6).
 
 ### 2.6 The order: each step stands on a proven one
 
@@ -109,9 +109,11 @@ A pattern of the project wins over a built-in one for the same file: that is how
 |---|---|---|
 | 1 | the YAML can be read; fields, kinds and names are right; the format is known | only these errors are returned |
 | 2 | the declarations agree: every name in a link exists, every gap can be filled, every line proves itself (§ 2.1), no exception without a reason | only these errors are returned |
-| 3 | every file has one pattern | goes on: the other files can be judged |
+| 3 | every file has one pattern; a link target is looked up in the list of project files, letter for letter, not on the disk | goes on: the other files can be judged |
 | 4 | requirements, then links | all errors together |
 | 5 | nothing is left over: dead lines, links, exceptions, debt | all errors together |
+
+Advice, never a fault: a tighter path that fits the same files (`tools/{topic}_/{name}.py` where every file repeats its topic), a pattern with one file, a pattern of code that is `free`.
 
 A step never works with something the step before has refused, so no error is a consequence of another one.
 
@@ -153,7 +155,7 @@ Without `only` all four run. A mistake that makes the answer unreliable (no patt
 | Command | What it does |
 |---|---|
 | `lekalo14 init` | reads the project and writes `.lekalo14/` and the test (§ 5.1). In a project that has it: prints proposals for files without a pattern and changes nothing |
-| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any. `--changed`: only changed files and their linked neighbours. `--base <ref>`: also names every weakening since that commit. `--pay`: removes paid debt from the record |
+| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any. `--changed`: only changed files and their linked neighbours. `--base <ref>`: also names every weakening since that commit, and every file that is newly ignored, `free` or excepted, even when `.lekalo14/` did not change. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path]` | patterns, number of files, links; for a path: its pattern and its neighbours |
 
 ### 5.1 What init finds out by itself

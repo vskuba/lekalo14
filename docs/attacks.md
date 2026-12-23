@@ -9,7 +9,7 @@
 | 3 | the required words in a comment or a string | `docstring` or `code` in place of `text` |
 | 4 | a quiet exception in the checked file | not supported: exceptions stand in `exceptions.yaml` with a reason |
 | 5 | ignoring half the project, growing the debt by hand, deleting a rule | `check --base` names each one; the command never adds to an existing debt |
-| 6 | a second fault hidden behind an old one | debt counts findings per file and rule |
+| 6 | a new fault in the place of a repaired old one | debt records what is wrong, not how many |
 | 7 | empty answer from a broken run: wrong root, no git, no patterns, a rule that raises | each is an error, never an empty list |
 | 8 | redirecting git by `GIT_DIR`, `GIT_INDEX_FILE` or a configured command | git runs without `GIT_*` variables and with `core.fsmonitor` off |
 | 9 | file names with new lines, look-alike letters, a link out of the project | names are read NUL-separated; `{name}` is ASCII; a symbolic link out of the root is an error and is not read |
@@ -21,4 +21,21 @@
 | 15 | lowering `format` to escape newer checks | `check --base` names it as a weakening |
 | 16 | taking a file out of a built-in pattern with an empty one of one's own | it needs `free: yes`, and `check --base` names it |
 
-Not closed: a person who may change both the CI step and `.lekalo14/` without a review can switch the checks off.
+## Slips: what a person writes wrongly without wanting to
+
+| Slip | What would happen | Answer |
+|---|---|---|
+| quotes forgotten: `text: # *` | YAML reads an empty value, the requirement vanishes | an empty value and a `#` after a value are errors |
+| quotes forgotten: `- Search: rows` | YAML reads a table instead of a line | error: put the line in quotes |
+| the same key twice | YAML keeps the last one | error with both lines |
+| a gap misspelt in a link: `{pgae}` | the link can never be filled | error in step 2, before any file is read |
+| a path too loose | wrong names pass | advice with the tighter path |
+| a file moved into an ignored or `free` place | it is no longer checked | `check --base` names it |
+| `Docs/x.md` for `docs/x.md` | works on one system, fails on another | names are compared letter for letter |
+
+## Not closed
+
+- A person who may change both the CI step and `.lekalo14/` without a review can switch the checks off.
+- A line can be there and say nothing (`Search: x`), a test can be there and prove nothing. The package checks form and links, not sense.
+- `init` describes the project as it is: a bad habit that nine files of ten share becomes the pattern. Someone has to read what it wrote once.
+- Rules that are too strict are answered with exceptions. Their number in `map` is the sign to change the pattern.
