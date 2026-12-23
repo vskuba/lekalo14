@@ -298,7 +298,7 @@ def _map(root: Path, path: str | None) -> int:
             print(f"{path} fits several patterns: {', '.join(sorted(owners))}")
             return 1
         print(f"{path} -> {owners[0]} (type: {config.patterns[owners[0]].get('type', '')})")
-        _describe_pattern(config.patterns[owners[0]])
+        _describe_pattern(config.patterns[owners[0]], rel)
         return 0
     for name, pattern in sorted(config.patterns.items()):
         count = sum(1 for info in infos if info.owner == name)
@@ -320,8 +320,9 @@ def _map(root: Path, path: str | None) -> int:
     return 0
 
 
-def _describe_pattern(pattern: dict) -> None:
-    """What a file of this pattern must have: lines, test, page and the rest."""
+def _describe_pattern(pattern: dict, rel: str) -> None:
+    """What the file must have: lines, test, page and the rest; its own names stand in the paths."""
+    names = next(found for found in (gap.match(rel) for gap in pattern["files"]) if found is not None)
     why = " ".join(str(pattern.get("why", "")).split())
     print(_fit100(f"why: {why}"))
     for requirement in pattern.get("requirements", []):
@@ -331,7 +332,7 @@ def _describe_pattern(pattern: dict) -> None:
         if not field:
             continue
         if field.get("path") is not None:
-            print(_fit100(f"{field_name}: {field['path'].raw}"))
+            print(_fit100(f"{field_name}: {field['path'].fill(names) or field['path'].raw}"))
         elif field.get("pattern"):
             print(_fit100(f"{field_name}: {field['pattern']}"))
         elif field.get("none"):

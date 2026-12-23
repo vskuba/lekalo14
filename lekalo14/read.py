@@ -66,42 +66,32 @@ def read_yaml(path: Path):
     except OSError as exc:
         return None, [Fault(str(path), 1, "yaml", f"a readable file ({type(exc).__name__})",
                             "make the file readable")]
-    for error in _slip_scan(text):
+    for error in _slip_scan(text, _COMMENT_SLIPS):
         return None, [Fault(str(path), error.line, "yaml", error.expected, error.fix)]
+    value, fault = _parse_text(path, text)
+    if fault is not None or not isinstance(value, (dict, type(None))):
+        # Only a file that cannot be read is searched for a slip: a file YAML accepts is never blamed.
+        for error in _slip_scan(text, _SLIPS):
+            return None, [Fault(str(path), error.line, "yaml", error.expected, error.fix)]
+    return (value, []) if fault is None else (None, [fault])
+
+
+def _parse_text(path: Path, text: str):
+    """The value of a YAML text, or the fault with the parser's own reason."""
     try:
-        value = _parse_events(yaml.parse(text))
+        return _parse_events(yaml.parse(text)), None
     except YamlFault as fault:
-        return None, [Fault(str(path), fault.line, "yaml", fault.expected, fault.fix)]
+        return None, Fault(str(path), fault.line, "yaml", fault.expected, fault.fix)
     except yaml.YAMLError as exc:
         line = getattr(getattr(exc, "problem_mark", None), "line", 0) + 1
         reason = getattr(exc, "problem", None) or type(exc).__name__
-        return None, [Fault(str(path), line, "yaml", f"valid YAML: {reason}",
-                            "fix the YAML, one mapping per file")]
-    return value, []
+        return None, Fault(str(path), line, "yaml", f"valid YAML: {reason}",
+                           "fix the YAML, one mapping per file")
 
 
 def _quote(value: str) -> str:
     """The value in double quotes, so YAML reads it as plain text."""
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def _is_flow(value: str) -> bool:
-    """A balanced flow list or mapping with a top-level comma or colon."""
-    if value in ("[]", "{}"):
-        return True
-    if len(value) < 2 or value[0] not in "[{" or value[-1] not in "]}":
-        return False
-    depth = 0
-    for index, char in enumerate(value):
-        if char in "[{":
-            depth += 1
-        elif char in "]}":
-            depth -= 1
-            if depth == 0 and index != len(value) - 1:
-                return False
-        elif depth == 1 and char in ",:":
-            return True
-    return False
 
 
 def _fix_tab(match):
@@ -133,11 +123,9 @@ def _fix_quote(match):
 
 
 def _fix_indicator(match):
-    """Quote a value that starts with a YAML indicator: `*`, `{`, `[`, `@`, `%`."""
+    """Quote a value that begins with a YAML sign: `*`, `@`, `%`, or a bracket with text after it."""
     value = match.group(2)
-    if value[0] in "*@%":
-        return f"{match.group(1)}{_quote(value)}"
-    if value[0] in "[{" and len(value) >= 2 and value[-1] in "]}" and not _is_flow(value):
+    if value[0] in "*@%" or re.match(r"^(\[[^\]]*\]|\{[^}]*\})\s*[^\s#]", value):
         return f"{match.group(1)}{_quote(value)}"
     return None
 
@@ -150,13 +138,17 @@ def _fix_colon_inside(match):
     return None
 
 
-# Hand slips, in the order they are tried: (line pattern, expected, corrected line).
-_SLIPS = (
-    (r"^(?:[ \t]*\t|.*:\t|.*-\t)", "spaces, not a tab", _fix_tab),
+# A `#` after an unquoted value: YAML reads on without a word and drops the rest as a comment.
+_COMMENT_SLIPS = (
     (r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)(\S[^\"']*?)\s+#\s*(.*)$", "a value before the #",
      lambda m: f'{m.group(1)}"{m.group(2)} # {m.group(3)}"'.rstrip()),
     (r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)#\s*(.*)$", "a value before the #",
      lambda m: f'{m.group(1)}"{m.group(2)}"'),
+)
+
+# Hand slips, in the order they are tried: (line pattern, expected, corrected line).
+_SLIPS = (
+    (r"^(?:[ \t]*\t|.*:\t|.*-\t)", "spaces, not a tab", _fix_tab),
     (r"^(\s*)-([A-Za-z_\"'[{*].*)$", "a space after -", _fix_dash),
     (r"^(\s*)([A-Za-z_][^:\s]*):(\S.*)$", "a space after :", _fix_colon),
     (r"^(\s*-\s*)([A-Za-z_][^:\s]*):(\S.*)$", "a space after :", _fix_colon),
@@ -166,10 +158,10 @@ _SLIPS = (
 )
 
 
-def _slip_scan(text: str) -> list[YamlFault]:
+def _slip_scan(text: str, slips) -> list[YamlFault]:
     """The first hand slip, with the corrected line written out."""
     for number, line in enumerate(text.splitlines(), 1):
-        for pattern, expected, fix in _SLIPS:
+        for pattern, expected, fix in slips:
             match = re.match(pattern, line)
             if match:
                 corrected = fix(match)

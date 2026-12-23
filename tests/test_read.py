@@ -64,8 +64,8 @@ def test_yaml_error_carries_the_parser_reason(tmp_path):
     ('why: "they check\n', 1, "a closed quote", 'why: "they check"'),
     ("why: 'they check\n", 1, "a closed quote", "why: 'they check'"),
     ("why: *search\n", 1, "a quoted value", 'why: "*search"'),
-    ("why: {draft}\n", 1, "a quoted value", 'why: "{draft}"'),
-    ("why: [draft]\n", 1, "a quoted value", 'why: "[draft]"'),
+    ("files: {name}/x.py\n", 1, "a quoted value", 'files: "{name}/x.py"'),
+    ("why: [draft] text\n", 1, "a quoted value", 'why: "[draft] text"'),
     ("why: @handle\n", 1, "a quoted value", 'why: "@handle"'),
     ("why: %done\n", 1, "a quoted value", 'why: "%done"'),
 ])
@@ -78,12 +78,11 @@ def test_hand_slips_name_the_corrected_line(tmp_path, text, line, expected, corr
     assert corrected in errors[0].fix and "\t" not in errors[0].fix
 
 
-def test_a_flow_list_is_not_a_slip(tmp_path):
-    """`uses: [a, b]` and `uses: []` are flow lists, not values to quote."""
+@pytest.mark.parametrize("text", [
+    "uses: [tool]\n", "uses: [a, b]\n", "uses: []\n",
+    "why: >\n  the page http://example.org/a:b\n  -and more\n  @team: read it\n"])
+def test_a_file_yaml_accepts_is_never_blamed(tmp_path, text):
+    """A list of one word and free text in a block are correct YAML."""
     path = tmp_path / "x.yaml"
-    path.write_text("uses: [a, b]\n")
-    _value, errors = read_yaml(path)
-    assert errors == []
-    path.write_text("uses: []\n")
-    _value, errors = read_yaml(path)
-    assert errors == []
+    path.write_text(text)
+    assert read_yaml(path)[1] == []
