@@ -10,9 +10,9 @@
 6. **A link is data.** It is declared in the pattern, not hidden in the code of a rule.
 7. **A link has two ends.** A reference to nothing is an error; so is a file that must be referenced and is not.
 8. **Exact answers only.** No scores, network, clock or randomness: one tree, one answer.
-9. **A check is proven.** Every rule carries a good sample it accepts and a bad sample it must catch, and has files to judge.
+9. **A check is proven.** The package proves every line by itself: it must accept a line made from it and fail without one; a line or a link that meets no file is an error; a function carries a text it must catch.
 10. **An error says what to do.** File, line, what was expected and how to fix it; never the content of the file.
 11. **A weakening is visible.** Exceptions, ignored files and old debt live in the pattern folder, each with a reason; one nothing needs is an error.
 12. **Old debt only shrinks.** Known findings are recorded when a project joins; new ones fail, and a paid one must leave the record.
-13. **A pattern is one file.** The reason, the declaration and the samples stand together, so they cannot disagree.
+13. **A pattern is a few lines.** The reason and the declaration stand together and can be read aloud; there is nothing beside them to disagree with.
 14. **The package obeys itself.** Its own files have patterns and its own tests call the same function.

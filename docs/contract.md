@@ -1,93 +1,119 @@
 # Contract — one folder, one function, three commands
 
-> A project keeps its patterns, their links and its settings as YAML files in `.lekalo14/` and calls one function in its tests. A new file in `patterns/` is a registered pattern; there is nothing else to register.
+> A project keeps its patterns, their links and its settings as YAML files in `.lekalo14/` and calls one function in its tests. A new entry in `patterns.yaml` is a registered pattern; there is nothing else to register.
 
 ## 1. The folder
 
-| File | What it holds | Needed |
-|---|---|---|
-| `.lekalo14/project.yaml` | the format number and the files that are not checked, each with a reason | yes |
-| `.lekalo14/patterns/<name>.yaml` | one pattern: why, files, rules, samples | at least one |
-| `.lekalo14/links.yaml` | all links between patterns: the map of the project in one file | no |
-| `.lekalo14/exceptions.yaml` | allowed faults, each with a reason | no |
-| `.lekalo14/debt.yaml` | faults that were there when the project joined; written only by the command | no |
-| `.lekalo14/checks/<pattern>.py` | checks that a search cannot express | no |
+Five small files, each with one purpose. Only the first two are needed.
 
-Any other file in the folder is an error. Everything that can weaken a check is here, so one review rule guards it all; there are no exception marks inside the checked files.
+| File | What it holds |
+|---|---|
+| `.lekalo14/project.yaml` | the format number and what is not checked |
+| `.lekalo14/patterns.yaml` | the patterns |
+| `.lekalo14/links.yaml` | which pattern needs which: the map of the project |
+| `.lekalo14/exceptions.yaml` | allowed faults, each with a reason |
+| `.lekalo14/debt.yaml` | old faults; written only by the command |
 
-The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10"; each field then converts its own kind. An unknown key, a repeated key, an anchor or a tag is an error with file and line.
+`.lekalo14/checks.py` is there only when a project has a check that YAML cannot express. When `patterns.yaml` passes about 150 lines it may be split into `patterns/<topic>.yaml`; one of the two forms, not both. Any other file is an error. Everything that can weaken a check is in this folder, so one review rule guards it all; there are no exception marks inside the checked files.
+
+The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An unknown or repeated key, an anchor or a tag is an error with file and line. Wherever a list is allowed, one value may stand without the list.
 
 ## 2. The files
 
-### 2.1 project.yaml
+### 2.1 One language for paths and lines
+
+There are no regular expressions. A path, a required line and a link are all written as the thing itself with gaps:
+
+| Gap | Means |
+|---|---|
+| `{name}` | one or more of `a-z 0-9 _` in a path, also `A-Z . -` in a line; remembered under this name, and the same name again must be the same text |
+| `{name?}` | the same, may be empty |
+| `*` | anything inside one folder or one line |
+| `**` | any folders (paths only) |
+
+A path or a line needs fixed text besides the gaps, and two gaps never touch. A gap takes the shortest text up to what follows it. A forbidden line cannot hide in a line longer than 2000 characters: such a line is a fault where `never` is used.
+
+### 2.2 patterns.yaml
 
 ```yaml
-format: 1
-ignore:
-  - files: vendor/**
-    why: third-party code, replaced as a whole
+tool:
+  why: One module, one job; found by its name and run without opening the code
+  files: tools/{topic}_/{topic}_{matter?}.py
+  except: tools/*/*_test.py
+  docstring:
+    - "Search: *"
+    - "Documentation: {page}"
+
+tool_test:
+  why: A tool is not changed without its test
+  files: tools/{topic}_/{topic}_{matter?}_test.py
+  code: "def test_*(*"
+
+package:
+  why: Marks a folder as a package and does nothing else
+  files: tools/{topic}_/__init__.py
+  empty: yes
 ```
 
-### 2.2 patterns/tool.yaml
-
-```yaml
-name: tool
-why: One module, one job; a reader finds it by its name and runs it without opening the code.
-files: tools/{topic}_/{topic}_{matter?}.py
-except: tools/*/*_test.py
-doc:
-  find: '^Documentation: (?P<page>\w+)$'
-  path: docs/tool/{page}.md
-rules:
-  - name: search_line
-    in: docstring
-    find: '^Search: \S'
-    why: the search finds a tool by the words of a person who does not know its name
-    good: |
-      """Read a table.
-
-      Search: read rows of a table."""
-    bad: |
-      """Read a table."""
-```
-
-- `name` equals the file name. `files` and `except`: one path or a list. `{name}` is one or more of `a-z 0-9 _`, `{name?}` may be empty; the same name twice must be the same text. `*` is anything inside one folder, `**` any folders. Two patterns that match one file are an error, solved with `except`.
-- A rule has exactly one of `find` (must be present), `never` (must be absent), `check` (a function of `checks/<pattern>.py`: it gets the file and returns `(line, expected, fix)` for each fault). `^` and `$` are the ends of a line. `in`: `text` (default), `docstring` or `code` (Python without comments and strings). `advice: yes` makes the rule soft. `good` and `bad` are required, one text or a list.
-- `doc`: the page of the file; `find` is optional when the path follows from `files`.
+| Field | Means |
+|---|---|
+| `why` | the reason, in a sentence; required |
+| `files`, `except` | the paths of the pattern; `files` is required. A file that fits two patterns is an error |
+| `text`, `docstring`, `code` | lines that must stand in the whole file, in the docstring of the module, in Python code without comments and strings. Indentation does not matter |
+| `never` | the same three fields one level deeper: lines that must not stand there |
+| `advice` | the same fields one level deeper: missing ones are advice, not faults |
+| `empty` | `yes`: the file has no content |
+| `check` | name of a function in `checks.py`: gets the file, returns `(line, expected, fix)` for every fault; its docstring is its reason and its attribute-free constant `<NAME>_BAD` is a text it must catch |
+| `free` | `yes`: only the place and the name are checked. A pattern without any requirement, link or `free` is an error, so nobody checks nothing by accident |
 
 ### 2.3 links.yaml
 
 ```yaml
-- from: tool
-  to: tool_test
-  path: tools/{topic}_/{topic}_{matter?}_test.py
-  why: a tool without a test breaks unnoticed
-- from: service
-  find: 'port=setting\("(?P<key>[\w.]+)"\)'
-  to: setting
+tool <-> tool_test: tools/{topic}_/{topic}_{matter?}_test.py
+tool -> doc: docs/tool/{page}.md
+service -> setting:
   path: app/settings.py
-  text: 'Setting("{key}"'
-  back: yes
-  why: a port that no setting declares cannot be changed
+  line: 'Setting("{key}"*'
 ```
 
-`path` is a file of the pattern `to`, filled from the names in `files` and in the optional `find` (every match is one link). `text` must stand in that file. `back: yes`: every file of `to` must be linked by someone.
+`a -> b: path`: for every file of `a` the file `path` exists and belongs to `b`. `a <-> b`: also every file of `b` is needed by some `a`. The gaps are filled with the names remembered from the path and the lines of the file; a line that occurs several times gives several links. `line` must stand in the target file. A link to a pattern of the same name is allowed.
 
-| Link | Who declares it |
-|---|---|
-| file -> its documentation page | the package knows it; the pattern gives `doc`. The page must exist and name the file or its module; several files may share a page |
-| page -> page, page -> file | the package, always on: a relative link in any `.md` leads to an existing file, its `#anchor` to an existing heading |
-| any other pair | the project, in `links.yaml` |
+What the package knows by itself: when the target is a Markdown page, the page must name the file or its module; and in every `.md` a relative link leads to an existing file, its `#anchor` to an existing heading.
 
 ### 2.4 exceptions.yaml and debt.yaml
 
 ```yaml
-- file: tools/old_/old_import.py
-  rule: tool.search_line
-  why: removed together with the old import in March
+tools/old_/old_import.py:
+  "Search: *": removed together with the old import in March
 ```
 
-`debt.yaml` holds `file`, `rule`, `count`. An entry that nothing needs is an error in both.
+A fault is named by what the pattern says: the line, the link (`tool -> doc`) or the check. `debt.yaml` has a number of faults in place of the reason. An entry that nothing needs is an error in both.
+
+### 2.5 Patterns the package brings
+
+They are the same in every Python project, so nobody writes them. They are kept inside the package in the same YAML and pass the same checks.
+
+| Pattern | Files | What is checked |
+|---|---|---|
+| `lekalo` | `.lekalo14/*` | the files of § 1: names, fields, kinds of values, § 2.6 |
+| `lekalo_test` | the test that calls `lekalo14_check` | there is one, and its result is compared with `[]` |
+| `page` | no files of its own: every `.md` of any pattern | relative links and anchors lead somewhere |
+| `package` | `**/__init__.py` | the place only |
+| `repository` | files whose names are fixed by git, Python and pytest: `README.md`, `LICENSE`, `.gitignore`, `pyproject.toml`, `requirements*.txt`, `pytest.ini`, `conftest.py` | the place only |
+
+A pattern of the project wins over a built-in one for the same file: that is how a project asks for more. New built-in patterns arrive only with a new format (§ 6).
+
+### 2.6 The order: each step stands on a proven one
+
+| Step | Checks | When it fails |
+|---|---|---|
+| 1 | the YAML can be read; fields, kinds and names are right; the format is known | only these errors are returned |
+| 2 | the declarations agree: every name in a link exists, every gap can be filled, every line proves itself (§ 2.1), no exception without a reason | only these errors are returned |
+| 3 | every file has one pattern | goes on: the other files can be judged |
+| 4 | requirements, then links | all errors together |
+| 5 | nothing is left over: dead lines, links, exceptions, debt | all errors together |
+
+A step never works with something the step before has refused, so no error is a consequence of another one.
 
 ## 3. The test
 
@@ -101,7 +127,7 @@ def test_lekalo14():
 Every string of the list is one complete error:
 
 ```text
-tools/db_/db_read.py:1 tool.doc: expected the page docs/tool/db_read.md, there is no such file. Fix: write the page or correct the "Documentation:" line.
+tools/db_/db_read.py:1 tool -> doc: expected the file docs/tool/db_read.md, there is none. Fix: write it or correct "Documentation: {page}" in this file.
 ```
 
 ## 4. Profiles and kinds of checks
@@ -118,7 +144,7 @@ tools/db_/db_read.py:1 tool.doc: expected the page docs/tool/db_read.md, there i
 | `files` | every file has exactly one pattern |
 | `structure` | the rules |
 | `links` | the links, both ends |
-| `patterns` | the pattern files themselves: samples, dead rules, exceptions, debt |
+| `patterns` | the YAML files themselves: blind or dead lines and links, exceptions, debt |
 
 Without `only` all four run. A mistake that makes the answer unreliable (no patterns, a broken pattern file, unreadable files, failed git) is returned in every profile and with any `only`. There are no profiles of one's own: two words mean the same in every project.
 
@@ -126,9 +152,21 @@ Without `only` all four run. A mistake that makes the answer unreliable (no patt
 
 | Command | What it does |
 |---|---|
-| `lekalo14 init` | creates `.lekalo14/`, a first pattern and the test; in a project that has patterns records today's findings as debt, once |
+| `lekalo14 init` | reads the project and writes `.lekalo14/` and the test (§ 5.1). In a project that has it: prints proposals for files without a pattern and changes nothing |
 | `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any. `--changed`: only changed files and their linked neighbours. `--base <ref>`: also names every weakening since that commit. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path]` | patterns, number of files, links; for a path: its pattern and its neighbours |
+
+### 5.1 What init finds out by itself
+
+Nobody writes these files from nothing. `init` proposes, the project corrects.
+
+1. **Patterns**: files whose paths differ only in places become one path with gaps; a folder name repeated in the file name becomes the same gap.
+2. **Lines**: a beginning that stands in the files of a pattern (`Search: `, `# … — …`, `def test_`) becomes a required line.
+3. **Links**: a path that can be filled from the names of a file and exists becomes a link, in both directions when it holds in both.
+4. **Threshold**: a proposal needs at least 3 files and must hold for at least 9 of 10; the count is written beside it as a comment (`# 61 of 66`). The rest becomes debt, so the test is green at once and the list of old faults is ready.
+5. **Reasons**: a program cannot know why. `why` is written as `?`: advice in `soft`, a fault in `strict`, until a person or an agent answers.
+
+The same project gives the same files, byte for byte. What `init` writes passes steps 1 to 5 before it is written; otherwise nothing is written.
 
 ## 6. Versions: an update never breaks a project
 
@@ -143,7 +181,7 @@ Two numbers, two meanings:
 2. **The project decides when to move**: `lekalo14 init --upgrade` shows what changes and what new findings appear, then rewrites the files. Nothing moves by itself.
 3. **A newer format than the package knows is one clear error**: which format is needed and that the package must be updated. It is never read by guess.
 4. **An old format is lifted in memory** step by step, 1 -> 2 -> 3, by one small function per step; the rest of the code knows only the newest format.
-5. **What is promised:** the file names and fields of § 1 and § 2, the arguments of a `check` function, `lekalo14_check(root, profile, only)`, the commands and exit codes. New arguments get defaults. The wording of an error is not promised.
-6. **Proof.** `tests/formats/<N>/` holds a small frozen project of every format with its expected errors (file, line, rule). A released folder is never edited; every version of the package must pass all of them.
+5. **What is promised:** the file names and fields of § 1 and § 2, the arguments and the answer of a `check` function, `lekalo14_check(root, profile, only)`, the commands and exit codes. New arguments get defaults. The wording of an error is not promised.
+6. **Proof.** `tests/formats/<N>/` holds a small frozen project of every format with its expected errors (file, line, name of the fault). A released folder is never edited; every version of the package must pass all of them.
 
 Format 1 is frozen with package 1.0.0. Until then (0.x) it may still change after trials on real projects.
