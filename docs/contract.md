@@ -195,7 +195,7 @@ Nobody writes these files from nothing. `init` proposes, the project corrects.
 2. **Lines**: a beginning that stands in the files of a pattern (`Search: `, `# … — …`, `def test_`) becomes a required line.
 3. **Links**: a path that can be filled from the names of a file and exists becomes a link, in both directions when it holds in both.
 4. **Threshold**: a proposal needs at least 3 files and must hold for at least 9 of 10; the count is written beside it as a comment (`# 61 of 66`). The rest becomes debt, so the test is green at once and the list of old faults is ready.
-5. **Reasons**: a program cannot know why. `why` is written as `?`: advice in `soft`, a fault in `strict`, until a person or an agent answers.
+5. **Reasons**: a program cannot know why. `why` is written as `TODO` (a bare `?` is not readable YAML), an unknown link as `none, TODO`: advice in `soft`, a fault in `strict`, until a person or an agent answers.
 
 The same project gives the same files, byte for byte. What `init` writes passes steps 1 to 5 before it is written; otherwise nothing is written.
 
