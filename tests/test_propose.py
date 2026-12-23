@@ -409,3 +409,19 @@ def test_generated_names_beside_named_files_stay_in_other(tmp_path):
     model = propose_model(tmp_path, paths)
     assert model == [{'name': 'other', 'path': None, 'paths': [], 'files': sorted(paths),
                       'type': 'free', 'lines': [], 'except': [], 'total': 2}]
+
+
+def test_except_for_test_partners_is_the_short_form(tmp_path):
+    """The contract keeps exactly one pattern, so except names only `*_test.py`."""
+    paths = []
+    for name in 'abcd':
+        code = f'tools/db_/db_{name}.py'
+        test = f'tools/db_/db_{name}_test.py'
+        (tmp_path / code).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / code).write_text('x = 1\n')
+        (tmp_path / test).write_text('def test_x():\n    pass\n')
+        paths.extend([code, test])
+    model = propose_model(tmp_path, sorted(paths))
+    code = next(pattern for pattern in model if pattern['type'] == 'code')
+    assert code['except'] == ['tools/db_/*_test.py']
+    assert code['path'] == 'tools/db_/{name}.py'
