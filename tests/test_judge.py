@@ -105,3 +105,26 @@ tool:
     faults = judge(root, config)
     assert {(f.file, f.name) for f in faults} == {
         ("pkg/__init__.py", "empty"), ("tools/db_/db_read.py", "spot_it")}
+
+
+def test_a_name_of_the_path_is_the_same_text_in_a_line(tmp_path):
+    """`order_item_send.py` in `order_item_` must hold `def order_item_send(`, no other function."""
+    patterns = """tool:
+  why: The function is called like its file.
+  files: "app/{topic}_/{topic}_{matter}.py"
+  code: "def {topic}_{matter}(*"
+  type: free
+unit:
+  why: A unit is called like its file.
+  files: "deploy/{name}.service"
+  text: "Description={name} *"
+  type: free
+"""
+    root, config = project(tmp_path, patterns, {
+        "app/order_item_/order_item_send.py": "def order_item_send():\n    return 1\n",
+        "app/order_/order_send.py": "def other_name():\n    return 1\n",
+        "deploy/order.service": "Description=wrong one\n"})
+    faults = judge(root, config)
+    assert [(fault.file, fault.expected) for fault in faults] == [
+        ("app/order_/order_send.py", "a line matching 'def order_send(*'"),
+        ("deploy/order.service", "a line matching 'Description=order *'")]

@@ -9,6 +9,7 @@ from urllib.parse import unquote
 
 from .config import Fault
 from .files import Cache, FileInfo
+from .gaps import gaps_bind
 from .judge import (_docstring_hits, _imports, _tree, _zone_text,
                     import_roots, resolve_import)
 
@@ -22,10 +23,11 @@ def _occurrences(root: Path, info: FileInfo, pattern: dict,
         zone_text, zone_fault = _zone_text(info, req["zone"], root, cache)
         if zone_fault is not None or zone_text is None:
             continue
+        own = gaps_bind(req["gap"], tuple(sorted(info.captures.items())))
         if req["zone"] == "docstring":
-            found = _docstring_hits(info, req["gap"], zone_text, cache)
+            found = _docstring_hits(info, own, zone_text, cache)
         else:
-            found = req["gap"].lines(zone_text)
+            found = own.lines(zone_text)
         for number, names in found:
             merged = dict(info.captures)
             merged.update(names)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 GAP = re.compile(r'\{([^{}]*)\}|(\*\*/)|(\*\*)|(\*)')
 NAME = re.compile(r'[a-z][a-z0-9_]*')
@@ -62,6 +63,14 @@ def gaps_line(raw: str) -> Gaps:
     if raw.count('*') > STARS:
         raise GapError(f'{raw!r}: at most {STARS} `*` in a line')
     return _gaps_compile(raw, name='[A-Za-z0-9_.-]', star='.*')
+
+
+@lru_cache(maxsize=65536)
+def gaps_bind(gap: Gaps, names: tuple[tuple[str, str], ...]) -> Gaps:
+    """The line with the names its file already has: the same name is the same text."""
+    known = dict(names)
+    raw = GAP.sub(lambda one: known.get((one[1] or '').rstrip('?'), one[0]), gap.raw)
+    return gap if raw == gap.raw else gaps_line(raw)
 
 
 def gaps_long_lines(text: str) -> list[int]:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .config import Config, Fault
 from .files import Cache, FileInfo
-from .gaps import gaps_long_lines
+from .gaps import gaps_bind, gaps_long_lines
 
 
 def _tree(info: FileInfo, cache: Cache) -> tuple[ast.AST | None, Fault | None]:
@@ -112,6 +112,7 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
 def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
                cache: Cache) -> tuple[list[Fault], bool]:
     zone, gap = req["zone"], req["gap"]
+    own = gaps_bind(gap, tuple(sorted(info.captures.items())))
     if zone == "docstring" and not info.path.endswith(".py"):
         return [Fault(info.path, 1, pattern["name"], "a Python file for docstring",
                       "use text instead, or restrict the pattern to .py")], False
@@ -124,18 +125,18 @@ def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
     if zone_text is None:
         return [], False
     if zone == "docstring":
-        hits = _docstring_hits(info, gap, zone_text, cache)
+        hits = _docstring_hits(info, own, zone_text, cache)
     else:
-        hits = [(number, names) for number, names in gap.lines(zone_text)]
+        hits = [(number, names) for number, names in own.lines(zone_text)]
     if req["never"]:
-        out = [Fault(info.path, number, gap.raw, f"no line matching {gap.raw!r}",
+        out = [Fault(info.path, number, gap.raw, f"no line matching {own.raw!r}",
                      "remove the line", detail=zone_text.splitlines()[number - 1].strip() if number - 1 < len(zone_text.splitlines()) else gap.raw)
                for number, _n in hits]
         out.extend(Fault(info.path, number, gap.raw, "no line longer than 2000 characters",
                          "shorten the line") for number in gaps_long_lines(zone_text))
         return out, bool(hits)
     if not hits:
-        return [Fault(info.path, 1, gap.raw, f"a line matching {gap.raw!r}",
+        return [Fault(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
                       "add the line", soft=req["advice"], detail=gap.raw)], False
     return [], True
 
