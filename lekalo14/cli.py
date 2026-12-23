@@ -379,7 +379,7 @@ def _allow(root: Path, reason: str, base: str | None) -> int:
     for fault in lost:
         print(fault)
     if not sys.stdin.isatty():
-        print("no terminal: run the check, then add the allowed lines yourself")
+        print("no terminal: a person has to run this at a terminal; nothing was written")
         return 0
     print(f'Permit? type yes')
     if input().strip() != "yes":

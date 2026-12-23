@@ -98,6 +98,9 @@ def test_check_allow_prints_and_refuses_without_terminal(tmp_path, capsys):
     assert main(["check", "--allow", "on purpose", "--base", "HEAD", str(root)]) == 0
     out = capsys.readouterr().out
     assert "docstring" in out and "no terminal" in out
+    assert "person" in out and "nothing was written" in out
+    assert "add the allowed lines" not in out
+    assert not (root / ".lekalo14" / "allowed.yaml").exists()
 
 
 def commit(root, message):
