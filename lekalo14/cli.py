@@ -14,12 +14,16 @@ from .links import judge_links
 from .ratchet import ratchet, summary
 from .report import fault_value, lekalo14_report
 
-TEST_FILE = '''from lekalo14 import lekalo14_check
+TEST_FILE = '''"""Check that the project obeys its patterns, from any folder."""
+
+from pathlib import Path
+
+from lekalo14 import lekalo14_check
 
 
 def test_lekalo14():
-    """The project obeys its patterns."""
-    assert lekalo14_check(".") == []
+    """Assert the project passes its patterns, so a broken pattern fails here."""
+    assert lekalo14_check(Path(__file__).parents[1]) == []
 
 
 if __name__ == "__main__":

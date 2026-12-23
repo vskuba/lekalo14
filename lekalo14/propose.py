@@ -14,10 +14,20 @@ from .propose_groups import propose_groups
 from .propose_lines import _builtin, _read, _sources, _stands_source, propose_lines, propose_model
 
 TEST_FILE = 'tests/test_lekalo14.py'
-_TEST = '''from lekalo14 import lekalo14_check
+_TEST = '''"""Check that the project obeys its patterns, from any folder."""
+
+from pathlib import Path
+
+from lekalo14 import lekalo14_check
+
 
 def test_lekalo14():
-    assert lekalo14_check(".") == []
+    """Assert the project passes its patterns, so a broken pattern fails here."""
+    assert lekalo14_check(Path(__file__).parents[1]) == []
+
+
+if __name__ == "__main__":
+    test_lekalo14()
 '''
 
 def propose_files(root):

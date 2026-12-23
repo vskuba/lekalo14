@@ -152,7 +152,9 @@ def test_propose_files_returns_the_folder_and_the_test(tmp_path):
                         '.lekalo14/links.yaml', TEST_FILE}
     assert yaml.load(out['.lekalo14/project.yaml'], Loader=yaml.BaseLoader) == {'format': '1'}
     assert yaml.load(out['.lekalo14/links.yaml'], Loader=yaml.BaseLoader) == {}
-    assert 'assert lekalo14_check(".") == []' in out[TEST_FILE]
+    assert 'assert lekalo14_check(Path(__file__).parents[1]) == []' in out[TEST_FILE]
+    assert out[TEST_FILE].startswith('"""')
+    assert '\n\n\ndef test_lekalo14():\n    """' in out[TEST_FILE]
     assert out['.lekalo14/patterns.yaml'].startswith('# 3 of 3\n')
 
 

@@ -124,6 +124,21 @@ def test_a_five_file_project_has_no_debt_and_is_clean_in_strict(tmp_path):
     assert main(["check", "--profile", "strict", str(root)]) == 0
 
 
+def test_written_test_finds_the_root_from_a_temporary_folder(tmp_path):
+    """The written test uses parents[1], so it passes from a subfolder too."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / "app.py").write_text('"""App."""\n')
+    assert main(["init", str(root)]) == 0
+    from pathlib import Path
+    run = subprocess.run(
+        ["python3", "test_lekalo14.py"], cwd=root / "tests",
+        capture_output=True, text=True, env={"PATH": "/usr/bin:/bin:/usr/local/bin",
+                                            "PYTHONPATH": str(Path(__file__).resolve().parent.parent)})
+    assert run.returncode == 0, (run.stdout, run.stderr)
+
+
 def test_init_puts_a_deep_leftover_in_other(tmp_path):
     """A nested file that fits nowhere gets the other pattern after init."""
     root = tmp_path / "leftover"
