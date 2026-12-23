@@ -117,22 +117,22 @@ The three things it may not touch are the ones that live on the server in a real
 
 ```yaml
 tool:
-  description: One command of the app  # the entity this pattern describes
-  files: "app/{topic}_/{topic}_{matter}.py"                # the paths it owns
-  except: "app/*/*_test.py"                                 # paths taken out of files
+  description: One command of the app              # the entity it describes
+  files: "app/{topic}_/{topic}_{matter}.py"        # the paths it owns
+  except: "app/*/*_test.py"                        # paths taken out
 
-  comment:                                                  # every comment, and Python docstrings
+  comment:                                         # comments and docstrings
     contain: ["Search: *", "Documentation: *"]
     not_contain: "TODO*"
-  code:                                                     # program, no comments, no words in quotes
+  code:                                            # program only: no comments or quotes
     contain: "def {topic}_{matter}(*"
     not_contain: ["print(*", "import requests"]
-  text:                                                     # words inside quotes
+  text:                                            # words inside quotes
     not_contain: "*http://*"
-  anywhere:                                                 # the raw file, line by line
+  anywhere:                                        # the raw file, line by line
     not_contain: "*password=*"
 
-  validators: [max_300_lines]                               # .lekalo14/validators/max_300_lines.py
+  validators: [max_300_lines]                      # a file in .lekalo14/validators/
 ```
 
 The four places never overlap. `comment`, `code` and `text` each keep only
@@ -163,8 +163,8 @@ validators:
 
 ```yaml
 other:
-  description: A note  # the entity this pattern describes
-  files: "notes/**"                # the paths it owns
+  description: A note                              # the entity it describes
+  files: "notes/**"                                # the paths it owns
 ```
 
 ## Join a project
