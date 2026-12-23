@@ -1,7 +1,11 @@
 """The whole order: config, files, requirements and validators, leftovers — one answer."""
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 import warnings
+from dataclasses import asdict
 from pathlib import Path
 
 from dataclasses import dataclass
@@ -27,7 +31,23 @@ def lekalo14_report(root, config: Config | None = None, profile: str | None = No
                     ratchet: bool = True, stats: Stats | None = None,
                     expected: list[str] | None = None,
                     gitlinks: list[str] | None = None) -> list[Fault]:
-    """Report every fault of a project, in the order of the contract."""
+    """Report every fault of a project, in a fresh child when called plain."""
+    if config is None and cache is None and names is None and stats is None \
+            and expected is None and gitlinks is None:
+        faults, _warnings = _report_child(root, profile, only, base)
+        return faults
+    return _report_impl(root, config=config, profile=profile, only=only, base=base,
+                        cache=cache, names=names, ratchet=ratchet, stats=stats,
+                        expected=expected, gitlinks=gitlinks)
+
+
+def _report_impl(root, config: Config | None = None, profile: str | None = None,
+                 only: str | None = None, base: str | None = None,
+                 cache: Cache | None = None, names: list[str] | None = None,
+                 ratchet: bool = True, stats: Stats | None = None,
+                 expected: list[str] | None = None,
+                 gitlinks: list[str] | None = None) -> list[Fault]:
+    """The report itself, in this process."""
     root = Path(root)
     cache = cache or Cache()
     config, errors = _report_config(root, config, profile, cache)
@@ -222,14 +242,58 @@ def _apply_debt(faults: list[Fault], config: Config, profile: str):
     return kept, None
 
 
-def lekalo14_check(root, profile: str | None = None, only: str | None = None) -> list[str]:
-    """One function for the tests: every fault as one complete error string."""
-    faults = lekalo14_report(root, profile=profile, only=only)
+def _child_dead() -> Fault:
+    """The one fault a child that did not answer stands for."""
+    return Fault(".lekalo14", 1, "check", "a child that finishes",
+                 "fix lekalo14: the child died")
+
+
+def _report_child(root, profile: str | None, only: str | None,
+                  base: str | None) -> tuple[list[Fault], list[str]]:
+    """Run the whole report in a fresh interpreter, faults and warnings as data."""
+    env = {key: value for key, value in __import__("os").environ.items()
+           if key != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
+    try:
+        run = subprocess.run(
+            [sys.executable, "-P", "-c",
+             "import sys; from lekalo14.report import _child_main; "
+             "_child_main(sys.argv[1], sys.argv[2] or None, sys.argv[3] or None, "
+             "sys.argv[4] or None)",
+             str(root), profile or "", only or "", base or ""],
+            capture_output=True, text=True, env=env)
+    except OSError:
+        return [_child_dead()], []
+    try:
+        payload = json.loads(run.stdout)
+        faults = [Fault(**row) for row in payload["faults"]]
+        warnings_out = payload.get("warnings", [])
+    except (ValueError, KeyError, TypeError):
+        faults, warnings_out = [], []
+    if run.returncode != 0:
+        return [_child_dead()], []
+    return faults, warnings_out
+
+
+def _child_main(root, profile: str | None, only: str | None,
+                base: str | None) -> None:
+    """Answer one plain report as JSON on stdout, faults and warnings."""
+    faults = _report_impl(root, profile=profile, only=only, base=base)
+    warnings_out: list[str] = []
     if not only:
         from .ratchet import ratchet_result, unreadable_warning, warning_text
         result = ratchet_result(root)
         if result.status == "lost":
-            warnings.warn(warning_text(result, may_differ=True), stacklevel=2)
+            warnings_out.append(warning_text(result, may_differ=True))
         elif result.status == "unreadable-base":
-            warnings.warn(unreadable_warning(result), stacklevel=2)
+            warnings_out.append(unreadable_warning(result))
+    print(json.dumps({"faults": [asdict(fault) for fault in faults],
+                      "warnings": warnings_out}))
+
+
+def lekalo14_check(root, profile: str | None = None, only: str | None = None) -> list[str]:
+    """One function for the tests: every fault as one complete error string."""
+    faults, warnings_out = _report_child(root, profile, only, None)
+    for message in warnings_out:
+        warnings.warn(message, stacklevel=2)
     return [str(fault) for fault in faults]

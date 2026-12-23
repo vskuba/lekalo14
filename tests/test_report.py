@@ -1,5 +1,6 @@
 """report: exceptions, debt counts, profiles, only, and the public function."""
 import subprocess
+from pathlib import Path
 
 from lekalo14 import lekalo14_check, lekalo14_report
 from lekalo14.config import config_read
@@ -96,5 +97,55 @@ def test_a_name_lost_between_git_and_the_judge_is_a_fault(tmp_path, monkeypatch)
         return (names, *listed[1:])
 
     monkeypatch.setattr(report_module, "list_files", lossy)
-    errors = lekalo14_check(root)
+    listed = lossy(root)
+    errors = [str(error) for error in
+              report_module._report_impl(root, names=listed[0], expected=listed[1])]
     assert any("every file git knows judged" in str(error) for error in errors)
+
+
+def test_a_heavy_caller_keeps_its_children_light(tmp_path):
+    """A caller holding 300 MB judges in a fresh child, not in its own pages."""
+    import sys
+    import time
+
+    root = project(tmp_path, PATTERNS, {
+        "tools/db_/db_read.py": '"""Read rows.\n\nSearch: read\n"""'})
+    script = (
+        "from lekalo14 import lekalo14_check\n"
+        "hold = bytearray(300 * 1024 * 1024)\n"
+        f"assert lekalo14_check({str(root)!r}) == [], 'expected a clean check'\n"
+        "print('DONE')\n"
+    )
+    proc = subprocess.Popen([sys.executable, "-P", "-c", script],
+                            stdout=subprocess.PIPE, text=True,
+                            env={"PYTHONPATH": str(Path(__file__).parents[1]),
+                                 "PATH": "/usr/bin:/bin"})
+    peak = 0
+    while proc.poll() is None:
+        for child in _children_of(proc.pid):
+            peak = max(peak, _rss(child))
+        time.sleep(0.005)
+    out, _err = proc.communicate()
+    assert proc.returncode == 0 and "DONE" in out
+    # The report child's own peak stays far under the caller's 300 MB.
+    assert peak < 150 * 1024 * 1024
+
+
+def _children_of(pid):
+    """Direct child pids of one process, or none when it is gone."""
+    try:
+        return [int(item) for item in Path(f"/proc/{pid}/task/{pid}/children")
+                .read_text().split()]
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return []
+
+
+def _rss(pid):
+    """Resident bytes of one process, or zero when it is gone."""
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                return int(line.split()[1]) * 1024
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        pass
+    return 0
