@@ -154,6 +154,46 @@ def test_softening_without_any_remote_uses_previous_description(tmp_path):
     assert any("docstring" in e or "type test" in e for e in lekalo14_check(root))
 
 
+def test_joining_without_description_on_main_is_not_an_error(tmp_path):
+    """A main branch with no .lekalo14 yet joins now: nothing to compare, no error."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / "README.md").write_text("# project\n")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "base"], cwd=root, check=True)
+    subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=root, check=True)
+    (root / "tools").mkdir()
+    (root / "tools/x.py").write_text('"""Search: x\n"""\n')
+    folder = root / ".lekalo14"
+    folder.mkdir()
+    (folder / "project.yaml").write_text("format: 1\n")
+    (folder / "patterns.yaml").write_text(BASE)
+    assert lekalo14_check(root, profile="strict") == []
+
+
+def test_unreadable_description_on_main_is_an_error_with_reason(tmp_path):
+    """A base description that cannot be read is an error with the reason, not no history."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / "tools").mkdir()
+    (root / "tools/x.py").write_text('"""Search: x\n"""\n')
+    folder = root / ".lekalo14"
+    folder.mkdir()
+    (folder / "project.yaml").write_text("format: 1\n")
+    (folder / "patterns.yaml").write_text("tool: [unclosed\n")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "broken base"], cwd=root, check=True)
+    subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=root, check=True)
+    (folder / "patterns.yaml").write_text(BASE)
+    errors = lekalo14_check(root)
+    assert any("valid YAML" in e for e in errors)
+    assert not any("a git history" in e for e in errors)
+
+
 def test_list_checks_excludes_debt_and_free(tmp_path):
     """The check list is ownership, lines, links and fields only."""
     from lekalo14.config import config_read

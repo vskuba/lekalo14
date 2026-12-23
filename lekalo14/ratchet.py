@@ -36,19 +36,23 @@ def list_checks(config: Config, names: Iterable[str]) -> set[tuple[str, str]]:
 
 
 def ratchet(root: Path, base: str | None = None) -> list[Fault] | None:
-    """Lost checks between the base and the present files, unless allowed.yaml permits."""
+    """Lost checks between base and now; None for no history, [] when joining."""
     ref = base or _base_ref(root)
     if ref is None:
         return None
+    names = _git_names(root, ref)
+    if not any(name.startswith(".lekalo14/") for name in names):
+        return []
     with tempfile.TemporaryDirectory() as tmp:
         base_root = Path(tmp) / "base"
         base_root.mkdir()
         if _unpack(root, ref, base_root) is None:
-            return None
+            return [_unreadable(ref, "the description could not be read")]
         config, errors = config_read(base_root)
         if errors or config is None:
-            return None
-        base_checks = list_checks(config, _git_names(root, ref))
+            reason = "; ".join(f"{f.file}:{f.line}: {f.expected}" for f in errors[:2])
+            return [_unreadable(ref, reason or "the description is missing")]
+        base_checks = list_checks(config, names)
         present, _fault = list_files(root)
         now_config, now_errors = config_read(root)
         if now_errors or now_config is None:
@@ -59,6 +63,13 @@ def ratchet(root: Path, base: str | None = None) -> list[Fault] | None:
         return [Fault(f, 1, "ratchet", f"the check {req!r} is lost",
                       "bring it back, or allow it with a reason", detail=req)
                 for f, req in sorted(base_checks - now_checks - allowed)]
+
+
+def _unreadable(ref: str, reason: str) -> Fault:
+    """The base description exists but cannot be read: an error with the reason."""
+    return Fault(".lekalo14", 1, "ratchet",
+                 f"a readable description on {ref} ({reason})",
+                 "fix the description on the main branch")
 
 
 def summary(root: Path, base: str | None = None) -> str:
