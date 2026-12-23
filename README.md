@@ -39,24 +39,24 @@ flowchart LR
 
 ```yaml
 tool:
+  type: code
   why: One module, one job; found by its name and run without opening the code
   files: tools/{topic}_/{topic}_{matter?}.py
   except: tools/*/*_test.py
   docstring:
     - "Search: *"
     - "Documentation: {page}"
-
-tool_test:
-  why: A tool is not changed without its test
-  files: tools/{topic}_/{topic}_{matter?}_test.py
-  code: "def test_*(*"
+  test: tools/{topic}_/{topic}_{matter?}_test.py
+  doc: docs/tool/{page}.md
 ```
 
-`links.yaml`: one line, one link.
+`type` is an abstract pattern of the package. The project describes its own files, and the type names what may not be forgotten: code has a test and a page, a test says what it proves, a setting says who reads it.
 
-```yaml
-tool <-> tool_test: tools/{topic}_/{topic}_{matter?}_test.py
-tool -> doc: docs/tool/{page}.md
+```mermaid
+flowchart TD
+    C["type code (package)<br/>demands: test, doc"] --> T["tool (project)<br/>tools/{topic}_/…"]
+    C --> S["service (project)<br/>services/{name}.py"]
+    G["type page (package)<br/>checks: title, links"] --> D["doc (project)<br/>docs/{folder}/{name}.md"]
 ```
 
 ```mermaid
@@ -69,7 +69,7 @@ flowchart LR
 |---|---|
 | `project.yaml` | the format number and what is not checked |
 | `patterns.yaml` | the patterns |
-| `links.yaml` | which pattern needs which |
+| `links.yaml` | links that no type demands: which pattern needs which |
 | `exceptions.yaml` | allowed faults, each with a reason |
 | `debt.yaml` | old faults; written by the command, only shrinks |
 
@@ -127,7 +127,7 @@ flowchart LR
 
 **2. Engine**
 - [ ] Reading and validating the YAML files
-- [ ] Every file has exactly one pattern; built-in patterns
+- [ ] Every file has exactly one pattern; types and built-in patterns
 - [ ] Requirements: lines in text, docstring and code; forbidden lines; own check functions
 - [ ] Links in both directions; documentation pages; links inside Markdown
 - [ ] Exceptions, debt, profiles, `lekalo14_check`

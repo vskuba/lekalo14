@@ -4,7 +4,7 @@
 
 ## 1. The folder
 
-Five small files, each with one purpose. Only the first two are needed.
+Small files, each with one purpose. A person writes the first four, the command the last two; only the first two are needed.
 
 | File | What it holds |
 |---|---|
@@ -13,6 +13,7 @@ Five small files, each with one purpose. Only the first two are needed.
 | `.lekalo14/links.yaml` | which pattern needs which: the map of the project |
 | `.lekalo14/exceptions.yaml` | allowed faults, each with a reason |
 | `.lekalo14/debt.yaml` | old faults; written only by the command |
+| `.lekalo14/read.yaml` | which version of a file its page was read against; written only by the command |
 
 `.lekalo14/checks.py` is there only when a project has a check that YAML cannot express. When `patterns.yaml` passes about 150 lines it may be split into `patterns/<topic>.yaml`; one of the two forms, not both. Any other file is an error. Everything that can weaken a check is in this folder, so one review rule guards it all; there are no exception marks inside the checked files.
 
@@ -37,26 +38,32 @@ A path or a line needs fixed text besides the gaps, and two gaps never touch. A 
 
 ```yaml
 tool:
+  type: code
   why: One module, one job; found by its name and run without opening the code
   files: tools/{topic}_/{topic}_{matter?}.py
   except: tools/*/*_test.py
   docstring:
     - "Search: *"
     - "Documentation: {page}"
+  test: tools/{topic}_/{topic}_{matter?}_test.py
+  doc: docs/tool/{page}.md
 
 tool_test:
+  type: test
   why: A tool is not changed without its test
   files: tools/{topic}_/{topic}_{matter?}_test.py
-  code: "def test_*(*"
+  tests: tools/{topic}_/{topic}_{matter?}.py
 
-package:
-  why: Marks a folder as a package and does nothing else
-  files: tools/{topic}_/__init__.py
-  empty: yes
+doc:
+  type: page
+  why: One page answers one question
+  files: docs/{folder}/{name}.md
+  text: "Search: *"
 ```
 
 | Field | Means |
 |---|---|
+| `type` | what kind of thing it is; required (§ 2.2.1) |
 | `why` | the reason, in a sentence; required |
 | `files`, `except` | the paths of the pattern; `files` is required. A file that fits two patterns is an error |
 | `text`, `docstring`, `code` | lines that must stand in the whole file, in the docstring of the module, in Python code without comments and strings. Indentation does not matter |
@@ -64,13 +71,34 @@ package:
 | `advice` | the same fields one level deeper: missing ones are advice, not faults |
 | `empty` | `yes`: the file has no content |
 | `check` | name of a function in `checks.py`: gets the file, returns `(line, expected, fix)` for every fault; its docstring is its reason and its attribute-free constant `<NAME>_BAD` is a text it must catch |
-| `free` | `yes`: only the place and the name are checked. A pattern without any requirement, link or `free` is an error, so nobody checks nothing by accident |
+
+#### 2.2.1 Types: what a pattern may not forget
+
+A type is an abstract pattern inside the package. The project writes its own pattern of that type and must fill the fields the type demands; what the type checks is checked in every pattern of it. So a project decides how its files look, but cannot leave out in silence that code needs a test.
+
+| Type | For | Fields the project must fill | Checked in every file |
+|---|---|---|---|
+| `code` | modules that do something | `test`: path of its test; `doc`: path of its page | the page names the file and is read again when the file changes (§ 2.2.2) |
+| `test` | tests | `tests`: path of what it proves | a function `test_*` with a body |
+| `page` | Markdown | – | one title; relative links and anchors lead somewhere |
+| `config` | settings that code reads | `read_by`: the pattern that reads it | some file of that pattern names it |
+| `data` | lists, samples, fixtures | `read_by`, as above | the same |
+| `free` | the rest | – | the place only |
+
+- A field that does not apply is answered, not left out: `test: none, only constants`. The answer needs a reason and is counted in `map` like an exception.
+- A pattern may demand more than its type, never less.
+- One level: a type has no parent. New types and new demands arrive only with a new format (§ 6).
+
+#### 2.2.2 A change pulls the page with it
+
+For `doc` the fingerprint of the file is kept in `.lekalo14/read.yaml`. When the file changes, the page is a fault until somebody has read it again: `lekalo14 check --read <page>` records it. For Python the fingerprint is taken from the syntax without comments and spaces, so formatting asks for nothing.
 
 ### 2.3 links.yaml
 
+The links a type demands stand in the pattern itself; here are the others.
+
 ```yaml
-tool <-> tool_test: tools/{topic}_/{topic}_{matter?}_test.py
-tool -> doc: docs/tool/{page}.md
+service <-> unit: deploy/{name}.service
 service -> setting:
   path: app/settings.py
   line: 'Setting("{key}"*'

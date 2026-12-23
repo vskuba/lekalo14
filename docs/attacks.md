@@ -4,7 +4,7 @@
 
 | # | Attack | Answer |
 |---|---|---|
-| 1 | a pattern that accepts everything | `files` needs fixed text besides wildcards; a pattern that requires nothing must say `free: yes` |
+| 1 | a pattern that accepts everything | `files` needs fixed text besides wildcards; a pattern that requires nothing must have the type `free` |
 | 2 | a line that is always there or never looked at | proven on a made text, with and without the line; a line or a link that met no file is an error |
 | 3 | the required words in a comment or a string | `docstring` or `code` in place of `text` |
 | 4 | a quiet exception in the checked file | not supported: exceptions stand in `exceptions.yaml` with a reason |
@@ -19,7 +19,7 @@
 | 13 | removing the test or patching the function in a test file | the built-in pattern `lekalo_test` wants the call; CI also runs `python -I -m lekalo14 check --base <main branch>` as a step of its own |
 | 14 | a YAML file that runs code, blows up by references or means something else than it shows (`no`, a repeated key) | safe reading, values as text; tags, anchors and repeated keys are errors |
 | 15 | lowering `format` to escape newer checks | `check --base` names it as a weakening |
-| 16 | taking a file out of a built-in pattern with an empty one of one's own | it needs `free: yes`, and `check --base` names it |
+| 16 | taking a file out of a built-in pattern with an empty one of one's own | it needs the type `free`, and `check --base` names it |
 
 ## Slips: what a person writes wrongly without wanting to
 
