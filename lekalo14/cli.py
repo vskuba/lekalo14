@@ -57,8 +57,6 @@ def main(argv=None) -> int:
     root = Path(args.root)
     if args.command == "init":
         return _init(root, upgrade=args.upgrade)
-    if args.command == "map":
-        return _map(root, args.path)
     return _check(root, args)
 
 
@@ -263,6 +261,20 @@ def _starter_files() -> dict[str, str]:
     }
 
 
+def _fit100(line: str) -> str:
+    """One line, at most 100 characters: the why is cut, never wrapped."""
+    return line if len(line) <= 100 else line[:99] + "…"
+
+
+def _match_owner(config, rel: str) -> list[str]:
+    """Patterns whose files fit the path and whose except does not, project first."""
+    hits = [name for name, pattern in config.patterns.items()
+            if not any(gap.match(rel) for gap in pattern.get("except", []))
+            and any(gap.match(rel) for gap in pattern.get("files", []))]
+    project = [name for name in hits if not config.patterns[name].get("builtin")]
+    return project or hits
+
+
 def _map(root: Path, path: str | None) -> int:
     config, errors = config_read(root)
     if errors or config is None:
@@ -272,25 +284,63 @@ def _map(root: Path, path: str | None) -> int:
     names, _fault = list_files(root)
     infos, _own = assign(root, names, config)
     if path:
-        info = next((i for i in infos if i.path == path), None)
-        if info is None:
-            print(f"no such file: {path}")
+        rel = path
+        if Path(path).is_absolute():
+            try:
+                rel = Path(path).resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                pass
+        owners = _match_owner(config, rel)
+        if not owners:
+            print(f"no pattern for {path}")
             return 1
-        print(f"{path} -> {info.owner or 'no pattern'}")
-        neighbours = {link["from"] for link in config.links if link["to"] == info.owner}
-        neighbours |= {link["to"] for link in config.links if link["from"] == info.owner}
-        for other in sorted(neighbours):
-            print(f"  neighbour {other}:")
-            for info2 in infos:
-                if info2.owner == other:
-                    print(f"    {info2.path}")
+        if len(owners) > 1:
+            print(f"{path} fits several patterns: {', '.join(sorted(owners))}")
+            return 1
+        print(f"{path} -> {owners[0]} (type: {config.patterns[owners[0]].get('type', '')})")
+        _describe_pattern(config.patterns[owners[0]])
         return 0
     for name, pattern in sorted(config.patterns.items()):
         count = sum(1 for info in infos if info.owner == name)
-        print(f"{name}: {count} file(s)")
+        why = " ".join(str(pattern.get("why", "")).split())
+        print(_fit100(f"{name}: type={pattern.get('type', '')} files={count} why={why}"))
+    seen: set[tuple[str, str]] = set()
     for link in config.links:
-        print(f"link: {link['from']} {'<->' if link['back'] else '->'} {link['to']}")
+        key = (link["from"], link["to"])
+        if key not in seen:
+            seen.add(key)
+            print(f"link: {link['from']} {'<->' if link['back'] else '->'} {link['to']}")
+    for name in sorted(config.patterns):
+        for field_name in ("test", "doc", "tests", "read_by"):
+            field = config.patterns[name].get("type_fields", {}).get(field_name)
+            if field and field.get("path") is not None and (name, field_name) not in seen:
+                seen.add((name, field_name))
+                print(f"link: {name} -> {field_name}")
+    print("hint: lekalo14 map <path> says which pattern a path belongs to")
     return 0
+
+
+def _describe_pattern(pattern: dict) -> None:
+    """What a file of this pattern must have: lines, test, page and the rest."""
+    why = " ".join(str(pattern.get("why", "")).split())
+    print(_fit100(f"why: {why}"))
+    for requirement in pattern.get("requirements", []):
+        print(_fit100(f"requires: {requirement['zone']} {requirement['gap'].raw}"))
+    for field_name in ("test", "doc", "tests", "read_by"):
+        field = pattern.get("type_fields", {}).get(field_name)
+        if not field:
+            continue
+        if field.get("path") is not None:
+            print(_fit100(f"{field_name}: {field['path'].raw}"))
+        elif field.get("pattern"):
+            print(_fit100(f"{field_name}: {field['pattern']}"))
+        elif field.get("none"):
+            print(_fit100(f"{field_name}: none, {field['none']}"))
+        else:
+            print(_fit100(f"{field_name}: none"))
+    if pattern.get("uses") is not None:
+        uses = pattern["uses"]
+        print(_fit100(f"uses: {', '.join(uses) if uses else 'none'}"))
 
 
 def _read_args(argv):

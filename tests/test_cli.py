@@ -65,12 +65,49 @@ def test_base_names_a_deleted_rule(tmp_path, capsys):
 
 
 def test_map_shows_patterns_and_counts(tmp_path, capsys):
-    """map lists patterns with their file counts."""
+    """map lists name, type, files and why per pattern, at most 100 characters a line."""
     root = repo(tmp_path, {"tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n'},
                 PATTERNS)
     assert main(["map", str(root)]) == 0
     out = capsys.readouterr().out
-    assert "tool: 1 file(s)" in out
+    assert "tool: type=code files=1 why=Tools need a search line." in out
+    assert all(len(line) <= 100 for line in out.splitlines())
+
+
+MAP_PATTERNS = """tool:
+  why: Tools need a search line.
+  files: "tools/{topic}_/{topic}_{matter?}.py"
+  except: "tools/*/*_test.py"
+  docstring: "Search: *"
+  type: code
+  test: "tools/{topic}_/{topic}_{matter?}_test.py"
+  doc: "docs/tool/{topic}_{matter}.md"
+  uses: []
+tool_test:
+  why: Tests prove a tool.
+  files: "tools/{topic}_/{topic}_{matter?}_test.py"
+  code: "def test_*(*"
+  type: test
+  tests: "tools/{topic}_/{topic}_{matter?}.py"
+"""
+
+
+def test_map_for_a_path_says_what_the_file_must_have(tmp_path, capsys, monkeypatch):
+    """`map <path>` names the pattern and its lines, test and page, even before the file exists."""
+    root = repo(tmp_path, {"tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n'},
+                MAP_PATTERNS)
+    monkeypatch.chdir(root)
+    assert main(["map", "tools/db_/db_new.py"]) == 0
+    out = capsys.readouterr().out
+    assert "tools/db_/db_new.py -> tool (type: code)" in out
+    assert 'requires: docstring Search: *' in out
+    assert "test: tools/{topic}_/{topic}_{matter?}_test.py" in out
+    assert "doc: docs/tool/{topic}_{matter}.md" in out
+    assert all(len(line) <= 100 for line in out.splitlines())
+    assert main(["map", "tools/db_/db_read.py"]) == 0
+    assert "-> tool (type: code)" in capsys.readouterr().out
+    assert main(["map", "stray.py"]) == 1
+    assert "no pattern for stray.py" in capsys.readouterr().out
 
 
 def test_init_says_what_it_wrote(tmp_path, capsys):
