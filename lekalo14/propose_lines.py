@@ -298,7 +298,7 @@ def _conflicts(patterns, all_paths):
 def _builtin(path):
     """Whether a built-in pattern already owns this path."""
     name = path.rsplit('/', 1)[-1]
-    return (path.startswith('.lekalo14/') or name == '__init__.py'
+    return (path.startswith('.lekalo14/') or name in {'__init__.py', 'test_lekalo14.py'}
             or name in {'README.md', 'LICENSE', '.gitignore', 'pyproject.toml', 'pytest.ini', 'conftest.py'}
             or fnmatch.fnmatch(name, 'requirements*.txt'))
 

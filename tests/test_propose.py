@@ -360,3 +360,17 @@ def test_generated_uses_finds_an_import_through_another_root(tmp_path):
     assert target_pattern["type"] == "code"
     assert source_pattern["type"] == "code"
     assert target_pattern["name"] in source_pattern["uses"]
+
+
+def test_the_builtin_test_is_not_counted_or_excepted(tmp_path):
+    """The generator leaves test_lekalo14.py to the built-in test pattern."""
+    (tmp_path / "tests").mkdir()
+    paths = []
+    for name in ("a", "b", "c"):
+        path = f"tests/test_{name}.py"
+        (tmp_path / path).write_text("def test_x():\n    pass\n")
+        paths.append(path)
+    (tmp_path / "tests/test_lekalo14.py").write_text("pass\n")
+    out = propose_files(tmp_path)
+    text = out[".lekalo14/patterns.yaml"]
+    assert "test_lekalo14.py" not in text

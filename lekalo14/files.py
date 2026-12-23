@@ -111,6 +111,10 @@ def _owner(rel: str, config: Config) -> tuple[str | None, dict, list[str]]:
             if captures is not None:
                 (builtin_hits if pattern.get("builtin") else project_hits).append((name, captures))
                 break
+    fixed = sorted(hit for hit in builtin_hits
+                   if hit[0] in ("lekalo", "lekalo_test"))
+    if fixed:
+        return fixed[0][0], fixed[0][1], []
     if len(project_hits) == 1:
         return project_hits[0][0], project_hits[0][1], []
     if len(project_hits) > 1:

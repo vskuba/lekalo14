@@ -83,3 +83,23 @@ def test_project_pattern_wins_over_builtin(tmp_path):
     config = config_of(root, patterns)
     infos, _faults = assign(root, list_files(root)[0], config)
     assert next(i for i in infos if i.path == "pkg/__init__.py").owner == "pkginit"
+
+
+def test_builtin_test_and_description_files_stay_with_their_patterns(tmp_path):
+    """A project pattern cannot take test_lekalo14.py or .lekalo14 files from built-ins."""
+    root = repo(tmp_path, {"tests/test_lekalo14.py": "pass\n", "app/a.py": "x = 1\n"})
+    patterns = """tests:
+  type: free
+  why: Tests.
+  files: "tests/test_{name}.py"
+config:
+  type: free
+  why: Config.
+  files: ".lekalo14/**"
+"""
+    config = config_of(root, patterns)
+    infos, _faults = assign(root, list_files(root)[0], config)
+    owners = {info.path: info.owner for info in infos}
+    assert owners["tests/test_lekalo14.py"] == "lekalo_test"
+    assert owners[".lekalo14/project.yaml"] == "lekalo"
+    assert owners[".lekalo14/patterns.yaml"] == "lekalo"
