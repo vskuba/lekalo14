@@ -92,6 +92,22 @@ The package is its own first project: its files are described in its own `.lekal
 
 What a machine cannot prove: that a description is wise. It proves that the project is what its description says; the reasons are written by people.
 
+## Only towards stricter
+
+```mermaid
+flowchart LR
+    O["description before"] --> L1["list of checks"]
+    N["description now"] --> L2["list of checks"]
+    L1 --> C{"is a check lost?"}
+    L2 --> C
+    C -->|no| G["passes"]
+    C -->|yes| H{"a person permitted it?"}
+    H -->|yes| G
+    H -->|no| B["error: names every lost check"]
+```
+
+A red test cannot be made green by softening the rule: a check that existed before and is gone is an error itself.
+
 ## Profiles and commands
 
 | Profile | Fails on |
@@ -131,7 +147,8 @@ flowchart LR
 - [ ] Requirements: lines in text, docstring and code; forbidden lines; own check functions
 - [ ] Links in both directions; documentation pages; links inside Markdown
 - [ ] Exceptions, debt, profiles, `lekalo14_check`
-- [ ] Commands `check` and `map`; `--base` names every weakening
+- [ ] The ratchet: a description moves only towards stricter
+- [ ] Commands `check` and `map`
 
 **3. Automatic start**
 - [ ] `init` finds patterns, common lines and links, and records old faults as debt
@@ -139,7 +156,7 @@ flowchart LR
 
 **4. Proof**
 - [ ] The package checks itself: strict, no debt, no exceptions
-- [ ] A test for each principle and each of the [16 attacks](docs/attacks.md)
+- [ ] A test for each principle and each of the [18 attacks](docs/attacks.md)
 - [ ] A frozen sample project of format 1
 - [ ] About 1000 files in under 2 seconds
 

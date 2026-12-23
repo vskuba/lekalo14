@@ -4,7 +4,7 @@
 
 ## 1. The folder
 
-Small files, each with one purpose. A person writes the first four, the command the last two; only the first two are needed.
+Small files, each with one purpose. A person writes the first four, the command the last three; only the first two are needed.
 
 | File | What it holds |
 |---|---|
@@ -13,6 +13,7 @@ Small files, each with one purpose. A person writes the first four, the command 
 | `.lekalo14/links.yaml` | which pattern needs which: the map of the project |
 | `.lekalo14/exceptions.yaml` | allowed faults, each with a reason |
 | `.lekalo14/debt.yaml` | old faults; written only by the command |
+| `.lekalo14/allowed.yaml` | what a person permitted to soften, with the reason |
 | `.lekalo14/read.yaml` | which version of a file its page was read against; written only by the command |
 
 `.lekalo14/checks.py` is there only when a project has a check that YAML cannot express. When `patterns.yaml` passes about 150 lines it may be split into `patterns/<topic>.yaml`; one of the two forms, not both. Any other file is an error. Everything that can weaken a check is in this folder, so one review rule guards it all; there are no exception marks inside the checked files.
@@ -78,7 +79,7 @@ A type is an abstract pattern inside the package. The project writes its own pat
 
 | Type | For | Fields the project must fill | Checked in every file |
 |---|---|---|---|
-| `code` | modules that do something | `test`: path of its test; `doc`: path of its page | the page names the file and is read again when the file changes (§ 2.2.2) |
+| `code` | modules that do something | `test`: path of its test; `doc`: path of its page; `uses`: the patterns it may import, everything else of the project is forbidden | the page names the file and is read again when the file changes (§ 2.2.2) |
 | `test` | tests | `tests`: path of what it proves | a function `test_*` with a body |
 | `page` | Markdown | – | one title; relative links and anchors lead somewhere |
 | `config` | settings that code reads | `read_by`: the pattern that reads it | some file of that pattern names it |
@@ -183,7 +184,7 @@ Without `only` all four run. A mistake that makes the answer unreliable (no patt
 | Command | What it does |
 |---|---|
 | `lekalo14 init` | reads the project and writes `.lekalo14/` and the test (§ 5.1). In a project that has it: prints proposals for files without a pattern and changes nothing |
-| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any. `--changed`: only changed files and their linked neighbours. `--base <ref>`: also names every weakening since that commit, and every file that is newly ignored, `free` or excepted, even when `.lekalo14/` did not change. `--pay`: removes paid debt from the record |
+| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any. `--changed`: only changed files and their linked neighbours. `--base <ref>`: compare with this commit in the ratchet (§ 5.2). `--allow`: a person permits what was lost. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path]` | patterns, number of files, links; for a path: its pattern and its neighbours |
 
 ### 5.1 What init finds out by itself
@@ -197,6 +198,27 @@ Nobody writes these files from nothing. `init` proposes, the project corrects.
 5. **Reasons**: a program cannot know why. `why` is written as `?`: advice in `soft`, a fault in `strict`, until a person or an agent answers.
 
 The same project gives the same files, byte for byte. What `init` writes passes steps 1 to 5 before it is written; otherwise nothing is written.
+
+### 5.2 The ratchet: a description moves only towards stricter
+
+A red test can be made green in two ways: repair the code or soften the rule. The second needs a person.
+
+Every pair of a file and a requirement is one check: a line, a forbidden line, a link, a field of the type, the ownership of the file itself. The package takes the files as they are now and lists the checks twice: by the description before the change and by the description after it.
+
+| Compared | Meaning |
+|---|---|
+| a check of the old list is missing in the new one | the rule was softened: an error that names the file and the requirement |
+| a check became advice, an exception or debt; a file became `free` or ignored | the same |
+| new checks | stricter: welcome |
+| a file was deleted | its checks are gone from both lists: nothing to say |
+
+- The lists are compared, not their lengths: ten new easy checks do not pay for one that disappeared.
+- The package need not know whether `*` is softer than `Search: *`: the old check is no longer there, and that is enough. A requirement that was reworded and not softened is asked about as well; one question too many is better than one too few.
+- "Before" is the description in the branch the work goes to: its upstream when there is one, otherwise the last commit. Without a git history to compare with, the check says so and does not pass in `strict`.
+- Permission: `lekalo14 check --allow "<reason>"` shows the lost checks and asks a person at the terminal; the answer is written to `.lekalo14/allowed.yaml`: the lost checks and the reason. An entry fits only these checks.
+- A program cannot tell a person from an agent that types for one. So `allowed.yaml` is the one file to put under a required review (`CODEOWNERS`): then the last word is outside the reach of whoever wrote the code.
+
+The answer shows the volume: `checks: 1240 before, 1236 now: 4 lost, 0 added`.
 
 ## 6. Versions: an update never breaks a project
 
