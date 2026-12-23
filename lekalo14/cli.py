@@ -38,14 +38,14 @@ def main(argv=None) -> int:
     check.add_argument("--changed", action="store_true")
     check.add_argument("--base", metavar="REF")
     check.add_argument("--pay", action="store_true")
-    check.add_argument("--read", metavar="PAGE")
+    check.add_argument("--read", metavar="PAGE", action="append")
     check.add_argument("--allow", metavar="REASON")
     init_parser = sub.add_parser("init")
     init_parser.add_argument("root", nargs="?", default=".")
     init_parser.add_argument("--upgrade", action="store_true")
     map_parser = sub.add_parser("map")
     map_parser.add_argument("path", nargs="?")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(_read_args(argv))
     if args.command == "map":
         if args.path and Path(args.path).is_dir():
             return _map(Path(args.path), None)
@@ -302,34 +302,71 @@ def _map(root: Path, path: str | None) -> int:
     return 0
 
 
-def _read(root: Path, page: str) -> int:
-    """Record that the page was read against the current file it documents."""
+def _read_args(argv):
+    """Turn `--read a b` plus a trailing root folder into repeated --read values."""
+    raw = list(sys.argv[1:] if argv is None else argv)
+    out: list[str] = []
+    index = 0
+    while index < len(raw):
+        if raw[index] != "--read":
+            out.append(raw[index])
+            index += 1
+            continue
+        values, end = [], index + 1
+        while end < len(raw) and not raw[end].startswith("-"):
+            values.append(raw[end])
+            end += 1
+        trailing = []
+        if len(values) > 1 and Path(values[-1]).is_dir():
+            values, trailing = values[:-1], [values[-1]]
+        for value in values:
+            out.extend(["--read", value])
+        out.extend(trailing)
+        index = end
+    return out
+
+
+def _read(root: Path, pages: str | list[str]) -> int:
+    """Record that the pages were read against the current files they document."""
+    if isinstance(pages, str):
+        pages = [pages]
     config, errors = config_read(root)
     if errors or config is None:
         for fault in errors:
             print(fault)
         return 1
     names, _fault = list_files(root)
-    infos, _own = assign(root, names, config)
+    cache = Cache()
+    infos, _own = assign(root, names, config, cache)
     from .links import _occurrences, fingerprint
-    for info in infos:
-        if info.owner is None or info.text is None:
-            continue
-        pattern = config.patterns.get(info.owner, {})
-        field = pattern.get("type_fields", {}).get("doc")
-        if not field or field.get("path") is None:
-            continue
-        for line, names in _occurrences(root, info, pattern):
-            if field["path"].fill(names) == page:
-                fingerprints = dict(config.read_fingerprints)
-                fingerprints[page] = fingerprint(info.text, info.path)
-                import yaml
-                config.folder.joinpath("read.yaml").write_text(
-                    yaml.safe_dump(fingerprints, sort_keys=True), encoding="utf-8")
-                print(f"read: {page} against {info.path}")
-                return 0
-    print(f"no page {page!r} in the description")
-    return 1
+    fingerprints = dict(config.read_fingerprints)
+    failed, changed = False, False
+    for page in pages:
+        found = False
+        for info in infos:
+            if info.owner is None or info.text is None:
+                continue
+            pattern = config.patterns.get(info.owner, {})
+            field = pattern.get("type_fields", {}).get("doc")
+            if not field or field.get("path") is None:
+                continue
+            for line, names in _occurrences(root, info, pattern, cache):
+                if field["path"].fill(names) == page:
+                    tree, _tree_fault = _tree(info, cache)
+                    fingerprints[page] = fingerprint(info.text, info.path, cache, tree)
+                    print(f"read: {page} against {info.path}")
+                    found = changed = True
+                    break
+            if found:
+                break
+        if not found:
+            print(f"no page {page!r} in the description")
+            failed = True
+    if changed:
+        import yaml
+        config.folder.joinpath("read.yaml").write_text(
+            yaml.safe_dump(fingerprints, sort_keys=True), encoding="utf-8")
+    return 1 if failed else 0
 
 
 

@@ -101,3 +101,24 @@ def test_check_read_records_the_fingerprint(tmp_path):
     assert main(["check", "--read", "docs/tool/db_read.md", str(root)]) == 0
     assert (root / ".lekalo14" / "read.yaml").exists()
     assert not any("the page read" in e for e in lekalo14_check(root))
+
+
+def test_check_read_accepts_several_pages(tmp_path):
+    """One --read call records several pages, whether repeated or after one flag."""
+    from lekalo14.cli import main
+    root = project(tmp_path, CODE, {
+        "tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n',
+        "tools/db_/db_write.py": '"""Write.\n\nSearch: write\n"""\n',
+        "tools/db_/db_read_test.py": "def test_x():\n    pass\n",
+        "tools/db_/db_write_test.py": "def test_y():\n    pass\n",
+        "docs/tool/db_read.md": "# db_read\n\nSee `tools/db_/db_read.py`.\n",
+        "docs/tool/db_write.md": "# db_write\n\nSee `tools/db_/db_write.py`.\n",
+    })
+    pages = ["docs/tool/db_read.md", "docs/tool/db_write.md"]
+    assert main(["check", "--read", *pages, str(root)]) == 0
+    text = (root / ".lekalo14" / "read.yaml").read_text()
+    assert pages[0] in text and pages[1] in text
+    (root / ".lekalo14" / "read.yaml").unlink()
+    assert main(["check", "--read", pages[0], "--read", pages[1], str(root)]) == 0
+    text = (root / ".lekalo14" / "read.yaml").read_text()
+    assert pages[0] in text and pages[1] in text
