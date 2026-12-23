@@ -100,3 +100,17 @@ def test_init_writes_a_green_project(tmp_path):
     assert main(["check", "--profile", "soft", str(root)]) == 0
 
 
+
+
+def test_pay_then_check_ignores_the_removed_debt_file(tmp_path, capsys):
+    """After --pay removes debt.yaml, the next check has no read error for it."""
+    root = repo(tmp_path, {"tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n'},
+                PATTERNS, {"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": "Search: *"\n'})
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "base"], cwd=root, check=True)
+    assert main(["check", "--pay", str(root)]) == 0
+    assert not (root / ".lekalo14" / "debt.yaml").exists()
+    capsys.readouterr()
+    assert main(["check", str(root)]) == 0
+    assert "read:" not in capsys.readouterr().out

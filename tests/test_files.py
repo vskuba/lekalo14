@@ -103,3 +103,15 @@ config:
     assert owners["tests/test_lekalo14.py"] == "lekalo_test"
     assert owners[".lekalo14/project.yaml"] == "lekalo"
     assert owners[".lekalo14/patterns.yaml"] == "lekalo"
+
+
+def test_a_tracked_file_gone_from_disk_is_not_listed(tmp_path):
+    """git still lists a deleted file; the project listing does not."""
+    root = repo(tmp_path, {"app/a.py": "x = 1\n"})
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "base"], cwd=root, check=True)
+    (root / "app/a.py").unlink()
+    names, fault = list_files(root)
+    assert fault is None
+    assert "app/a.py" not in names

@@ -60,7 +60,7 @@ def list_files(root: Path) -> tuple[list[str], Fault | None]:
         return [], Fault(".", 1, "git", "a git repository",
                          "check that this is a git repository")
     names = [os.fsdecode(part) for part in run.stdout.split(b"\0") if part]
-    return sorted(set(names)), None
+    return sorted({name for name in names if (root / name).is_file()}), None
 
 
 def read_text(root: Path, path: str) -> tuple[str | None, Fault | None]:

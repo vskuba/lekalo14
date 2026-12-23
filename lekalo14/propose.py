@@ -84,7 +84,8 @@ def _tracked_files(root):
             for name in sorted(names):
                 out.append(Path(base, name).relative_to(root).as_posix())
         return sorted(out)
-    return sorted(part.decode('utf-8') for part in done.stdout.split(b'\0') if part)
+    names = sorted(part.decode('utf-8') for part in done.stdout.split(b'\0') if part)
+    return [name for name in names if (Path(root) / name).is_file()]
 
 def _patterns_yaml(root, patterns):
     """Write patterns.yaml by hand, each pattern with its count on the line above."""
