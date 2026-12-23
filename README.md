@@ -147,11 +147,11 @@ flowchart LR
 - [x] Requirements: lines in text, docstring and code; forbidden lines; own check functions
 - [x] Links in both directions; documentation pages; links inside Markdown
 - [x] Exceptions, debt, profiles, `lekalo14_check`
-- [ ] The ratchet: a description moves only towards stricter
+- [x] The ratchet: a description moves only towards stricter
 - [x] Commands `check` and `map`
 
 **3. Automatic start**
-- [ ] `init` finds patterns, common lines and links, and records old faults as debt
+- [x] `init` finds patterns, common lines and links, and records old faults as debt
 - [ ] Proposals for new files in a project that is already described
 
 **4. Proof**
