@@ -84,16 +84,60 @@ def summary(root: Path, base: str | None = None) -> str:
 
 
 def _base_ref(root: Path) -> str | None:
-    """The upstream of the current branch, else HEAD; None when there is no history."""
-    for args in (["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
-                 ["rev-parse", "HEAD"]):
-        try:
-            out = git_run(root, *args)
-        except OSError:
-            continue
-        if out.returncode == 0 and out.stdout.strip():
-            return out.stdout.decode().strip()
-    return None
+    """The description before this work, in the order of the contract § 5.2."""
+    for candidate in _remote_defaults(root):
+        if _commit_exists(root, candidate):
+            return candidate
+    if _current_branch(root) not in ("main", "master"):
+        for candidate in ("main", "master"):
+            if _commit_exists(root, candidate):
+                return candidate
+    return _previous_description(root)
+
+
+def _remote_defaults(root: Path) -> list[str]:
+    """The remote's default branch: origin/HEAD, else origin/main, origin/master."""
+    out = _git_stdout(root, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
+    return ([out] if out else []) + ["origin/main", "origin/master"]
+
+
+def _current_branch(root: Path) -> str:
+    """The checked-out branch name, or an empty string when detached."""
+    return _git_stdout(root, "symbolic-ref", "-q", "--short", "HEAD")
+
+
+def _commit_exists(root: Path, ref: str) -> bool:
+    """Whether ref names a commit."""
+    try:
+        out = git_run(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    except OSError:
+        return False
+    return out.returncode == 0 and bool(out.stdout.strip())
+
+
+def _git_stdout(root: Path, *args: str) -> str:
+    """The stripped first line of a git command, empty when it fails."""
+    try:
+        out = git_run(root, *args)
+    except OSError:
+        return ""
+    return out.stdout.decode().strip() if out.returncode == 0 else ""
+
+
+def _previous_description(root: Path) -> str | None:
+    """The commit before the last change of .lekalo14, or HEAD when it is not committed."""
+    try:
+        status = git_run(root, "status", "--porcelain", "--", ".lekalo14")
+        if status.returncode == 0 and status.stdout.strip():
+            return _git_stdout(root, "rev-parse", "--verify", "HEAD") or None
+        log = git_run(root, "log", "-n", "1", "--format=%H", "--", ".lekalo14")
+    except OSError:
+        return None
+    if log.returncode != 0 or not log.stdout.strip():
+        return None
+    last = log.stdout.decode().strip().splitlines()[0]
+    parent = _git_stdout(root, "rev-parse", "--verify", "--quiet", f"{last}^")
+    return parent or last
 
 
 def _git_names(root: Path, ref: str) -> list[str]:

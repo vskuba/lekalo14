@@ -19,7 +19,7 @@ BASE = """tool:
 def project(tmp_path, patterns=BASE, files=None):
     root = tmp_path / "proj"
     root.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
     for name, text in (files or {"tools/x.py": '"""Search: x\n"""\n'}).items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -98,6 +98,60 @@ def test_check_allow_prints_and_refuses_without_terminal(tmp_path, capsys):
     assert main(["check", "--allow", "on purpose", "--base", "HEAD", str(root)]) == 0
     out = capsys.readouterr().out
     assert "docstring" in out and "no terminal" in out
+
+
+def commit(root, message):
+    """Commit everything in a temporary repository with a throwaway identity."""
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", message], cwd=root, check=True)
+
+
+def remote_of(tmp_path):
+    """A local bare remote, no network."""
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    return remote
+
+
+def test_softening_on_new_branch_without_upstream(tmp_path):
+    """A soften committed on a branch without upstream is compared with local master."""
+    root = project(tmp_path)
+    subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=root, check=True)
+    rewrite(root, "tool:\n  type: free\n  why: Tools.\n  files: 'tools/{name}.py'\n")
+    commit(root, "soften")
+    assert any("docstring" in e or "type test" in e for e in lekalo14_check(root))
+
+
+def test_softening_on_pushed_branch_compares_with_master(tmp_path):
+    """The upstream of a working branch is never the base; local master is."""
+    root = project(tmp_path)
+    subprocess.run(["git", "remote", "add", "origin", str(remote_of(tmp_path))],
+                   cwd=root, check=True)
+    subprocess.run(["git", "checkout", "-q", "-b", "feature"], cwd=root, check=True)
+    rewrite(root, "tool:\n  type: free\n  why: Tools.\n  files: 'tools/{name}.py'\n")
+    commit(root, "soften")
+    subprocess.run(["git", "push", "-q", "-u", "origin", "feature"], cwd=root, check=True)
+    assert any("docstring" in e or "type test" in e for e in lekalo14_check(root))
+
+
+def test_softening_on_master_with_remote_compares_with_origin(tmp_path):
+    """On master with a remote the remote default branch is the base, not HEAD."""
+    root = project(tmp_path)
+    subprocess.run(["git", "remote", "add", "origin", str(remote_of(tmp_path))],
+                   cwd=root, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "master"], cwd=root, check=True)
+    rewrite(root, "tool:\n  type: free\n  why: Tools.\n  files: 'tools/{name}.py'\n")
+    commit(root, "soften")
+    assert any("docstring" in e or "type test" in e for e in lekalo14_check(root))
+
+
+def test_softening_without_any_remote_uses_previous_description(tmp_path):
+    """Without remotes or another branch, the commit before the last description change is the base."""
+    root = project(tmp_path)
+    rewrite(root, "tool:\n  type: free\n  why: Tools.\n  files: 'tools/{name}.py'\n")
+    commit(root, "soften")
+    assert any("docstring" in e or "type test" in e for e in lekalo14_check(root))
 
 
 def test_list_checks_excludes_debt_and_free(tmp_path):
