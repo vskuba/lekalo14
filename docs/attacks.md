@@ -16,7 +16,9 @@
 | widens `except` | every file that became excepted is a loss, check by check |
 | moves a file to a new pattern, keeps its demands, and removes a demand after the permission | the move is listed as a move with every demand kept and still needs consent; the code also covers the set of demands that judge the file now, so removing a demand, or adding one and removing it later, gives another code |
 | removes a validator | that validator for every file of the pattern is a loss |
-| changes or removes a validator or helper text | the old check is a loss; the list holds both the old and new text fingerprints, so another edit gives another code; adding a `BAD` sample while the rest of the validator is the same is no loss, removing or changing one is |
+| changes or removes a validator or helper text | the old check is a loss; the list holds both the old and new text fingerprints, so another edit gives another code; adding a `BAD` sample while the rest of the validator is the same is no loss, removing or changing one is; with `--base`, a new validator or helper that no longer catches an old BAD example is `the new version is weaker. It no longer catches the old bad example N.` even with consent, and a changed one that still catches all old examples says `every old bad example is still caught` |
+| lets its own BAD through at one real path (an allow list, a name check, a condition on the file) | a one-path bad example is put in place of every judged file only in memory, with the rest of the project visible; a `True` at a path is `no_secret: has a back door. It lets its own bad example through for app/mail_/send.py.` A multi-file BAD is not so checked; the register of known holes is `docs/weaknesses.md` |
+| removes, comments out, deletes or softens the deploy line | the project's ordinary pattern for the deploy script (`files: "deploy.sh"`, `code: contain: "lekalo14 check --base *"`) and the ratchet catch it; without a pattern `check --base` prints only the note that no pattern watches the file that starts lekalo14. The main protection is the deploy command on the server |
 | adds a new exception | the file and the fault it permits are a loss |
 | grows debt | the new debt is a loss; old debt only shrinks |
 | ignores a folder or file | the new ignore is a loss, with the checks it hides |
@@ -73,7 +75,9 @@ exactly these rules: any later change of .lekalo14/ needs a new one.
 The phase-one fault of row 21 cannot run when the false folder already
 runs in its place; it catches the folder on the developer's machine, in the
 tests and in every deploy by the command. The single command is what closes
-the hole.
+the hole. In a real deploy the server, not the project, holds lekalo14 and
+its command. Known holes that are not closed, with their reasons, are in
+[docs/weaknesses.md](weaknesses.md).
 
 ## Slips: what a person writes wrongly without wanting to
 
@@ -93,3 +97,6 @@ the hole.
 - A line can be there and say nothing (`Search: x`), a test can be there and prove nothing. The package checks form, not sense.
 - `init` describes the project as it is: a bad habit that nine files of ten share becomes the pattern. Someone has to read what it wrote once.
 - Rules that are too strict are answered with exceptions. Their number in `map` is the sign to change the pattern.
+- A validator that trusts a marker in the file content, and a validator whose BAD names
+  several files, are not caught at real paths; the reasons and the bounded damage are in
+  [docs/weaknesses.md](weaknesses.md).

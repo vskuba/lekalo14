@@ -1,6 +1,7 @@
 """Run project validators in child processes: the main process never runs project Python."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -12,7 +13,7 @@ import time
 import traceback
 from pathlib import Path
 
-from .modules import load_module
+from .modules import _fresh_module, load_module
 from .read import Fault
 from .scanner import CannotTakeApart
 from .view import Cache, FileView, ViewError, cache_text
@@ -114,6 +115,7 @@ class ValidatorChild:
                    "batch": [{"file": item["file"],
                               **({"text": item["text"]}
                                  if item.get("text") is not None else {}),
+                              **({"fresh": True} if item.get("fresh") else {}),
                               "settings": item.get("settings") or {}}
                              for item in items],
                    "files": files}
@@ -236,9 +238,14 @@ def _child_main(root: Path, name: str, req_fd: int, resp_fd: int) -> None:
             if load_error is not None:
                 payload = {"id": ident, "error": load_error}
             elif "batch" in request:
-                payload = {"id": ident, "answers": [
-                    _answer_one(module, name, item, request.get("files", []),
-                                root, temp_root, cache) for item in request["batch"]]}
+                answers = []
+                for item in request["batch"]:
+                    call_module = _fresh_module(cache, root, "validators", name) \
+                        if item.get("fresh") else module
+                    answers.append(_answer_one(call_module, name, item,
+                                               request.get("files", []),
+                                               root, temp_root, cache))
+                payload = {"id": ident, "answers": answers}
             else:
                 payload = _answer_one(module, name, request, request.get("files", []),
                                       root, temp_root, cache)
@@ -280,7 +287,12 @@ def _answer_one(module, name: str, item: dict, files: list[str], root: Path,
             rel = item.get("file", "")
             if item.get("text") is not None:
                 from .view import _key
-                cache.texts[_key(root, rel)] = (item["text"], None)
+                key = _key(root, rel)
+                cache.texts[key] = (item["text"], None)
+                data = item["text"].encode("utf-8")
+                cache.hashes[key] = hashlib.sha1(
+                    b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+                cache.places.pop(key, None)
             else:
                 cache_text(cache, root, rel)
             view = FileView(root, rel, cache, files)
@@ -350,6 +362,28 @@ def _project_line(exc: BaseException, source_root: Path) -> int:
             line = trace.tb_lineno
         trace = trace.tb_next
     return max(1, line)
+
+
+def _probe_old_samples(root: Path, name: str,
+                      samples: list[tuple[dict, list[tuple[str, str]]]],
+                      timeout: int) -> list[Fault]:
+    """Ask the new validator text about every BAD sample of the old one."""
+    child = ValidatorChild(root, name, timeout).start()
+    faults: list[Fault] = []
+    rel = f".lekalo14/validators/{name}.py"
+    try:
+        for index, (settings, sample) in enumerate(samples, start=1):
+            response = child.ask("", "", [], sample=[[path, text] for path, text in sample],
+                                 settings=settings)
+            if response.get("answer") is True:
+                faults.append(Fault(
+                    rel, 1, name, "",
+                    f"the new version is weaker. It no longer catches the old bad example {index}."
+                    " Fix: make the new validator catch the old bad example, or put the old validator back",
+                    line_rule=True))
+    finally:
+        child.close()
+    return faults
 
 
 def probe_validator(root: Path, name: str,
@@ -432,6 +466,76 @@ def _ask_per_ask(name: str, child: ValidatorChild,
         for item, response in zip(batch, responses):
             out.append(_answer_faults(name, item["file"], response))
     return out
+
+
+def _bad_path_fault(name: str, path: str) -> Fault:
+    """One validator that lets its own BAD text through at a real project path."""
+    return Fault(f".lekalo14/validators/{name}.py", 1, name,
+                 "",
+                 f"has a back door. It lets its own bad example through for {path}."
+                 " Fix: remove the condition that treats this file differently.",
+                 line_rule=True)
+
+
+def _ask_work(name: str, child: ValidatorChild, work: list, files: list[str],
+             samples: list[tuple[dict, list[tuple[str, str]]]],
+             bad_paths: list[str]) -> tuple[list[tuple[object, list]], list[Fault]]:
+    """Ask one child its files and its BAD-at-path checks in shared batches."""
+    single = [(settings, pairs[0][0], pairs[0][1])
+              for settings, pairs in samples if len(pairs) == 1]
+    if not single or name.startswith("internal."):
+        return ([(key, _ask_per_ask(name, child, asks, files, settings))
+                 for key, asks, settings in work], [])
+    allowed = set(bad_paths)
+    seen: set[str] = set()
+    faulted: set[str] = set()
+    normal: list[tuple[object, list]] = []
+    bad_faults: list[Fault] = []
+    for key, asks, settings in work:
+        per_ask: list[list[Fault]] = []
+        for start in range(0, len(asks), 40):
+            chunk = asks[start:start + 40]
+            specs: list[tuple[str, str, str, dict, str]] = []
+            for rel, text in chunk:
+                specs.append(("normal", rel, text, settings, rel))
+                if rel in allowed and rel not in seen:
+                    for bad_settings, _sample_path, bad_text in single:
+                        specs.append(("bad", rel, bad_text, bad_settings, rel))
+            for offset in range(0, len(specs), 100):
+                part = specs[offset:offset + 100]
+                items = [{"file": rel, "text": text, "settings": item_settings,
+                          **({"fresh": True} if _kind == "bad" else {})}
+                         for _kind, rel, text, item_settings, _path in part]
+                responses = child.ask_many(items, files)
+                for (_kind, rel, _text, _settings, path), response in zip(part, responses):
+                    if _kind == "normal":
+                        per_ask.append(_answer_faults(name, rel, response))
+                    elif response.get("answer") is True and path not in faulted:
+                        faulted.add(path)
+                        bad_faults.append(_bad_path_fault(name, path))
+            for rel, _text in chunk:
+                if rel in allowed:
+                    seen.add(rel)
+        normal.append((key, per_ask))
+    left = [path for path in bad_paths if path not in seen]
+    for start in range(0, len(left), max(1, 100 // max(1, len(single)))):
+        chunk = left[start:start + max(1, 100 // max(1, len(single)))]
+        specs = [("bad", path, bad_text, bad_settings, path)
+                 for path in chunk
+                 for bad_settings, _sample_path, bad_text in single]
+        for offset in range(0, len(specs), 100):
+            part = specs[offset:offset + 100]
+            items = [{"file": rel, "text": text, "settings": item_settings,
+                      **({"fresh": True} if _kind == "bad" else {})}
+                     for _kind, rel, text, item_settings, _path in part]
+            responses = child.ask_many(items, files)
+            for (_kind, _rel, _text, _settings, path), response in zip(part, responses):
+                if response.get("answer") is True and path not in faulted:
+                    faulted.add(path)
+                    bad_faults.append(_bad_path_fault(name, path))
+        for path in chunk:
+            seen.add(path)
+    return normal, bad_faults
 
 
 def _probe_faults(child: ValidatorChild, name: str,

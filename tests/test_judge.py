@@ -66,7 +66,7 @@ def test_every_file_is_asked_not_only_the_first_hundred(tmp_path):
         '"""Flag three names."""\nBAD = "flagged"\n'
         'FLAGGED = {"f004.py", "f149.py", "f348.py"}\n\n\n'
         'def flagged_names(file):\n    """A few files are flagged on purpose."""\n'
-        '    if file.path.name in FLAGGED or file.text == "flagged":\n'
+        '    if file.path.name in FLAGGED or "flagged" in file.anywhere:\n'
         '        return "flagged on purpose"\n    return True\n')
     (root / "tools").mkdir()
     for index in range(350):
@@ -229,7 +229,7 @@ def test_many_files_use_several_children_with_the_same_answers(tmp_path, monkeyp
     (root / ".lekalo14/validators/flagged_names.py").write_text(
         '"""Flag every third file."""\nBAD = "flagged"\n\n\n'
         'def flagged_names(file):\n    """Flag every third file."""\n'
-        '    if file.text == "flagged" or file.path.name in {f"f{i:03d}.py" for i in range(0, 45, 3)}:\n'
+        '    if "flagged" in file.anywhere or file.path.name in {f"f{i:03d}.py" for i in range(0, 45, 3)}:\n'
         '        return "flagged on purpose"\n    return True\n')
     (root / "tools").mkdir()
     for index in range(45):
@@ -275,7 +275,7 @@ def test_a_validators_time_is_wall_time_not_the_sum_of_children(tmp_path, monkey
         'def slow_check(file):\n'
         '    """Take a short while for every file."""\n'
         '    time.sleep(0.02)\n'
-        '    if file.text == "flagged":\n'
+        '    if "flagged" in file.anywhere:\n'
         '        return "flagged on purpose"\n'
         '    return True\n')
     (root / "tools").mkdir()

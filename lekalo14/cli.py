@@ -93,11 +93,28 @@ def _check(root: Path, args) -> int:
             result.ref = args.base
         faults.extend(_result_faults(result, args.base))
         faults, lock = _ratchet_answer(result, faults, args.base)
+        if args.base is not None and config is not None:
+            note = _deploy_watch_note(config)
+            if note and note not in result.notes:
+                result.notes.append(note)
     if args.changed:
         faults = _changed_only(root, faults)
     end = time.perf_counter()
     return _finish_check(faults, soft, profile, lock, args, stats, start, end,
                          cache, phase1_start, phase1_end)
+
+
+def _deploy_watch_note(config) -> str | None:
+    """The note when no pattern asks the code to keep the lekalo14 command."""
+    import re
+    for pattern in config.patterns.values():
+        for req in pattern.get("requirements", []):
+            if req.get("place") not in ("code", "anywhere") or req.get("never"):
+                continue
+            if re.search(r"\blekalo14 check\b", req["gap"].raw):
+                return None
+    return ("no pattern watches the file that starts lekalo14; an example stands "
+            "at the end of .lekalo14/patterns.yaml")
 
 
 def _finish_check(faults: list[Fault], soft: list[Fault], profile: str, lock,

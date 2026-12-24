@@ -144,16 +144,18 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
     budget = _judge_budget()
     order = sorted(by_name, key=lambda name: _work_bytes(by_name[name]), reverse=True)
     samples = {name: _validator_samples(root, name, cache) for name in order}
-    items: list[tuple[str, list, int]] = []
+    items: list[tuple[str, list, int, list[str]]] = []
     for name in order:
         work = by_name[name]
         count = _validator_workers(work)
+        paths = _work_paths(work)
         if count <= 1:
-            items.append((name, work, 0))
+            items.append((name, work, 0, paths))
         else:
-            items.extend((name, _split_work(work, index, count), index)
-                         for index in range(count))
+            items.extend((name, _split_work(work, index, count), index,
+                          paths[index::count]) for index in range(count))
     answered: dict[str, list] = {}
+    bad_answered: dict[str, list] = {}
     started_at: dict[str, float] = {}
     pending = iter(items)
     live: dict = {}
@@ -161,20 +163,22 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
         while True:
             while len(live) < budget:
                 try:
-                    name, share, index = next(pending)
+                    name, share, index, bad_paths = next(pending)
                 except StopIteration:
                     break
                 child = ValidatorChild(root, name, config.timeout).start()
                 started_at.setdefault(name, time.perf_counter())
-                live[pool.submit(_judge_one_validator, child, name,
-                                 samples[name], share, files)] = (name, share, child, index)
+                live[pool.submit(_judge_one_validator, child, name, samples[name],
+                                 share, files, bad_paths)] = (name, share, child, index)
             if not live:
                 break
             done, _rest = wait(live, return_when=FIRST_COMPLETED)
             for future in done:
                 name, _share, child, index = live.pop(future)
+                per_key, bad_faults = future.result()
                 answered.setdefault(name, []).append(
-                    (index, {key: one for key, one in future.result()}))
+                    (index, {key: one for key, one in per_key}))
+                bad_answered.setdefault(name, []).extend(bad_faults)
                 child.close()
     for name in order:
         shares = [per_key for _index, per_key in sorted(answered[name])]
@@ -182,6 +186,7 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
             for fault in _merge_share(name, key, asks, shares):
                 faults.extend(_validator_faults(fault, key, sources or {},
                                                ambiguous or set()))
+        faults.extend(bad_answered.get(name, []))
         cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
 
 
@@ -191,14 +196,19 @@ def _work_bytes(work: list) -> int:
 
 
 def _judge_one_validator(child, name: str, samples, work: list,
-                         files: list[str]) -> list:
-    """Probe one validator in its child, then ask it its share, per ask."""
-    from .runner import _ask_per_ask, probe_started
+                         files: list[str], bad_paths: list[str]):
+    """Probe one validator in its child, then ask its share and BAD-at-path checks."""
+    from .runner import _ask_work, probe_started
     probe = probe_started(child, name, samples)
     if probe:
-        return [(key, [probe]) for key, _asks, _settings in work]
-    return [(key, _ask_per_ask(name, child, asks, files, settings))
-            for key, asks, settings in work]
+        return [(key, [probe]) for key, _asks, _settings in work], []
+    return _ask_work(name, child, work, files, samples, bad_paths)
+
+
+def _work_paths(work: list) -> list[str]:
+    """Every file one validator's work asks about, once, in first-seen order."""
+    return list(dict.fromkeys(path for _key, asks, _settings in work
+                              for path, _text in asks))
 
 
 def _judge_budget() -> int:

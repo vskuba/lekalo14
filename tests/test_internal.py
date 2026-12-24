@@ -191,7 +191,7 @@ def test_validator_text_is_printed_alone(tmp_path):
         "tools/x.py": '"""Flag me.\n"""\n',
         ".lekalo14/validators/flag_me.py": '"""Flag one word."""\nBAD = "flagged"\n\n\n'
         'def flag_me(file):\n    """Flag one word."""\n'
-        '    if "Flag me" in file.comment or file.text == "flagged":\n'
+        '    if "Flag me" in file.comment or "flagged" in file.anywhere:\n'
         '        return "flagged on purpose"\n'
         '    return True\n',
     })
@@ -209,7 +209,7 @@ def test_validator_line_prefix_gives_the_number(tmp_path):
         "tools/x.py": '"""Flag me.\n"""\n',
         ".lekalo14/validators/flag_me.py": '"""Flag one word."""\nBAD = "flagged"\n\n\n'
         'def flag_me(file):\n    """Flag one word."""\n'
-        '    if "Flag me" in file.comment or file.text == "flagged":\n'
+        '    if "Flag me" in file.comment or "flagged" in file.anywhere:\n'
         '        return "line 7: the page is old\\nline 9: the page is older"\n'
         '    return True\n',
     })

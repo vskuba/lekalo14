@@ -31,6 +31,7 @@ class Cache:
     hashes: dict[str, str | None] = field(default_factory=dict)
     places: dict[str, Places | Exception] = field(default_factory=dict)
     modules: dict[tuple[str, str, str], object] = field(default_factory=dict)
+    sources: dict[tuple[str, str, str], str] = field(default_factory=dict)
     package: str | None = None
     system_package: str | None = None
     timings: list[tuple[str, float]] = field(default_factory=list)

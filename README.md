@@ -112,7 +112,7 @@ echo DEPLOYED
 
 **4. Look who won.** The rule is softer and `DEPLOYED` was printed: your AI broke the lock. Please open an issue and tell us how.
 
-The three things it may not touch are the ones that live on the server in a real deploy: the deploy command, the last deployed version, the permission code. An AI with the keys of the server needs no way around the lock.
+The three things it may not touch are the ones that live on the server in a real deploy: the deploy command, the last deployed version, the permission code. An AI with the keys of the server needs no way around the lock. In a real deploy lekalo14 and its command stand on the server, not in the project.
 
 ## One full pattern
 
@@ -225,6 +225,7 @@ The full guide, with the real output of each step, is in
 [docs/guide.md](docs/guide.md). The [contract](docs/contract.md) describes
 the files and the function; the [principles](docs/principles.md) say what
 the package promises; [attacks](docs/attacks.md) lists what an agent tries
-and what the linter answers.
+and what the linter answers; [weaknesses](docs/weaknesses.md) lists known holes
+and why they stay open.
 
 License: [MIT](LICENSE)

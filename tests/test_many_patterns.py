@@ -42,7 +42,8 @@ BAD = "bad"
 
 def spot_check(file):
     """Spot."""
-    if str(file.path) == "app/x.py" and (Path(file.root) / "app/x.py").is_file():
+    if str(file.path) == "app/x.py" and file.anywhere.endswith("\\n") \
+            and (Path(file.root) / "app/x.py").is_file():
         with (Path(file.root) / "calls.txt").open("a", encoding="utf-8") as out:
             out.write("one\\n")
     return "bad" if "bad" in file.anywhere else True

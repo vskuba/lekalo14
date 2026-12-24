@@ -212,6 +212,18 @@ tests: the good examples are the files of the project. `BAD` is judged through t
 `file` object, in the validator's child process, before
 the child answers for any file of the pattern.
 
+A one-path BAD is also put in place of every file the pattern judges, in memory and never
+on disk, with the rest of the project visible to `file.open` and `file.files`. If the
+validator answers `True` there, it is a fault:
+`no_secret: has a back door. It lets its own bad example through for
+app/mail_/send.py. Fix: remove the condition that treats this file differently.` A BAD
+that maps several files is not put in place of project files: it is a small project of
+its own, and no exact form without false faults is known, so it is not guessed. With
+`--base`, a changed validator or helper is also asked every BAD of the old version; one
+old BAD it no longer catches is `max_300_lines: the new version is weaker. It no longer
+catches the old bad example 2.` A changed validator or helper that still catches every
+old BAD says `every old bad example is still caught` in its loss.
+
 The `file` object has exactly these names, and no others:
 
 | Name | What it is |
@@ -415,7 +427,8 @@ error. The code says what was consented to; the person's consent is proven by th
 settings, which the agent cannot reach.
 The guide states this openly, together with the other two conditions: the deploy installs
 a pinned version of the package afresh, and the deploy command is not one the agent can
-change. After a successful deploy the base moves and the old code is dead.
+change. After a successful deploy the base moves and the old code is dead. In a real
+deploy lekalo14 and its command stand on the server, not in the project.
 
 The consent check lives in one small function. A second, stricter signature may join it
 later; it is not built now.
@@ -451,7 +464,7 @@ any `only`.
 
 | Command | What it does |
 |---|---|
-| `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing |
+| `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing. It ends `patterns.yaml` with a commented deploy pattern, naming a real project file when one already has `lekalo14 check` in its code |
 | `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper |
 
@@ -469,6 +482,12 @@ Nobody writes these files from nothing. `init` proposes, the project corrects.
    writes in its place the entity which this pattern describes. A line that is missing
    becomes debt. The same project gives the same files, byte for byte. What `init` writes
    passes steps 1 to 3 before it is written; otherwise nothing is written.
+5. **Deploy**: a commented example pattern `deploy` stands at the end of `patterns.yaml`;
+   without `#` it demands `contain: "lekalo14 check --base *"` in the code of the deploy
+   script. Without such a pattern `check --base` prints the note `no pattern watches the
+   file that starts lekalo14; an example stands at the end of .lekalo14/patterns.yaml`.
+   The note is not a fault and goes away once a pattern has `contain` with the words
+   `lekalo14 check` in `code` or `anywhere`.
 
 ## 8. Formats
 

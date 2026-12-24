@@ -112,6 +112,28 @@ become weaker. The commit comes first, so the ratchet has a history to
 compare against. `strict` fails on debt too; `soft` forgives old debt for
 everyday runs.
 
+### 4.1 The deploy script has a pattern too
+
+`init` writes this example at the end of `.lekalo14/patterns.yaml`, commented out:
+
+```yaml
+# The file that starts lekalo14 at your deploy. Write its path, remove the "#".
+# Then nobody can take the check out of the deploy unnoticed.
+#
+# deploy:
+#   description: The script that deploys the project
+#   files: "deploy.sh"          # or .circleci/config.yml, Jenkinsfile, ...
+#   code:
+#     contain: "lekalo14 check --base *"
+```
+
+Write the real path and remove the `#` from the `deploy:` lines. If a project
+file already has a line `lekalo14 check` in its code, `init` puts that real
+path in the commented `files:` line instead of `deploy.sh`. Without such a
+pattern `check --base` prints a note that no pattern watches the file that
+starts lekalo14; it is a note, never a fault, and it goes away as soon as a
+pattern has `contain` with the words `lekalo14 check` in `code` or `anywhere`.
+
 ## When something is unclear
 
 ```sh

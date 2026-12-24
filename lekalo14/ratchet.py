@@ -534,8 +534,8 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
         hashes = {name: _blob_hash(root / name)
                   for name in present if name not in present_empty}
     now_snapshot = Snapshot(now, present, hashes, checks, demands, rules, owners)
-    losses, affected = _losses(base, now_snapshot, cache)
-    _fill_result(result, base, now_snapshot, losses, root, affected)
+    losses, affected, weak = _losses(base, now_snapshot, cache)
+    _fill_result(result, base, now_snapshot, losses, root, affected, weak)
 
 
 def _same_description(old: Config, now: Config) -> bool:
@@ -576,7 +576,8 @@ def _base_unreadable(result: RatchetResult, ref: str, errors, explicit: bool,
 
 def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
                  losses: list[Loss], root: Path,
-                 affected: Iterable[str] = ()) -> None:
+                 affected: Iterable[str] = (),
+                 weak: Iterable[Fault] = ()) -> None:
     """Sort the losses, count the checks and compute the permission code."""
     if losses and not result.resolved:
         result.resolved = _resolve(root, result.ref or "")
@@ -595,6 +596,7 @@ def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
     details.append(_rules_detail(now.config))
     result.code = consent_code(result.resolved or result.ref or "", details)
     result.faults = [loss.fault() for loss in result.losses]
+    result.faults.extend(weak)
     if result.losses:
         result.faults.append(Fault(
             ".lekalo14", 1, "permission",
@@ -621,6 +623,7 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
     """Every demand a file had at the base and no longer has, plus moved files."""
     affected: set[str] = set()
     losses: list[Loss] = []
+    weak: list[Fault] = []
     targets: dict[str, str] = {}
     if not (base.names == now.names
             and base.rule_demands == now.rule_demands
@@ -667,10 +670,10 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
         for pattern, files in sorted(owner_lost.items()):
             losses.append(_check_loss_group(pattern, "owner", sorted(files), now))
     losses.extend(_pattern_losses(base, now, targets))
-    extra = _extra_losses(base.config, now.config, cache)
+    extra, weak = _extra_losses(base.config, now.config, cache)
     losses.extend(extra)
     _mark_extra_affected(extra, now, affected)
-    return losses, affected
+    return losses, affected, weak
 
 
 def _content_targets(base: Snapshot, now: Snapshot) -> dict[str, str]:
@@ -963,21 +966,34 @@ def _req_map(pattern: dict) -> dict[tuple[str, str, str], dict]:
     return found
 
 
-def _extra_losses(old: Config, now: Config, cache=None) -> list[Loss]:
+def _extra_losses(old: Config, now: Config, cache=None):
     """Losses in validators, helpers, exceptions, debt, ignore, format and profile."""
-    losses = _code_file_losses(old.folder, now.root, "validators", "validator", cache)
-    losses.extend(_code_file_losses(old.folder, now.root, "helpers", "helper", cache))
+    losses, weak = _code_file_losses(old.folder, now.root, "validators",
+                                     "validator", cache, now.timeout)
+    helper_losses, helper_weak = _code_file_losses(old.folder, now.root, "helpers",
+                                                   "helper", cache, now.timeout)
+    losses.extend(helper_losses)
+    weak.extend(helper_weak)
+    unique = []
+    seen = set()
+    for fault in weak:
+        key = (fault.file, fault.line, fault.name, fault.expected)
+        if key not in seen:
+            seen.add(key)
+            unique.append(fault)
+    weak = unique
     losses.extend(_exception_losses(old, now))
     losses.extend(_debt_losses(old, now))
     losses.extend(_ignore_losses(old, now))
     losses.extend(_setting_losses(old, now))
-    return losses
+    return losses, weak
 
 
 def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
-                      label: str, cache=None) -> list[Loss]:
+                      label: str, cache=None, timeout: int = 60):
     """Validators and helpers use one block: gone or changed text is a loss."""
     losses: list[Loss] = []
+    weak: list[Fault] = []
     old_dir = old_folder / kind
     new_dir = now_root / ".lekalo14" / kind
     for path in sorted(old_dir.glob("*.py")):
@@ -998,15 +1014,49 @@ def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
         if new_text is None:
             new_text = ""
         if old_text != new_text:
-            if kind == "validators" and _samples_added_only(old_text, new_text):
+            caught = None
+            weak_here: list[Fault] = []
+            if kind == "validators":
+                old_samples, old_error, _line = bad_literal(old_text)
+                if old_error is None and old_samples:
+                    from .runner import _probe_old_samples
+                    weak_here = _probe_old_samples(now_root, name, old_samples, timeout)
+                    weak.extend(weak_here)
+                    caught = not weak_here
+            elif kind == "helpers":
+                from .modules import helper_users
+                from .runner import _probe_old_samples
+                old_validators = sorted(path.stem for path in
+                                        (old_folder / "validators").glob("*.py"))
+                users = helper_users(old_folder.parent, name, old_validators)
+                tested = 0
+                for user in users:
+                    old_v = old_folder / "validators" / f"{user}.py"
+                    new_v = now_root / ".lekalo14" / "validators" / f"{user}.py"
+                    if not old_v.is_file() or not new_v.is_file():
+                        continue
+                    old_samples, old_error, _line = bad_literal(
+                        old_v.read_text(encoding="utf-8"))
+                    if old_error is not None or not old_samples:
+                        continue
+                    tested += 1
+                    weak_here.extend(_probe_old_samples(
+                        now_root, user, old_samples, timeout))
+                weak.extend(weak_here)
+                if tested:
+                    caught = not weak_here
+            if kind == "validators" and _samples_added_only(old_text, new_text) \
+                    and not weak_here:
                 continue
-            losses.append(Loss(f".lekalo14/{kind}/{name}.py", 1,
-                               f"{label} {name} text changed "
-                               f"(old {_fingerprint(old_text)}, new {_fingerprint(new_text)})",
+            detail = (f"{label} {name} text changed "
+                      f"(old {_fingerprint(old_text)}, new {_fingerprint(new_text)})")
+            if caught:
+                detail += "; every old bad example is still caught"
+            losses.append(Loss(f".lekalo14/{kind}/{name}.py", 1, detail,
                                f"the old text of {label} {name!r}",
                                f"put the old {label} back, or ask a person to consent",
                                kind=label))
-    return losses
+    return losses, weak
 
 
 def _samples_added_only(old_text: str, new_text: str) -> bool:

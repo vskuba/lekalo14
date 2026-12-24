@@ -39,11 +39,11 @@ def test_each_validator_child_has_a_fresh_helper_and_cache(tmp_path):
             '    """Count one key once."""\n    global CALLS\n    CALLS += 1\n    return CALLS\n',
         ".lekalo14/validators/first_check.py":
             '"""First."""\nfrom ..helpers.call_counter import call_counter\n\nBAD = "BAD"\n\n\n'
-            'def first_check(file):\n    """First."""\n    if file.text == "BAD":\n        return "bad"\n'
+            'def first_check(file):\n    """First."""\n    if "BAD" in file.anywhere:\n        return "bad"\n'
             '    return True if call_counter("same") == 1 else "not fresh"\n',
         ".lekalo14/validators/second_check.py":
             '"""Second."""\nfrom ..helpers.call_counter import call_counter\n\nBAD = "BAD"\n\n\n'
-            'def second_check(file):\n    """Second."""\n    if file.text == "BAD":\n        return "bad"\n'
+            'def second_check(file):\n    """Second."""\n    if "BAD" in file.anywhere:\n        return "bad"\n'
             '    return True if call_counter("same") == 1 else "not fresh"\n',
     }
     root = project(tmp_path, patterns, files)
@@ -67,7 +67,7 @@ def test_two_projects_with_the_same_helper_name_do_not_collide(tmp_path):
                 f'def same_value():\n    """Return {value}."""\n    return {value}\n',
             ".lekalo14/validators/value_check.py":
                 '"""Value."""\nfrom ..helpers.same_value import same_value\n\nBAD = "BAD"\n\n\n'
-                'def value_check(file):\n    """Value."""\n    if file.text == "BAD":\n        return "bad"\n'
+                'def value_check(file):\n    """Value."""\n    if "BAD" in file.anywhere:\n        return "bad"\n'
                 f'    return True if same_value() == {value} else "wrong helper"\n',
         }
         return project(tmp_path / name, patterns, files)
@@ -147,7 +147,7 @@ def test_unused_validator_and_helper_are_allowed_and_map_shows_them(tmp_path, ca
             '"""Spare."""\n\n\ndef spare_value():\n    """Return one."""\n    return 1\n',
         ".lekalo14/validators/first_check.py":
             '"""First."""\nfrom ..helpers.counter_value import counter_value\n\nBAD = "BAD"\n\n\n'
-            'def first_check(file):\n    """First."""\n    if file.text == "BAD":\n        return "bad"\n'
+            'def first_check(file):\n    """First."""\n    if "BAD" in file.anywhere:\n        return "bad"\n'
             '    return True if counter_value() == 1 else "bad"\n',
         ".lekalo14/validators/extra_check.py":
             '"""Extra."""\n\nBAD = "BAD"\n\n\ndef extra_check(file):\n    """Extra."""\n    return "bad"\n',
@@ -180,7 +180,7 @@ other:
         "docs/c.txt": "other\n",
         ".lekalo14/validators/api_check.py":
             '"""API."""\n\nBAD = "BAD"\n\n\n'
-            'def api_check(file):\n    """API."""\n    if file.text == "BAD":\n        return "bad"\n'
+            'def api_check(file):\n    """API."""\n    if "BAD" in file.anywhere:\n        return "bad"\n'
             '    if file.path.name == "b.md":\n        return True\n'
             '    wanted = {"path", "root", "comment", "code", "text", "anywhere", "find", "line", "open", "files"}\n'
             '    names = {name for name in dir(file) if not name.startswith("_")}\n'

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .propose_groups import propose_groups
 from .propose_lines import _builtin, _read, _sources, _stands_source, propose_lines, propose_model
+from .scanner import CannotTakeApart, take_apart
 
 TEST_FILE = 'tests/test_lekalo14.py'
 def propose_files(root):
@@ -119,7 +120,54 @@ def _patterns_yaml(root, patterns):
                 lines.append(f"      # {count} of {len(pattern['files'])}")
                 lines.append(f"      - {_yaml_text(item['line'], force=True)}")
         blocks.append('\n'.join(lines))
-    return '\n\n'.join(blocks) + ('\n' if blocks else '')
+    body = '\n\n'.join(blocks) + ('\n' if blocks else '')
+    block = _deploy_block(root)
+    return body + '\n' + block if body else block
+
+
+_DEPLOY_BLOCK = '''# The file that starts lekalo14 at your deploy. Write its path, remove the "#".
+# Then nobody can take the check out of the deploy unnoticed.
+#
+# deploy:
+#   description: The script that deploys the project
+#   files: "deploy.sh"          # or .circleci/config.yml, Jenkinsfile, ...
+#   code:
+#     contain: "lekalo14 check --base *"
+'''
+
+
+def _deploy_block(root):
+    """The commented deploy pattern, naming a real file when one starts lekalo14."""
+    path = _deploy_path(root)
+    if path is not None and path != "deploy.sh":
+        return _DEPLOY_BLOCK.replace('"deploy.sh"', _yaml_text(path, force=True), 1)
+    return _DEPLOY_BLOCK
+
+
+def _deploy_path(root):
+    """The first project file whose code has the line `lekalo14 check`, if any."""
+    for rel in _tracked_files(root):
+        if rel == ".lekalo14" or rel.startswith(".lekalo14/"):
+            continue
+        text = _read(Path(root) / rel)
+        if text is None:
+            continue
+        try:
+            places = take_apart(rel, text)
+        except CannotTakeApart:
+            continue
+        if places.code is not None:
+            source = places.code
+        elif places.language.name in {"yaml", "toml", "ini", "env", "systemd", "dockerfile"}:
+            source = places.text
+        elif Path(rel).name in {"Jenkinsfile", "Makefile", "makefile"}:
+            source = places.text
+        else:
+            continue
+        if any("lekalo14 check" in line for line in source.splitlines()):
+            return rel
+    return None
+
 
 def _list_value(items):
     """One item stands alone; several are a compact list or a block list when long."""
