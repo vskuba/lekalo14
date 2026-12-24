@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Config, Error
-from .view import Cache, cache_text, read_text
+from .view import Cache, cache_text
 
 
 @dataclass
@@ -169,28 +169,14 @@ def matching_patterns(rel: str, config: Config,
 
 
 def _owner(rel: str, config: Config,
-           matches: list[tuple[str, dict, dict]] | None = None) -> tuple[str | None, dict, list[str]]:
+           matches: list[tuple[str, dict, dict]] | None = None) -> tuple[str | None, dict]:
     """Who owns one path for map and lock: system fixed names win, then project, then system."""
     if matches is None:
         matches = matching_patterns(rel, config)
-    project_hits = [(name, captures) for name, pattern, captures in matches
-                    if not pattern.get("builtin")]
-    system_hits = [(name, captures) for name, pattern, captures in matches
-                   if pattern.get("builtin")]
-    fixed = sorted(hit for hit in system_hits if hit[0] in ("lekalo", "lekalo_test"))
-    if fixed:
-        return fixed[0][0], fixed[0][1], []
-    if len(project_hits) == 1:
-        return project_hits[0][0], project_hits[0][1], []
-    if len(project_hits) > 1:
-        names_hit = sorted(name for name, _captures in project_hits)
-        return names_hit[0], project_hits[0][1], names_hit
-    if len(system_hits) > 1:
-        ordered = sorted(system_hits)
-        return ordered[0][0], ordered[0][1], []
-    if len(system_hits) == 1:
-        return system_hits[0][0], system_hits[0][1], []
-    return None, {}, []
+    fixed = [hit for hit in matches if hit[1].get("builtin") and hit[0] in ("lekalo", "lekalo_test")]
+    project = [hit for hit in matches if not hit[1].get("builtin")]
+    hits = sorted(fixed or project or matches, key=lambda hit: hit[0])
+    return (hits[0][0], hits[0][2]) if hits else (None, {})
 
 
 def assign(root: Path, names: list[str], config: Config,
@@ -200,6 +186,7 @@ def assign(root: Path, names: list[str], config: Config,
     infos: list[FileInfo] = []
     errors: list[Error] = []
     gitlink_set = set(gitlinks)
+    cache = cache or Cache()
     for rel in names:
         ignored = _is_ignored(rel, config)
         matches = matching_patterns(rel, config, include_project=not ignored)
@@ -212,13 +199,10 @@ def assign(root: Path, names: list[str], config: Config,
         info = FileInfo(path=rel, symlink_out=symlink_out)
         info.matches = [(name, captures) for name, _pattern, captures in matches]
         gitlink = rel in gitlink_set
-        owner, captures, competing = _owner(rel, config, matches)
-        if ignored:
-            owner, captures, competing = (None, {}, [])
-            system_matches = [(name, captures) for name, pattern, captures in matches
-                              if pattern.get("builtin")]
-            if system_matches:
-                owner, captures = system_matches[0]
+        if ignored:  # only system patterns are left in matches
+            owner, captures = matches[0][0], matches[0][2]
+        else:
+            owner, captures = _owner(rel, config, matches)
         info.owner, info.captures = owner, captures
         if link == "outside":
             errors.append(Error(rel, 1, "files",
@@ -260,10 +244,7 @@ def assign(root: Path, names: list[str], config: Config,
                                 "add a pattern, or widen the nearest one"))
         if not gitlink and _has_content(absolute, link) \
                 and _asks_content(info.matches, config):
-            if cache is not None:
-                text, error = cache_text(cache, root, rel)
-            else:
-                text, error = read_text(root, rel)
+            text, error = cache_text(cache, root, rel)
             info.text, info.read_error = text, error
             if error is not None:
                 errors.append(Error(rel, 1, "files",
@@ -277,22 +258,12 @@ def assign(root: Path, names: list[str], config: Config,
 def _contentless_paths(root: Path, names: Iterable[str],
                        cache: Cache | None = None) -> set[str]:
     """The paths whose content is not read: links without a file, submodules and unreadable files."""
-    root = Path(root)
+    root, cache = Path(root), cache or Cache()
     out: set[str] = set()
     for rel in names:
         path = root / rel
-        if path.is_symlink():
-            if _link_kind(root, path) != "file":
-                out.add(rel)
-                continue
-        elif not path.is_file():
-            out.add(rel)
-            continue
-        if cache is not None:
-            text, error = cache_text(cache, root, rel)
-        else:
-            text, error = read_text(root, rel)
-        if error is not None or text is None:
+        link = _link_kind(root, path) if path.is_symlink() else ""
+        if not _has_content(path, link) or cache_text(cache, root, rel)[0] is None:
             out.add(rel)
     return out
 

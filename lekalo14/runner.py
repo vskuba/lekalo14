@@ -124,31 +124,8 @@ class ValidatorChild:
     def ask(self, rel: str, text: str, files: list[str],
             sample: list[list[str]] | None = None, settings: dict | None = None) -> dict:
         """Ask about one file or one BAD sample and read one checked answer."""
-        if self.broken is not None:
-            return {"error": self.broken}
-        self.counter += 1
-        request = {"id": self.counter, "root": str(self.root), "file": rel,
-                   "text": text, "files": files, "sample": sample,
-                   "settings": settings or {}}
-        try:
-            status, payload = self._request(request, self.timeout)
-            if status == "timeout":
-                return {"error": self._failed(f"a validator that answers within {self.timeout} seconds")}
-            if status == "eof":
-                return {"error": self._failed("a validator that finishes its answer")}
-            if status == "bad":
-                return {"error": self._failed(str(payload))}
-            checked = _check_child_message(
-                payload, self.counter, "answer",
-                text_lines=_item_lines({"text": text, "sample": sample}),
-                source_lines=self._source_line_limit())
-            if "answer" in checked:
-                return {"answer": checked["answer"]}
-            return {"error": checked["error"]}
-        except _BadChild as exc:
-            return {"error": self._failed(str(exc))}
-        except Exception as exc:  # noqa: BLE001
-            return {"error": self._failed(_unexpected_error(exc))}
+        return self.ask_many([{"file": rel, "text": text, "sample": sample,
+                               "settings": settings}], files)[0]
 
     def ask_many(self, items: list[dict], files: list[str]) -> list[dict]:
         """Ask about many files in one round trip and read one checked answer per file."""
@@ -168,22 +145,17 @@ class ValidatorChild:
         try:
             status, payload = self._request(request, self.timeout)
             if status != "ok":
-                expected = f"a validator that answers within {self.timeout} seconds" \
-                    if status == "timeout" else (
-                        str(payload) if status == "bad" else "a validator that answers every file")
+                expected = {"timeout": f"a validator that answers within {self.timeout} seconds",
+                            "eof": "a validator that finishes its answers"}.get(status, str(payload))
                 failed = self._failed(expected)
                 return [{"error": failed} for _ in items]
             checked = _check_child_message(
-                payload, self.counter, "batch", count=len(items),
+                payload, self.counter,
                 text_lines=[_item_lines(item) for item in items],
                 source_lines=self._source_line_limit())
-            return [{"answer": item["answer"]} if "answer" in item else {"error": item["error"]}
-                    for item in checked["answers"]]
-        except _BadChild as exc:
-            failed = self._failed(str(exc))
-            return [{"error": failed} for _ in items]
+            return checked["answers"]
         except Exception as exc:  # noqa: BLE001
-            failed = self._failed(_unexpected_error(exc))
+            failed = self._failed(str(exc) if isinstance(exc, _BadChild) else _unexpected_error(exc))
             return [{"error": failed} for _ in items]
 
     def close(self) -> None:
@@ -253,7 +225,7 @@ class ValidatorChild:
                 return "bad", "a validator that sends one JSON object per answer"
             if "read" in payload:
                 try:
-                    payload = _check_child_message(payload, self.counter, "read")
+                    payload = _check_child_message(payload, self.counter)
                 except _BadChild as exc:
                     return "bad", str(exc)
                 reads += 1
@@ -416,35 +388,18 @@ def _safe_text(value, limit: int = MAX_TEXT) -> str:
 
 def _check_error(error, text_lines: int, source_lines: int) -> dict:
     """Check one error object from a child: its kind, keys, line and texts."""
-    if type(error) is not dict:
+    kind = error.get("kind") if type(error) is dict else None
+    words = {"view": ("expected", "fix"), "answer": ("expected", "fix"),
+             "load": ("type", "message"), "exception": ("type", "message")}.get(
+                 kind if type(kind) is str else "")
+    if words is None or set(error) - {"kind", "line", *words} or not all(word in error for word in words):
         raise _BadChild("a validator that sends one valid answer")
-    kind = error.get("kind")
-    if kind not in ("load", "view", "exception", "answer"):
+    line = error.get("line", 1)
+    if type(line) is not int or not 1 <= line <= (text_lines if words[0] == "expected" else source_lines):
         raise _BadChild("a validator that sends one valid answer")
-    allowed = {"kind", "line", "expected", "fix"} if kind in ("view", "answer") \
-        else {"kind", "line", "type", "message"}
-    if set(error) - allowed:
-        raise _BadChild("a validator that sends one valid answer")
-    if "line" in error:
-        line = error["line"]
-        if type(line) is not int or line < 1:
-            raise _BadChild("a validator that sends one valid answer")
-        limit = source_lines if kind in ("load", "exception") else text_lines
-        if line > limit:
-            raise _BadChild("a validator that sends one valid answer")
-    else:
-        error = {**error, "line": 1}
-    if kind in ("view", "answer"):
-        if "expected" not in error or "fix" not in error:
-            raise _BadChild("a validator that sends one valid answer")
-        _safe_text(error["expected"])
-        _safe_text(error["fix"])
-    else:
-        if "type" not in error or "message" not in error:
-            raise _BadChild("a validator that sends one valid answer")
-        _safe_text(error["type"])
-        _safe_text(error["message"])
-    return error
+    for word in words:
+        _safe_text(error[word])
+    return {**error, "line": line}
 
 
 def _check_answer(answer, text_lines: int, source_lines: int) -> dict:
@@ -464,41 +419,24 @@ def _check_answer(answer, text_lines: int, source_lines: int) -> dict:
     raise _BadChild("a validator that returns True or the text of the error")
 
 
-def _check_child_message(payload, ident: int, mode: str, *, count: int = 0,
-                         text_lines: int | list[int] | None = None,
-                         source_lines: int | None = None) -> dict:
-    """The one shape check for every message a child sends the parent."""
+def _check_child_message(payload, ident: int, *, text_lines: list[int] | None = None,
+                         source_lines: int = 1) -> dict:
+    """The one shape check for every message of a child: a read, or an answer for every file."""
     if type(payload) is not dict:
         raise _BadChild("a validator that sends one JSON object per answer")
     if type(payload.get("id")) is not int or payload.get("id") != ident:
         raise _BadChild("a validator that answers the request it was asked")
-    text_limit = 1 if text_lines is None else text_lines
-    source_limit = 1 if source_lines is None else source_lines
-    if mode == "read":
+    if text_lines is None:
         if set(payload) != {"id", "read"}:
             raise _BadChild("a validator that sends one valid answer")
         _safe_text(payload.get("read"), MAX_PATH)
         return payload
-    if mode == "answer":
-        if set(payload) not in ({"id", "answer"}, {"id", "error"}):
-            raise _BadChild("a validator that returns True or the text of the error")
-        limit = text_limit if isinstance(text_limit, int) else 1
-        checked = _check_answer({key: value for key, value in payload.items()
-                                 if key != "id"}, limit, source_limit)
-        return {"id": ident, **checked}
-    if mode == "batch":
-        if set(payload) != {"id", "answers"} or type(payload.get("answers")) is not list:
-            raise _BadChild("a validator that answers every file")
-        answers = payload["answers"]
-        if len(answers) != count:
-            raise _BadChild("a validator that answers every file")
-        limits = text_limit if isinstance(text_limit, list) else [text_limit] * count
-        if len(limits) != count:
-            limits = [1] * count
-        checked = [_check_answer(answer, limits[index], source_limit)
-                   for index, answer in enumerate(answers)]
-        return {"id": ident, "answers": checked}
-    raise _BadChild("a validator that sends one valid answer")
+    answers = payload.get("answers")
+    if set(payload) != {"id", "answers"} or type(answers) is not list \
+            or len(answers) != len(text_lines):
+        raise _BadChild("a validator that answers every file")
+    return {"id": ident, "answers": [_check_answer(answer, limit, source_lines)
+                                     for answer, limit in zip(answers, text_lines)]}
 
 
 def _view_error(line: int, expected: str, fix: str) -> dict:
@@ -715,8 +653,8 @@ def _child_loop(root: Path, name: str, req_fd: int, resp_fd: int,
             except BaseException as exc:  # noqa: BLE001
                 load_error = _error_info(exc, root, "load")
         if load_error is not None:
-            payload = {"id": ident, "error": load_error}
-        elif "batch" in request:
+            payload = {"id": ident, "answers": [{"error": load_error} for _ in request["batch"]]}
+        else:
             answers = []
             for item in request["batch"]:
                 call_module = module
@@ -745,10 +683,6 @@ def _child_loop(root: Path, name: str, req_fd: int, resp_fd: int,
                         store.update(old)
                 answers.append(answer)
             payload = {"id": ident, "answers": answers}
-        else:
-            payload = _answer_one(module, name, request, request.get("files", []),
-                                  root, cache, ident, req_fd, resp_fd)
-            payload["id"] = ident
         try:
             os.write(resp_fd, (json.dumps(payload) + "\n").encode("utf-8"))
         except (OSError, TypeError, ValueError):
@@ -930,38 +864,32 @@ def _probe_old_samples(root: Path, name: str,
                       timeout: int, isolation=None) -> list[Error]:
     """Ask the new validator text about every BAD sample of the old one."""
     rel = f".lekalo14/validators/{name}.py"
-    try:
-        child = ValidatorChild(root, name, timeout, isolation=isolation).start()
-    except Exception as exc:  # noqa: BLE001
-        return [_child_error(name, rel, exc)]
-    errors: list[Error] = []
-    try:
-        for index, (settings, sample) in enumerate(samples, start=1):
-            response = child.ask("", "", [], sample=[[path, text] for path, text in sample],
-                                 settings=settings)
-            if response.get("answer") is True:
-                errors.append(Error(
-                    rel, 1, name, "",
-                    f"the new version is weaker. It no longer catches the old bad example {index}."
-                    " Fix: make the new validator catch the old bad example, or put the old validator back",
-                    line_rule=True))
-    except Exception as exc:  # noqa: BLE001
-        errors.append(_child_error(name, rel, exc))
-    finally:
-        child.close()
-    return errors
+
+    def weaker(child: ValidatorChild) -> list[Error]:
+        """One error for each old sample the new validator lets through."""
+        return [Error(rel, 1, name, "",
+                      f"the new version is weaker. It no longer catches the old bad example {index}."
+                      " Fix: make the new validator catch the old bad example, or put the old validator back",
+                      line_rule=True)
+                for index, (settings, sample) in enumerate(samples, start=1)
+                if child.ask("", "", [], sample=[[path, text] for path, text in sample],
+                             settings=settings).get("answer") is True]
+    return _in_child(root, name, rel, timeout, isolation, weaker)
 
 
 def probe_validator(root: Path, name: str,
                     samples: list[tuple[dict, list[tuple[str, str]]]],
                     rel: str, timeout: int, isolation=None) -> list[Error]:
     """Run one validator on every BAD sample in its own child."""
+    return _in_child(root, name, rel, timeout, isolation,
+                     lambda child: _probe_errors(child, name, samples, rel))
+
+
+def _in_child(root: Path, name: str, rel: str, timeout: int, isolation, work) -> list[Error]:
+    """The errors `work` finds with one validator child; a child that fails is an error too."""
+    child = ValidatorChild(root, name, timeout, isolation=isolation)
     try:
-        child = ValidatorChild(root, name, timeout, isolation=isolation).start()
-    except Exception as exc:  # noqa: BLE001
-        return [_child_error(name, rel, exc)]
-    try:
-        return _probe_errors(child, name, samples, rel)
+        return work(child.start())
     except Exception as exc:  # noqa: BLE001
         return [_child_error(name, rel, exc)]
     finally:

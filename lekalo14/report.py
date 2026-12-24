@@ -84,21 +84,14 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         if base is not None:
             ok, reason = _isolation_state(status)
             if not ok:
-                return Outcome([Error(
-                    ".lekalo14", 1, "check",
-                    f"validators need isolation on this machine, and it is not available: {reason}",
-                    "run without --base: the validators would run without isolation")],
-                    [], None, cache, stats, profile or "soft", False,
-                    phase1_start=phase1_start, phase1_end=time.perf_counter())
+                return Outcome([_no_isolation(reason)], [], None, cache, stats, profile or "soft", False,
+                               phase1_start=phase1_start, phase1_end=time.perf_counter())
     config, config_errors = _config_phase(root, config, cache)
     phase1_end = time.perf_counter()
     profile = profile or (config.profile if config is not None else "soft")
     visible = _visible_errors(config_errors, profile)
-    if visible:
-        return Outcome(_sorted(visible), [], config, cache, stats, profile, False,
-                       phase1_start=phase1_start, phase1_end=phase1_end)
-    if config is None:
-        return Outcome([], [], None, cache, stats, profile, True,
+    if visible or config is None:
+        return Outcome(visible, [], config, cache, stats, profile, False,
                        phase1_start=phase1_start, phase1_end=phase1_end)
     isolation_note = None
     if _needs_isolation(root, config):
@@ -109,12 +102,8 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         ok, reason = _isolation_state(status)
         if not ok:
             if base is not None:
-                return Outcome([Error(
-                    ".lekalo14", 1, "check",
-                    f"validators need isolation on this machine, and it is not available: {reason}",
-                    "run without --base: the validators would run without isolation")],
-                    [], config, cache, stats, profile, False,
-                    phase1_start=phase1_start, phase1_end=phase1_end)
+                return Outcome([_no_isolation(reason)], [], config, cache, stats, profile, False,
+                               phase1_start=phase1_start, phase1_end=phase1_end)
             isolation_note = (f"validators ran without isolation: {reason}")
     if names is None:
         listing = list_files(root)
@@ -125,22 +114,19 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
                            stop_place=".")
         if gitlinks is None:
             gitlinks = getattr(listing, "gitlinks", None)
-    if getattr(config, "system_only", False):
+    if config.system_only:
         names = [name for name in names if name.startswith(".lekalo14/")]
     errors = _report_own(root, names, config, profile, cache, stats, expected,
                          gitlinks or [])
     if only:
-        errors = [f for f in errors if f.category in _only_categories(only)]
-    result = None
-    lock = None
+        errors = [f for f in errors if f.category == only]
     warnings_out: list[str] = []
-    from .ratchet import (consent_matches, consent_value, ratchet_result,
+    from .ratchet import (consent_matches, consent_value, list_checks, ratchet_result,
                           unreadable_warning, warning_text)
     result = ratchet_result(root, base, config=config, names=names, cache=cache)
     if isolation_note is not None and isolation_note not in result.notes:
         result.notes.append(isolation_note)
     if result.after == 0:
-        from .ratchet import list_checks
         result.after = len(list_checks(
             config, names, without_content=_contentless_paths(root, names, cache)))
     if result.ref is None and base is not None:
@@ -160,26 +146,26 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
             error.category = "patterns"
     provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
     stopped = base is not None
-    if result.losses:
-        lock = Lock(result, stopped, consent_matches(result, provided), provided)
-    elif result.status == "unreadable-base":
-        lock = Lock(result, stopped, stopped and consent_matches(result, provided),
-                    provided, unreadable=True)
-    else:
-        lock = Lock(result, stopped, False, provided)
-    if base is not None and config is not None:
+    unreadable = result.status == "unreadable-base"
+    permitted = consent_matches(result, provided) and bool(result.losses or unreadable and stopped)
+    lock = Lock(result, stopped, permitted, provided, unreadable=unreadable and not result.losses)
+    if base is not None:
         note = _deploy_watch_note(config)
         if note and note not in result.notes:
             result.notes.append(note)
     if changed:
         errors = _changed_only(root, errors)
-    if profile == "soft":
-        soft = [f for f in errors if f.soft]
-        errors = [f for f in errors if not f.soft]
-    else:
-        soft = []
+    soft = [f for f in errors if f.soft and profile == "soft"]
+    errors = [f for f in errors if not (f.soft and profile == "soft")]
     return Outcome(_sorted(errors), _sorted(soft), config, cache, stats, profile, True, lock,
                    warnings_out, phase1_start, phase1_end)
+
+
+def _no_isolation(reason: str) -> Error:
+    """Why a deploy stops on a machine that cannot lock a validator in."""
+    return Error(".lekalo14", 1, "check",
+                 f"validators need isolation on this machine, and it is not available: {reason}",
+                 "run without --base: the validators would run without isolation")
 
 
 def _isolation_call(name: str):
@@ -199,14 +185,8 @@ def _has_project_python(root: Path) -> bool:
 
 def _needs_isolation(root: Path, config: Config) -> bool:
     """Whether this project can run validator or helper Python at all."""
-    if _has_project_python(root):
-        return True
-    for pattern in config.patterns.values():
-        if pattern.get("builtin"):
-            continue
-        if pattern.get("validators"):
-            return True
-    return False
+    return _has_project_python(root) or any(
+        pattern.get("validators") for pattern in config.patterns.values() if not pattern.get("builtin"))
 
 
 def _isolation_state(status) -> tuple[bool, str]:
@@ -262,18 +242,6 @@ def lekalo14_report(root, config: Config | None = None, profile: str | None = No
             and expected is None and gitlinks is None:
         errors, _warnings = _report_child(root, profile, only, base)
         return errors
-    return _report_impl(root, config=config, profile=profile, only=only, base=base,
-                        cache=cache, names=names, stats=stats,
-                        expected=expected, gitlinks=gitlinks)
-
-
-def _report_impl(root, config: Config | None = None, profile: str | None = None,
-                 only: str | None = None, base: str | None = None,
-                 cache: Cache | None = None, names: list[str] | None = None,
-                 stats: Stats | None = None,
-                 expected: list[str] | None = None,
-                 gitlinks: list[str] | None = None) -> list[Error]:
-    """The report itself, in this process."""
     return check_outcome(root, config=config, profile=profile, only=only, base=base,
                          cache=cache, names=names, stats=stats,
                          expected=expected, gitlinks=gitlinks).errors
@@ -318,8 +286,7 @@ def _report_own(root: Path, names: list[str], config: Config, profile: str,
     errors = own_errors + req_errors + list(config.todo_errors)
     errors += design_errors(infos, config)
     errors = _apply_exceptions(errors, config)
-    errors, _paid = _apply_debt(errors, config, profile)
-    return errors
+    return _apply_debt(errors, config, profile)
 
 
 def _judged_mismatch(names: list[str], infos: list[FileInfo],
@@ -380,11 +347,6 @@ def _system_name_error(rel: str) -> Error:
                  "a file the system patterns name", "name it as the system pattern says")
 
 
-def _only_categories(only: str) -> set[str]:
-    return {"files": {"files"}, "structure": {"structure"},
-            "patterns": {"patterns"}}.get(only, {"files", "structure", "patterns"})
-
-
 def _sorted(errors: list[Error]) -> list[Error]:
     return sorted(errors, key=lambda f: (f.file, f.line, f.name, f.expected))
 
@@ -410,7 +372,7 @@ def _apply_exceptions(errors: list[Error], config: Config) -> list[Error]:
     used: set[tuple[str, str]] = set()
     for error in errors:
         name, entry = _error_entry(config.exceptions.get(error.file, {}), error.name)
-        if not getattr(error, "system", False) and entry is not None:
+        if not error.system and entry is not None:
             used.add((error.file, name))
             continue
         kept.append(error)
@@ -429,13 +391,13 @@ def error_value(error: Error) -> str:
     return error.detail or error.expected
 
 
-def _apply_debt(errors: list[Error], config: Config, profile: str):
+def _apply_debt(errors: list[Error], config: Config, profile: str) -> list[Error]:
     """Old debt forgives the exact error it names; a paid entry stays as an error."""
     kept: list[Error] = []
     used: set[tuple[str, str, str]] = set()
     for error in errors:
         name, entry = _error_entry(config.debt.get(error.file, {}), error.name)
-        if not getattr(error, "system", False) and entry is not None \
+        if not error.system and entry is not None \
                 and entry[0] == error_value(error):
             used.add((error.file, name, error_value(error)))
             if profile == "soft":
@@ -449,7 +411,7 @@ def _apply_debt(errors: list[Error], config: Config, profile: str):
                 kept.append(Error(file, line, name,
                                   f"the error {value!r} is paid",
                                   "run lekalo14 check --pay"))
-    return kept, None
+    return kept
 
 
 def _child_dead() -> Error:
@@ -461,9 +423,7 @@ def _child_dead() -> Error:
 def _report_child(root, profile: str | None, only: str | None,
                   base: str | None) -> tuple[list[Error], list[str]]:
     """Run the whole report in a fresh interpreter, errors and warnings as data."""
-    env = {key: value for key, value in __import__("os").environ.items()
-           if key != "PYTHONPATH"}
-    env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
     try:
         run = subprocess.run(
             [sys.executable, "-P", "-c",
@@ -474,15 +434,13 @@ def _report_child(root, profile: str | None, only: str | None,
             capture_output=True, text=True, env=env)
     except OSError:
         return [_child_dead()], []
-    try:
-        payload = json.loads(run.stdout)
-        errors = [Error(**row) for row in payload["errors"]]
-        warnings_out = payload.get("warnings", [])
-    except (ValueError, KeyError, TypeError):
-        errors, warnings_out = [], []
     if run.returncode != 0:
         return [_child_dead()], []
-    return errors, warnings_out
+    try:
+        payload = json.loads(run.stdout)
+        return [Error(**row) for row in payload["errors"]], payload["warnings"]
+    except (ValueError, KeyError, TypeError):
+        return [_child_dead()], []
 
 
 def _child_main(root, profile: str | None, only: str | None,

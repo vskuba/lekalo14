@@ -14,7 +14,7 @@ def test_one_function_owns_the_check_order():
     from lekalo14 import cli, report
 
     assert hasattr(report, "check_outcome")
-    for function in (cli._check, report._report_impl, report._child_main):
+    for function in (cli._check, report.lekalo14_report, report._child_main):
         names = _names_of(function)
         assert "check_outcome" in names, function.__name__
         assert "ratchet_result" not in names, function.__name__

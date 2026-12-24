@@ -99,7 +99,7 @@ def test_a_name_lost_between_git_and_the_judge_is_an_error(tmp_path, monkeypatch
     monkeypatch.setattr(report_module, "list_files", lossy)
     listed = lossy(root)
     errors = [str(error) for error in
-              report_module._report_impl(root, names=listed[0], expected=listed[1])]
+              report_module.lekalo14_report(root, names=listed[0], expected=listed[1])]
     assert any("every file git knows judged" in str(error) for error in errors)
 
 

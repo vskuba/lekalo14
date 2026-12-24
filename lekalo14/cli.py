@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import time
 from pathlib import Path
@@ -13,8 +12,7 @@ from .design import design_lines, design_tree, grouped
 from .files import (Cache, WriteRefused, assign, files_file_remove,
                     files_file_write, git_run, list_files, matching_patterns)
 from .ratchet import PUT_BACK, _count, _short_ref
-from .report import (Lock, Stats, _error_entry, check_outcome,
-                     check_system_config, error_value, lekalo14_report)
+from .report import Lock, Stats, check_outcome, error_value, lekalo14_report
 from .view import code_files
 
 
@@ -78,7 +76,7 @@ def _check(root: Path, args) -> int:
     if not outcome.checked:
         _not_checked(outcome.errors, outcome.stop_place, cache,
                      outcome.phase1_start, outcome.phase1_end,
-                     bool(getattr(args, "time", False)), args.base is not None)
+                     args.time, args.base is not None)
         return 1
     errors, soft, lock = outcome.errors, outcome.soft, outcome.lock
     if lock is not None:
@@ -88,17 +86,14 @@ def _check(root: Path, args) -> int:
         if lock.result.losses or lock.unreadable:
             errors = [error for error in errors if id(error) not in said]
         lock.command = args.deploy
-    return _finish_check(errors, soft, outcome.profile, outcome.config, lock, args, stats, start, end,
+    return _finish_check(errors, soft, outcome.config, lock, args, stats, start, end,
                          cache, outcome.phase1_start, outcome.phase1_end)
 
 
-def _finish_check(errors: list[Error], soft: list[Error], profile: str, config, lock,
+def _finish_check(errors: list[Error], soft: list[Error], config, lock,
                   args, stats: Stats, start: float, end: float, cache: Cache,
                   phase1_start: float, phase1_end: float) -> int:
     """Print statistics, errors and the lock, and return the check exit code."""
-    if profile == "soft":
-        soft.extend(f for f in errors if f.soft and f not in soft)
-        errors = [f for f in errors if not f.soft]
     lost = lock is not None and not lock.permitted and (lock.result.losses or lock.unreadable)
     deploy = args.base is not None
     if lost:
@@ -110,7 +105,7 @@ def _finish_check(errors: list[Error], soft: list[Error], profile: str, config, 
         head = _first_line(errors, stats, start, end)
         if lock is not None:
             head += "\n" + _lock_line(lock, args.base is not None)
-    if getattr(args, "time", False):
+    if args.time:
         head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, end))
     parts = [head]
     if errors or soft:
@@ -202,9 +197,7 @@ def _first_line(errors: list[Error], stats: Stats, start: float, end: float) -> 
     counts = _counts(stats, start, end)
     if not errors:
         return f"{'OK':<8}{counts}"
-    files = len({error.file for error in errors})
-    noun = "file" if files == 1 else "files"
-    return f"{'ERRORS':<8}{len(errors)} in {files} {noun}; {counts}"
+    return f"{'ERRORS':<8}{len(errors)} in {_count(len({error.file for error in errors}), 'file')}; {counts}"
 
 
 def _not_checked(errors: list[Error], place: str, cache: Cache, phase1_start: float,
@@ -236,12 +229,7 @@ def _lock_line(lock: Lock, explicit: bool) -> str:
     rules = _count(result.after, "rule")
     if result.status in ("no-history", "first"):
         return f"{'lock':<8}{rules}, no earlier rules: nothing to compare with"
-    if lock.permitted and result.losses:
-        permitted = len(result.losses)
-    elif lock.permitted and lock.unreadable:
-        permitted = 1
-    else:
-        permitted = 0
+    permitted = (len(result.losses) or int(lock.unreadable)) if lock.permitted else 0
     middle = f"0 lost, {permitted} permitted" if permitted else "0 lost"
     return _one_line(f"{'lock':<8}{rules}, {middle}, {result.added} added "
                      f"{_since(result, explicit)}")
@@ -251,33 +239,26 @@ def _since(result, explicit: bool) -> str:
     """What the lock compared with, as one short phrase."""
     if explicit:
         return f"since the last deploy ({_short_ref(result.ref)})"
-    ref = result.ref or ""
-    if len(ref) == 40 and all(char in "0123456789abcdef" for char in ref):
-        return f"since {_short_ref(ref)}"
-    return f"since {ref}"
+    return f"since {_short_ref(result.ref)}"
 
 
 def _lock_block(lock: Lock) -> str:
     """The last part: the LOST or permitted block, or nothing when the lock is fine."""
     result = lock.result
-    if lock.permitted and result.losses:
-        lines = [f"permitted  {loss.detail}" for loss in result.losses]
+    unread = f"the earlier description at {_short_ref(result.ref)} cannot be read"
+    if not result.losses and not lock.unreadable:
+        return ""
+    if lock.permitted:
+        lines = [f"permitted  {detail}" for detail in [loss.detail for loss in result.losses] or [unread]]
         lines.append(f"{'':>11}with the permission code {result.code}")
-        return "\n".join(_one_line(line) for line in lines)
-    if lock.permitted and lock.unreadable:
-        lines = [f"permitted  the earlier description at {_short_ref(result.ref)} cannot be read"]
-        lines.append(f"{'':>11}with the permission code {result.code}")
-        return "\n".join(_one_line(line) for line in lines)
-    if result.losses and not lock.permitted:
+    elif result.losses:
         lines = _lost_lines([loss.detail for loss in result.losses])
         lines.extend(_lock_ways(lock, PUT_BACK))
-        return "\n".join(_one_line(line) for line in lines)
-    if lock.unreadable and not lock.permitted:
+    else:
         reason = result.errors[0].expected if result.errors else "the description is missing"
-        lines = [f"{'LOST':<9}the earlier description at {_short_ref(result.ref)} cannot be read: {reason}"]
+        lines = [f"{'LOST':<9}{unread}: {reason}"]
         lines.extend(_lock_ways(lock, "Fix the earlier description on the base branch."))
-        return "\n".join(_one_line(line) for line in lines)
-    return ""
+    return "\n".join(_one_line(line) for line in lines)
 
 
 def _lock_ways(lock: Lock, first_way: str) -> list[str]:
@@ -332,6 +313,13 @@ def _out(text: object) -> None:
     say(_one_line(str(text)))
 
 
+def _refused(errors: list[Error]) -> int:
+    """Print the errors that stop a command; its exit code is 1."""
+    for error in errors:
+        _out(error)
+    return 1
+
+
 def _init(root: Path, upgrade: bool = False) -> int:
     """Write the folder, or only propose when it already has patterns."""
     if not _in_git_repo(root):
@@ -340,18 +328,15 @@ def _init(root: Path, upgrade: bool = False) -> int:
         return 1
     if (root / ".lekalo14" / "project.yaml").is_file():
         return _init_existing(root, upgrade)
-    files = _propose_files(root)
+    from .propose import propose_files
+    files = propose_files(root)
     check_errors = _probe_files(files)
     if check_errors:
-        for error in check_errors:
-            _out(error)
-        return 1
+        return _refused(check_errors)
     written = _write_files(root, files)
     config, config_errors = config_read(root)
     if config_errors or config is None:
-        for error in config_errors:
-            _out(error)
-        return 1
+        return _refused(config_errors)
     names, _expected, _error = list_files(root)
     cache = Cache()
     infos, _own = assign(root, names, config, cache)
@@ -366,45 +351,25 @@ def _init(root: Path, upgrade: bool = False) -> int:
             written.append(".lekalo14/debt.yaml")
         config, config_errors = config_read(root)
         if config_errors or config is None:
-            for error in config_errors:
-                _out(error)
-            return 1
+            return _refused(config_errors)
     _init_summary(config, infos, written, debt)
     return 0
 
 
 def _init_existing(root: Path, upgrade: bool) -> int:
     """The project already has a description: upgrade, check or show owners."""
-    if upgrade:
-        config, errors = config_read(root)
-        if errors:
-            for error in errors:
-                _out(error)
-            return 1
-        _out("the newest format is in use")
-        return 0
     config, errors = config_read(root)
     if errors or config is None:
-        for error in errors:
-            _out(error)
-        return 1
+        return _refused(errors)
+    if upgrade:
+        _out("the newest format is in use")
+        return 0
     names, _expected, _error = list_files(root)
     infos, _own = assign(root, names, config)
     for info in infos:
         if info.owner is None:
             _out(f"no pattern for {info.path}")
     return 0
-
-
-def _propose_files(root: Path) -> dict[str, str]:
-    """Propose the files, or the starter folder until propose.py arrives."""
-    try:
-        from .propose import propose_files
-    except ImportError:
-        _out("propose.py has not arrived yet: the folder is written, "
-              "the patterns come by hand for now")
-        return _starter_files()
-    return propose_files(root)
 
 
 def _probe_files(files: dict[str, str]) -> list[Error]:
@@ -461,19 +426,9 @@ def _init_summary(config, infos, written: list[str], debt: dict) -> None:
     _out("next: answer the TODO descriptions, then run lekalo14 check")
 
 
-def _starter_files() -> dict[str, str]:
-    """Until propose.py arrives: the folder, no patterns yet."""
-    return {".lekalo14/project.yaml": "format: 1\n"}
-
-
 def _fit100(line: str) -> str:
     """One line, at most 100 characters: the description is cut, never wrapped."""
     return line if len(line) <= 100 else line[:99] + "…"
-
-
-def _plural(count: int, word: str) -> str:
-    """The count and the word: 1 pattern, 2 patterns."""
-    return f"{count} {word}{'' if count == 1 else 's'}"
 
 
 def _place_only(pattern: dict) -> bool:
@@ -493,9 +448,7 @@ def _map_owners(info, config) -> list[str]:
 def _map(root: Path, path: str | None) -> int:
     config, errors = config_read(root)
     if errors or config is None:
-        for error in errors:
-            _out(error)
-        return 1
+        return _refused(errors)
     names, _expected, _error = list_files(root)
     infos, _own = assign(root, names, config)
     if path in config.designs:
@@ -517,7 +470,7 @@ def _map(root: Path, path: str | None) -> int:
         shown = shown or [(name, pattern) for name, pattern, _captures in matches]
         total = sum(len(pattern.get("requirements", [])) + len(pattern.get("validators", []))
                     for _name, pattern in shown)
-        _out(f"{path}  {_plural(len(shown), 'pattern')}, {_plural(total, 'demand')}")
+        _out(f"{path}  {_count(len(shown), 'pattern')}, {_count(total, 'demand')}")
         for name, pattern in shown:
             _out("")
             _describe_pattern(name, pattern, rel)

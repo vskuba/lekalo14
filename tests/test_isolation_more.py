@@ -94,7 +94,7 @@ def guard_check(file):
     finally:
         child.close()
     assert "error" in response
-    assert "finishes its answer" in response["error"]["expected"]
+    assert "finishes its answers" in response["error"]["expected"]
     assert not marker.exists()
 
 
