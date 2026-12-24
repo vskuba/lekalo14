@@ -86,7 +86,7 @@ def read_yaml(path: Path):
 def _text_of_bytes(data: bytes) -> tuple[str | None, str | None]:
     """The UTF-8 text of bytes with folded line ends, or None and what it must be instead."""
     try:
-        text = data.decode("utf-8")
+        text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return None, "UTF-8 text"
     if "\x00" in text:

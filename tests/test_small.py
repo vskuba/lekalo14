@@ -47,3 +47,13 @@ def test_a_link_to_a_binary_is_not_read_without_a_demand(tmp_path):
     (root / "link.bin").symlink_to(root / "real.bin")
     assert lekalo14_check(root) == []
     assert [str(fault) for fault in lekalo14_report(root)] == []
+
+
+def test_a_python_file_with_a_bom_is_read(tmp_path):
+    """A Python file with a UTF-8 BOM is text, as Python itself accepts it."""
+    root = git_project(
+        tmp_path / "bom",
+        'app:\n  description: Python files.\n  files: "*.py"\n'
+        '  comment:\n    contain: "Search: *"\n',
+        {"bom.py": b'\xef\xbb\xbf"""Search: a\n"""\n'})
+    assert lekalo14_check(root) == []
