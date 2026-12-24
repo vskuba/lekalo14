@@ -14,7 +14,7 @@ from pathlib import Path
 from .config import Config, Error, config_read
 from .files import (Cache, FileInfo, _contentless_paths, _is_ignored, assign,
                     git_run, list_files, matching_patterns)
-from .view import cache_text
+from .view import cache_text, code_files
 
 
 def isolation_works():
@@ -194,14 +194,7 @@ def _isolation_call(name: str):
 
 def _has_project_python(root: Path) -> bool:
     """Whether .lekalo14 already holds validator or helper Python files."""
-    folder = root / ".lekalo14"
-    for kind in ("validators", "helpers"):
-        try:
-            if any(path.suffix == ".py" for path in (folder / kind).iterdir() if path.is_file()):
-                return True
-        except OSError:
-            continue
-    return False
+    return any(code_files(root / ".lekalo14" / kind) for kind in ("validators", "helpers"))
 
 
 def _needs_isolation(root: Path, config: Config) -> bool:

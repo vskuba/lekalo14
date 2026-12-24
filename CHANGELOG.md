@@ -6,6 +6,10 @@ A change that finds less is named first.
 
 - Design patterns look at each file once and not once for every copy: a project of 3000
   copies is checked in 2 seconds, before in 21.
+- A broken rule whose line is `permission` or `ratchet` is no longer hidden when a person
+  permits another loss.
+- A project with `ignore`, a validator and 16 files or more is checked again.
+- A deploy stops when isolation is missing and the validators stand only in subfolders.
 
 ## 1.2.0
 

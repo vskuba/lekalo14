@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .config import Config, Error, bad_literal
 from .files import FileInfo
-from .gaps import GAP, GapError, gaps_bind, gaps_path
+from .gaps import GAP, Gaps, gaps_bind
 from .scanner import CannotTakeApart, take_apart
 from .view import Cache, ViewError, cache_places, cache_text, fixed_segment, internal_parts
 
@@ -130,7 +130,7 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
         else:
             items.extend((name, _split_work(work, index, count), index,
                           paths[index::count]) for index in range(count))
-    ignored = [raw for entry in config.ignore for raw in entry.get("files", [])]
+    ignored = [gap for entry in config.ignore for gap in entry["files"]]
     snapshot = _read_snapshot(root, files, ignored, cache) if len(files) >= 16 else None
     answered: dict[str, list] = {}
     bad_answered: dict[str, dict[int, list]] = {}
@@ -183,22 +183,16 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
         cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
 
 
-def _read_snapshot(root: Path, files: list[str], ignored: list[str],
+def _read_snapshot(root: Path, files: list[str], ignored: list[Gaps],
                    cache) -> tuple[dict, dict]:
     """The check's already-read texts for file.open, without ignored or foreign files."""
     from .view import _key, read_data
-    matchers = []
-    for raw in ignored:
-        try:
-            matchers.append(gaps_path(raw))
-        except GapError:
-            pass
     root = Path(root)
     root_resolved = root.resolve()
     texts: dict = {}
     hashes: dict = {}
     for rel in files:
-        if any(matcher.match(rel) is not None for matcher in matchers):
+        if any(gap.match(rel) is not None for gap in ignored):
             continue
         if rel == ".git" or rel.startswith(".git/"):
             continue

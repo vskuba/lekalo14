@@ -82,7 +82,11 @@ def _check(root: Path, args) -> int:
         return 1
     errors, soft, lock = outcome.errors, outcome.soft, outcome.lock
     if lock is not None:
-        errors, lock = _ratchet_answer(lock.result, errors, args.base)
+        # The LOST block says these two itself. They are found as objects, not by name:
+        # a pattern may demand a line that reads "permission".
+        said = {id(error) for error in lock.result.errors if error.name in ("ratchet", "permission")}
+        if lock.result.losses or lock.unreadable:
+            errors = [error for error in errors if id(error) not in said]
         lock.command = args.deploy
     return _finish_check(errors, soft, outcome.profile, outcome.config, lock, args, stats, start, end,
                          cache, outcome.phase1_start, outcome.phase1_end)
@@ -224,21 +228,6 @@ def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
     for name, ms in sorted(cache.timings, key=lambda item: item[1], reverse=True)[:3]:
         lines.append(f"time: validator {_one_line(str(name))} {ms:.1f} ms")
     return lines
-
-
-def _ratchet_answer(result, errors, base):
-    """Apply one ratchet result: drop its errors and shape the Lock for printing."""
-    from .ratchet import consent_matches, consent_value
-    provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
-    stopped = base is not None
-    if result.losses:
-        errors = [f for f in errors if f.name not in ("ratchet", "permission")]
-        return errors, Lock(result, stopped, consent_matches(result, provided), provided)
-    if result.status == "unreadable-base":
-        errors = [f for f in errors if f.name not in ("ratchet", "permission")]
-        return errors, Lock(result, stopped, stopped and consent_matches(result, provided),
-                            provided, unreadable=True)
-    return errors, Lock(result, stopped, False, provided)
 
 
 def _lock_line(lock: Lock, explicit: bool) -> str:
