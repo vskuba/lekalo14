@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from lekalo14.cli import main
-from lekalo14.safe import WriteRefused, write_file
+from lekalo14.files import WriteRefused, files_file_write
 
 
 def build(root, missing=None):
@@ -39,18 +39,18 @@ def test_write_helper_refuses_links(tmp_path):
     outside = tmp_path / "outside"
     (root / "dangling").symlink_to(outside)
     with pytest.raises(WriteRefused):
-        write_file(root, "dangling", "x", replace=True)
+        files_file_write(root, "dangling", "x", replace=True)
     assert not outside.exists()
     (root / "inside").mkdir()
     (root / "inside/x").write_text("keep")
     (root / "linkdir").symlink_to(root / "inside", target_is_directory=True)
     with pytest.raises(WriteRefused):
-        write_file(root, "linkdir/x", "new", replace=True)
+        files_file_write(root, "linkdir/x", "new", replace=True)
     assert (root / "inside/x").read_text() == "keep"
-    write_file(root, "new/file.txt", "hello")
+    files_file_write(root, "new/file.txt", "hello")
     assert (root / "new/file.txt").read_text() == "hello"
     with pytest.raises(FileExistsError):
-        write_file(root, "new/file.txt", "again")
+        files_file_write(root, "new/file.txt", "again")
     assert (root / "new/file.txt").read_text() == "hello"
 
 
@@ -99,11 +99,11 @@ def test_pay_does_not_write_through_a_link(tmp_path):
 
 
 def write_sites():
-    """Every place outside safe.py that opens a path for writing."""
+    """Every place outside files.py that opens a path for writing."""
     found = []
     package = Path(__file__).resolve().parents[1] / "lekalo14"
     for path in sorted(package.glob("*.py")):
-        if path.name == "safe.py":
+        if path.name == "files.py":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -129,6 +129,6 @@ def write_sites():
     return found
 
 
-def test_only_the_safe_module_opens_files_for_writing():
-    """No module other than safe.py opens a file for writing."""
+def test_only_the_files_module_opens_files_for_writing():
+    """No module other than files.py opens a file for writing."""
     assert write_sites() == []

@@ -9,10 +9,9 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from .config import Config, bad_literal, bad_rest, config_read
-from .files import (_contentless_paths, _owner, git_env, git_run, list_files,
-                    matching_patterns)
+from .files import (_contentless_paths, _owner, files_file_write, git_env,
+                    git_run, list_files, matching_patterns)
 from .read import Fault, _text_of_bytes
-from .safe import write_file
 from .view import cache_hash, cache_text
 
 
@@ -141,7 +140,7 @@ def ratchet_result(root: Path, base: str | None = None, config: Config | None = 
         base_root = Path(tmp) / "base"
         base_root.mkdir()
         for rel, data in sorted(configs.items()):
-            write_file(base_root, rel, data, replace=True)
+            files_file_write(base_root, rel, data, replace=True)
         _compare(root, ref, base_root, base_names, tree, result, base is not None,
                  config=config, names=names, cache=cache,
                  base_contentless=base_contentless)

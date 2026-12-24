@@ -15,8 +15,8 @@ import time
 import traceback
 from pathlib import Path
 
+from .files import files_file_write
 from .modules import _fresh_module, load_module
-from .safe import write_file
 from .read import Fault
 from .scanner import CannotTakeApart
 from .view import Cache, FileView, ViewError, _key, cache_text
@@ -351,8 +351,8 @@ def _sample_view(sample: list[list[str]], temp_root: str) -> FileView:
             child.unlink()
     for item in sample:
         rel, text = item[0], item[1]
-        write_file(root, rel, text, replace=True)
-    write_file(root, ".lekalo14/project.yaml", "format: 1\n", replace=True)
+        files_file_write(root, rel, text, replace=True)
+    files_file_write(root, ".lekalo14/project.yaml", "format: 1\n", replace=True)
     names = [item[0] for item in sample] + [".lekalo14/project.yaml"]
     return FileView(root, sample[0][0], Cache(), names)
 

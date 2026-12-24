@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 
 from .config import Fault, config_read
-from .files import Cache, assign, git_run, list_files, matching_patterns
+from .files import (Cache, WriteRefused, assign, files_file_remove,
+                    files_file_write, git_run, list_files, matching_patterns)
 from .ratchet import _count, _short_ref
 from .report import (Lock, Stats, _fault_entry, check_outcome,
                      check_system_config, fault_value, lekalo14_report)
-from .safe import WriteRefused, remove_file, write_file
 
 
 def main(argv=None) -> int:
@@ -245,9 +245,9 @@ def _pay(root: Path) -> None:
     rel = (config.folder / "debt.yaml").relative_to(root).as_posix()
     if new_debt:
         import yaml
-        write_file(root, rel, yaml.safe_dump(new_debt, sort_keys=True), replace=True)
+        files_file_write(root, rel, yaml.safe_dump(new_debt, sort_keys=True), replace=True)
     else:
-        remove_file(root, rel)
+        files_file_remove(root, rel)
 
 
 def _in_git_repo(root: Path) -> bool:
@@ -343,7 +343,7 @@ def _probe_files(files: dict[str, str]) -> list[Fault]:
         for rel, text in sorted(files.items()):
             if not rel.startswith(".lekalo14/"):
                 continue
-            write_file(probe, rel, text, replace=True)
+            files_file_write(probe, rel, text, replace=True)
         _config, check_errors = config_read(probe)
     return check_errors
 
@@ -353,7 +353,7 @@ def _write_files(root: Path, files: dict[str, str]) -> list[str]:
     written = []
     for rel, text in sorted(files.items()):
         try:
-            write_file(root, rel, text)
+            files_file_write(root, rel, text)
         except (FileExistsError, WriteRefused):
             print(f"left alone: {rel}")
             continue
@@ -372,7 +372,7 @@ def _debt_map(faults: list[Fault]) -> dict[str, dict[str, str]]:
 def _write_debt(root: Path, debt: dict[str, dict[str, str]]) -> None:
     """Write the old faults into debt.yaml."""
     import yaml
-    write_file(root, ".lekalo14/debt.yaml", yaml.safe_dump(debt, sort_keys=True))
+    files_file_write(root, ".lekalo14/debt.yaml", yaml.safe_dump(debt, sort_keys=True))
 
 
 def _init_summary(config, infos, written: list[str], debt: dict) -> None:
