@@ -12,6 +12,7 @@ from .files import Cache, assign, git_run, list_files, matching_patterns
 from .ratchet import _count, _short_ref
 from .report import (Lock, Stats, _fault_entry, check_outcome,
                      check_system_config, fault_value, lekalo14_report)
+from .safe import WriteRefused, remove_file, write_file
 
 
 def main(argv=None) -> int:
@@ -253,12 +254,12 @@ def _pay(root: Path) -> None:
         for name, (value, _line) in sorted(entries.items()):
             if (file, name, value) in standing:
                 new_debt.setdefault(file, {})[name] = value
-    path = config.folder / "debt.yaml"
+    rel = (config.folder / "debt.yaml").relative_to(root).as_posix()
     if new_debt:
         import yaml
-        path.write_text(yaml.safe_dump(new_debt, sort_keys=True), encoding="utf-8")
-    elif path.exists():
-        path.unlink()
+        write_file(root, rel, yaml.safe_dump(new_debt, sort_keys=True), replace=True)
+    else:
+        remove_file(root, rel)
 
 
 def _init(root: Path, upgrade: bool = False) -> int:
@@ -283,8 +284,12 @@ def _init(root: Path, upgrade: bool = False) -> int:
     faults = lekalo14_report(root, profile="soft")
     debt = _debt_map(faults)
     if debt:
-        _write_debt(root, debt)
-        written.append(".lekalo14/debt.yaml")
+        try:
+            _write_debt(root, debt)
+        except (FileExistsError, WriteRefused):
+            print("left alone: .lekalo14/debt.yaml")
+        else:
+            written.append(".lekalo14/debt.yaml")
         config, errors = config_read(root)
         if errors or config is None:
             for fault in errors:
@@ -337,9 +342,7 @@ def _probe_files(files: dict[str, str]) -> list[Fault]:
         for rel, text in sorted(files.items()):
             if not rel.startswith(".lekalo14/"):
                 continue
-            target = probe / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(text, encoding="utf-8")
+            write_file(probe, rel, text, replace=True)
         _config, check_errors = config_read(probe)
     return check_errors
 
@@ -348,11 +351,11 @@ def _write_files(root: Path, files: dict[str, str]) -> list[str]:
     """Write the proposed files that do not exist yet and name them."""
     written = []
     for rel, text in sorted(files.items()):
-        target = root / rel
-        if target.exists():
+        try:
+            write_file(root, rel, text)
+        except (FileExistsError, WriteRefused):
+            print(f"left alone: {rel}")
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
         written.append(rel)
     return written
 
@@ -368,8 +371,7 @@ def _debt_map(faults: list[Fault]) -> dict[str, dict[str, str]]:
 def _write_debt(root: Path, debt: dict[str, dict[str, str]]) -> None:
     """Write the old faults into debt.yaml."""
     import yaml
-    (root / ".lekalo14" / "debt.yaml").write_text(
-        yaml.safe_dump(debt, sort_keys=True), encoding="utf-8")
+    write_file(root, ".lekalo14/debt.yaml", yaml.safe_dump(debt, sort_keys=True), replace=True)
 
 
 def _init_summary(config, infos, written: list[str], debt: dict) -> None:

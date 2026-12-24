@@ -15,6 +15,7 @@ import traceback
 from pathlib import Path
 
 from .modules import _fresh_module, load_module
+from .safe import write_file
 from .read import Fault
 from .scanner import CannotTakeApart
 from .view import Cache, FileView, ViewError, cache_text
@@ -322,12 +323,8 @@ def _sample_view(sample: list[list[str]], temp_root: str) -> FileView:
             child.unlink()
     for item in sample:
         rel, text = item[0], item[1]
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-    folder = root / ".lekalo14"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "project.yaml").write_text("format: 1\n", encoding="utf-8")
+        write_file(root, rel, text, replace=True)
+    write_file(root, ".lekalo14/project.yaml", "format: 1\n", replace=True)
     names = [item[0] for item in sample] + [".lekalo14/project.yaml"]
     return FileView(root, sample[0][0], Cache(), names)
 
