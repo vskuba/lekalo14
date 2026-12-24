@@ -81,15 +81,18 @@ class ChildSources:
         self._read_validator(self.validator_path)
         folder = self.root / ".lekalo14" / "helpers"
         try:
-            paths = sorted(folder.glob("*.py"))
+            paths = sorted(folder.rglob("*.py"))
         except OSError:
             paths = []
         for path in paths:
+            if path.is_symlink() or not path.is_file():
+                continue
+            helper_id = path.relative_to(folder).with_suffix("").as_posix()
             try:
                 source = path.read_text(encoding="utf-8")
-                self.helpers.append((path.stem, path, source, None))
+                self.helpers.append((helper_id, path, source, None))
             except BaseException as exc:  # noqa: BLE001
-                self.helpers.append((path.stem, path, None, exc))
+                self.helpers.append((helper_id, path, None, exc))
 
     def _read_validator(self, path: Path) -> None:
         """Read one validator source, keeping the read failure for the child answer."""
@@ -202,19 +205,20 @@ class ChildModules:
             module.__path__ = [str(folder) + suffix.replace(".", "/")]
             module.__package__ = package + suffix
             sys.modules[package + suffix] = module
-        helper_package = sys.modules[package + ".helpers"]
+        self._helper_packages(package)
         for fullname, state in self.helper_states.items():
             if not state["done"]:
                 continue
-            stem = fullname.rsplit(".", 1)[1]
-            fresh_name = f"{package}.helpers.{stem}"
+            tail = fullname.split(".helpers.", 1)[1]
+            fresh_name = f"{package}.helpers.{tail}"
             sys.modules[fresh_name] = state["module"]
-            setattr(helper_package, stem, state["module"])
+            parent = sys.modules[fresh_name.rpartition(".")[0]]
+            setattr(parent, tail.rsplit(".", 1)[-1], state["module"])
         if self.sources.internal:
             bare = self.sources.name[len("internal."):]
             fullname = f"{package}.validators.{bare}"
         else:
-            fullname = f"{package}.validators.{self.sources.name}"
+            fullname = f"{package}.validators.{self.sources.name.replace('/', '.')}"
         module = types.ModuleType(fullname)
         module.__file__ = str(self.sources.validator_path)
         module.__package__ = package + ".validators"
@@ -251,16 +255,36 @@ class ChildModules:
         if self.sources.internal:
             return
         package = self.package
-        for stem, path, source, error in self.sources.helpers:
-            fullname = f"{package}.helpers.{stem}"
+        self._helper_packages(package)
+        for helper_id, path, source, error in self.sources.helpers:
+            tail = helper_id.replace("/", ".")
+            fullname = f"{package}.helpers.{tail}"
             module = types.ModuleType(fullname)
             module.__file__ = str(path)
-            module.__package__ = f"{package}.helpers"
+            module.__package__ = fullname.rpartition(".")[0]
             sys.modules[fullname] = module
+            parent = sys.modules[module.__package__]
+            setattr(parent, tail.rsplit(".", 1)[-1], module)
             self.helper_states[fullname] = {
                 "module": module, "source": source, "path": path,
                 "done": False, "executing": False, "error": error,
             }
+
+    def _helper_packages(self, package: str) -> None:
+        """Create package shells for every helper folder under one child package."""
+        folder = self.sources.root / ".lekalo14" / "helpers"
+        for helper_id, _path, _source, _error in self.sources.helpers:
+            parts = helper_id.split("/")[:-1]
+            for depth in range(1, len(parts) + 1):
+                name = f"{package}.helpers." + ".".join(parts[:depth])
+                if name in sys.modules:
+                    continue
+                module = types.ModuleType(name)
+                module.__path__ = [str(folder.joinpath(*parts[:depth]))]
+                module.__package__ = name
+                sys.modules[name] = module
+                parent = sys.modules[name.rpartition(".")[0]]
+                setattr(parent, parts[depth - 1], module)
 
     def _preload_helpers(self) -> None:
         """Execute every helper once; a helper that fails is retried only if imported."""
@@ -300,7 +324,7 @@ class ChildModules:
                 bare = self.sources.name[len("internal."):]
                 raise FileNotFoundError(f"internal.{bare} is missing from the package")
             raise FileNotFoundError(f".lekalo14/validators/{self.sources.name}.py is missing")
-        bare = self.sources.name[len("internal."):] if internal else self.sources.name
+        bare = self.sources.name[len("internal."):] if internal else self.sources.name.replace("/", ".")
         fullname = f"{package}.validators.{bare}"
         module = types.ModuleType(fullname)
         module.__file__ = str(path)
@@ -397,9 +421,12 @@ def _preload_helpers(cache: Cache, root: Path) -> None:
     folder = root / ".lekalo14" / "helpers"
     if not folder.is_dir():
         return
-    for path in sorted(folder.glob("*.py")):
+    for path in sorted(folder.rglob("*.py")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        name = path.relative_to(folder).with_suffix("").as_posix()
         try:
-            load_module(cache, root, "helpers", path.stem)
+            load_module(cache, root, "helpers", name)
         except Exception:  # noqa: BLE001
             continue
 
@@ -421,12 +448,12 @@ def _ensure_system_package(cache: Cache) -> str:
 
 
 def _execute(cache: Cache, root: Path, kind: str, name: str, path: Path,
-             fullname: str) -> object:
+             fullname: str, package_name: str | None = None) -> object:
     """Execute one file once from its source and remember that exact source."""
     source = path.read_text(encoding="utf-8")
     module = types.ModuleType(fullname)
     module.__file__ = str(path)
-    module.__package__ = fullname.rpartition(".")[0]
+    module.__package__ = package_name or fullname.rpartition(".")[0]
     sys.modules[fullname] = module
     keep = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
@@ -466,15 +493,34 @@ def load_module(cache: Cache, root: Path, kind: str, name: str):
     if not path.is_file():
         raise FileNotFoundError(f".lekalo14/{kind}/{name}.py is missing")
     package = _ensure_package(cache, root)
-    fullname = f"{package}.{kind}.{name}"
+    fullname = f"{package}.{kind}.{name.replace('/', '.')}"
+    if kind == "helpers":
+        _helper_packages(package, root, name)
     existing = sys.modules.get(fullname)
     if existing is not None and getattr(existing, "__file__", None) \
             and Path(existing.__file__).resolve() == path.resolve():
         cache.modules[key] = existing
         return existing
-    module = _execute(cache, root, kind, name, path, fullname)
+    package_name = f"{package}.{kind}" if kind == "validators" else fullname.rpartition(".")[0]
+    module = _execute(cache, root, kind, name, path, fullname, package_name)
     cache.modules[key] = module
     return module
+
+
+def _helper_packages(package: str, root: Path, name: str) -> None:
+    """Create package shells for the folders of one helper name."""
+    folder = root / ".lekalo14" / "helpers"
+    parts = name.split("/")[:-1]
+    for depth in range(1, len(parts) + 1):
+        fullname = f"{package}.helpers." + ".".join(parts[:depth])
+        if fullname in sys.modules:
+            continue
+        module = types.ModuleType(fullname)
+        module.__path__ = [str(folder.joinpath(*parts[:depth]))]
+        module.__package__ = fullname
+        sys.modules[fullname] = module
+        parent = sys.modules[fullname.rpartition(".")[0]]
+        setattr(parent, parts[depth - 1], module)
 
 
 def _fresh_module(cache: Cache, root: Path, kind: str, name: str):
@@ -498,9 +544,11 @@ def _fresh_module(cache: Cache, root: Path, kind: str, name: str):
         for (one_root, one_kind, one_name), helper in list(cache.modules.items()):
             if one_root != str(root) or one_kind != "helpers":
                 continue
-            fullname = f"{package}.helpers.{one_name}"
+            _helper_packages(package, root, one_name)
+            fullname = f"{package}.helpers.{one_name.replace('/', '.')}"
             sys.modules[fullname] = helper
-            setattr(helper_pkg, one_name, helper)
+            parent = sys.modules[fullname.rpartition(".")[0]]
+            setattr(parent, one_name.rsplit("/", 1)[-1], helper)
         validator_pkg = types.ModuleType(package + ".validators")
         validator_pkg.__path__ = [str(root / ".lekalo14" / "validators")]
         validator_pkg.__package__ = package + ".validators"
@@ -512,7 +560,7 @@ def _fresh_module(cache: Cache, root: Path, kind: str, name: str):
             path = str(SYSTEM_VALIDATORS / f"{bare}.py")
         else:
             source = cache.sources[key]
-            fullname = f"{package}.validators.{name}"
+            fullname = f"{package}.validators.{name.replace('/', '.')}"
             path = str(root / ".lekalo14" / "validators" / f"{name}.py")
         module = types.ModuleType(fullname)
         module.__file__ = path
@@ -531,17 +579,23 @@ def validator_uses(root: Path, validator: str, helper: str) -> bool:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError):
         return False
+    wanted = helper.replace("/", ".")
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:
             parts = node.module.split(".")
-            if len(parts) >= 2 and parts[0] == "helpers" and parts[1] == helper:
-                return True
-            if len(parts) == 1 and parts[0] == "helpers":
-                if any(alias.name == helper for alias in node.names):
+            if parts and parts[0] == "helpers":
+                tail = ".".join(parts[1:])
+                if tail == wanted or any(
+                        f"{tail}.{alias.name}".strip(".") == wanted for alias in node.names):
                     return True
-        if isinstance(node, ast.Import):
-            if any(alias.name == f"lekalo14.helpers.{helper}" for alias in node.names):
+            if parts and parts[0] == "lekalo14" and len(parts) >= 3 \
+                    and parts[1] == "helpers" and ".".join(parts[2:]) == wanted:
                 return True
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in (f"lekalo14.helpers.{wanted}",
+                                  f"helpers.{wanted}"):
+                    return True
     return False
 
 

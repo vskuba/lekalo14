@@ -25,13 +25,13 @@ test_drawing:
   validators: [one_statement, public_docstrings]
 system_validator:
   description: A system validator
-  files: "lekalo14/.lekalo14/validators/{subject}_{check}.py"
+  files: "lekalo14/.lekalo14/validators/**/{subject}_{check}.py"
   code:
     contain: ["BAD = *", "def {subject}_{check}(*"]
     not_contain: "*print(*"
 system_helper:
   description: A system helper
-  files: "lekalo14/.lekalo14/helpers/{subject}_{what}.py"
+  files: "lekalo14/.lekalo14/helpers/**/{subject}_{what}.py"
   code:
     contain: "def {subject}_{what}(*"
     not_contain: "*print(*"

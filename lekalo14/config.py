@@ -135,15 +135,9 @@ def resolve_imports(top: Path, root: Path, folder: Path, errors: list[Error],
                             "write one pattern per key"))
         return []
     entries: list[tuple[str, object, str, int]] = []
-    keys = list(value.keys())
-    first_import = bool(keys) and str(keys[0]) == "import"
-    if first_import:
+    if "import" in value:
         _read_import_list(value["import"], value.key_lines.get("import", value.line),
                           root, folder, errors, entries, imported)
-    elif "import" in value:
-        errors.append(Error(rel_top, value.key_lines.get("import", value.line), "import",
-                            "import as the first key of patterns.yaml",
-                            "move it up to the top of patterns.yaml"))
     for name, definition in value.items():
         if str(name) == "import":
             continue
@@ -299,7 +293,7 @@ def _pattern_entries(value: YMap, file: str, errors: list[Error]) -> list[tuple[
         if str(name) == "import":
             errors.append(Error(file, line, "import",
                                 "a pattern name other than the reserved word import",
-                                "rename the pattern; import belongs only at the top of patterns.yaml"))
+                                "rename the pattern; import belongs only in patterns.yaml"))
             continue
         entries.append((str(name), definition, file, line))
     return entries
@@ -840,10 +834,8 @@ def _validator_asks(value, file: str, name: str, errors: list[Error]) -> list[di
                                     f"an internal validator: {', '.join(available) or 'none'}",
                                     f"write one of: {', '.join(available)}"))
                 continue
-        elif not re.fullmatch(r"[a-z][a-z0-9_]*", word):
-            errors.append(Error(file, line, name,
-                                "a validator name: letters a-z, digits, _",
-                                "write the name of a file in .lekalo14/validators"))
+        elif not _validator_name_ok(word):
+            _validator_name_error(word, file, name, line, errors)
             continue
         key = (word, tuple(sorted(settings.items())))
         if key not in seen:
@@ -891,65 +883,138 @@ def _read_patterns(config: Config, sources, root: Path, errors: list[Error],
     return config, errors
 
 
+def _code_hash(kind: str, text: str) -> str:
+    """Hash code text, ignoring which helper folder its imports name."""
+    if kind == "validators":
+        text = re.sub(r"(from\s+\.+helpers)(?:\.[A-Za-z0-9_]+)*(\s+import\s+)",
+                      r"\1\2", text)
+        text = re.sub(r"helpers(?:\.[A-Za-z0-9_]+)+",
+                      lambda match: "helpers." + match.group(0).rsplit(".", 1)[-1], text)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _check_validators(config: Config, root: Path, errors: list[Error], cache: Cache,
                       origin: str = "project"):
     folder = config.folder / "validators"
-    named: set[str] = set()
     for name, pattern in config.patterns.items():
         if pattern.get("builtin"):
             continue
         for ask in pattern.get("validators", []):
             validator = ask["name"]
-            named.add(validator)
             if validator.startswith("internal."):
                 _check_settings(pattern, ask, root, errors, cache)
                 continue
-            if not (folder / f"{validator}.py").is_file():
-                errors.append(Error(pattern["file"], pattern["line"], name,
-                                    f"a validator .lekalo14/validators/{validator}.py",
-                                    "write it, or remove the name from validators"))
+            if _link_on_way(folder, f"{validator}.py"):
+                errors.append(Error(pattern["file"], ask["line"], name,
+                                    "a validator file that is not a symbolic link",
+                                    "replace the link with the validator file"))
+                continue
+            path = folder / f"{validator}.py"
+            if not path.is_file():
+                found = _nested_code(folder, validator)
+                if found:
+                    listed = ", ".join(found)
+                    errors.append(Error(pattern["file"], ask["line"], name,
+                                        f"a validator .lekalo14/validators/{found[0]}.py",
+                                        f"write the full path in validators: [{listed}]"))
+                else:
+                    errors.append(Error(pattern["file"], pattern["line"], name,
+                                        f"a validator .lekalo14/validators/{validator}.py",
+                                        "write it, or remove the name from validators"))
                 continue
             _check_settings(pattern, ask, root, errors, cache)
-    files: dict[str, Path] = {}
     if folder.is_dir():
-        for entry in sorted(folder.iterdir(), key=lambda p: p.name):
-            rel = _rel(root, entry)
-            if entry.name == "__init__.py":
+        for path in sorted(folder.rglob("*")):
+            if path.is_dir() or path.is_symlink():
+                continue
+            rel = _rel(root, path)
+            rel_id = path.relative_to(folder).with_suffix("").as_posix()
+            if path.name == "__init__.py":
                 errors.append(Error(rel, 1, "validators", "no __init__.py in validators",
                                     "remove it: validators are loaded one file at a time"))
-            elif entry.is_dir():
-                errors.append(Error(rel, 1, "validators", "only validator files",
-                                    "move it out of .lekalo14/validators"))
-            elif entry.suffix != ".py":
+            elif path.suffix != ".py":
                 errors.append(Error(rel, 1, "validators", "copies named <name>.py",
                                     "remove it or rename it"))
             else:
-                files[entry.stem] = entry
-    for name, path in sorted(files.items()):
-        rel = _rel(root, path)
-        _check_validator_file(path, rel, name, errors, root, cache,
-                              probe=(origin == "system"),
-                              timeout=config.timeout)
-        text, _error = cache_text(cache, root, rel)
-        if text is not None:
-            config.code_hashes[f"validators/{path.name}"] = hashlib.sha256(
-                text.encode("utf-8")).hexdigest()
+                _check_validator_file(path, rel, rel_id, errors, root, cache,
+                                      probe=(origin == "system"),
+                                      timeout=config.timeout)
+                text, _error = cache_text(cache, root, rel)
+                if text is not None:
+                    config.code_hashes[f"validators/{rel_id}.py"] = _code_hash(
+                        "validators", text)
+
+
+def _validator_name_ok(word: str) -> bool:
+    """A validator name is one or more lowercase names separated by single slashes."""
+    parts = word.split("/")
+    return bool(parts) and all(re.fullmatch(r"[a-z][a-z0-9_]*", part) for part in parts)
+
+
+def _validator_name_error(word: str, file: str, name: str, line: int,
+                          errors: list[Error]) -> None:
+    """One wrong validator path says what shape is allowed and how to repair it."""
+    if word.endswith(".py"):
+        errors.append(Error(file, line, name, "a validator name without .py",
+                            f"write {word[:-3]!r} without the suffix"))
+    elif word.startswith("/") or "\\" in word:
+        errors.append(Error(file, line, name,
+                            f"a validator path inside .lekalo14/validators, not {word!r}",
+                            "write a relative path from .lekalo14/validators"))
+    elif any(part in ("", ".", "..") for part in word.split("/")):
+        errors.append(Error(file, line, name,
+                            f"a validator path inside .lekalo14/validators, not {word!r}",
+                            "write a relative path without .. or an empty folder"))
+    elif any(char in word for char in "*{}?"):
+        errors.append(Error(file, line, name,
+                            f"a validator path without a gap or star: {word!r}",
+                            "write one validator file, without * or {}"))
+    else:
+        errors.append(Error(file, line, name,
+                            "a validator name: letters a-z, digits, _, and folders with /",
+                            "write the name of a file in .lekalo14/validators"))
+
+
+def _link_on_way(folder: Path, rel: str) -> bool:
+    """Whether any part of a path under folder is a symbolic link."""
+    current = folder
+    for part in rel.split("/"):
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
+def _nested_code(folder: Path, word: str) -> list[str]:
+    """Relative code names in subfolders whose last part is word."""
+    if "/" in word or not folder.is_dir():
+        return []
+    found = []
+    for path in sorted(folder.rglob("*.py")):
+        if path.is_symlink():
+            continue
+        rel = path.relative_to(folder).with_suffix("").as_posix()
+        if "/" in rel and rel.rsplit("/", 1)[1] == word:
+            found.append(rel)
+    return found
 
 
 def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Error],
                     cache: Cache) -> None:
     """The settings of one ask fit the validator's function and the pattern's gaps."""
-    bare = ask["name"].removeprefix("internal.")
-    if ask["name"].startswith("internal."):
+    full = ask["name"]
+    bare = full.removeprefix("internal.")
+    function = bare.rsplit("/", 1)[-1]
+    if full.startswith("internal."):
         try:
             text = (SYSTEM_DIR / "validators" / f"{bare}.py").read_text(encoding="utf-8")
         except OSError:
             return
     else:
-        text, _error = cache_text(cache, root, f".lekalo14/validators/{bare}.py")
+        text, _error = cache_text(cache, root, f".lekalo14/validators/{full}.py")
         if text is None:
             return
-    params, has_kwargs = _function_params(text, bare)
+    params, has_kwargs = _function_params(text, function)
     if params is None:
         return
     wanted = {name for name, _has_default in params}
@@ -1016,23 +1081,23 @@ def _check_helpers(config: Config, root: Path, errors: list[Error], cache: Cache
     folder = config.folder / "helpers"
     if not folder.is_dir():
         return
-    for entry in sorted(folder.iterdir(), key=lambda p: p.name):
-        rel = _rel(root, entry)
-        if entry.name == "__init__.py":
+    for path in sorted(folder.rglob("*")):
+        if path.is_dir() or path.is_symlink():
+            continue
+        rel = _rel(root, path)
+        rel_id = path.relative_to(folder).with_suffix("").as_posix()
+        if path.name == "__init__.py":
             errors.append(Error(rel, 1, "helpers", "no __init__.py in helpers",
                                 "remove it: helpers are loaded one file at a time"))
-        elif entry.is_dir():
-            errors.append(Error(rel, 1, "helpers", "only helper files",
-                                "move it out of .lekalo14/helpers"))
-        elif entry.suffix != ".py":
+        elif path.suffix != ".py":
             errors.append(Error(rel, 1, "helpers", "copies named <name>.py",
                                 "remove it or rename it"))
         else:
-            _check_helper_file(entry, rel, entry.stem, errors, root, cache)
+            _check_helper_file(path, rel, rel_id, errors, root, cache)
             text, _error = cache_text(cache, root, rel)
             if text is not None:
-                config.code_hashes[f"helpers/{entry.name}"] = hashlib.sha256(
-                    text.encode("utf-8")).hexdigest()
+                config.code_hashes[f"helpers/{rel_id}.py"] = _code_hash(
+                    "helpers", text)
 
 
 def _check_validator_file(path: Path, rel: str, name: str, errors: list[Error],
@@ -1049,15 +1114,16 @@ def _check_validator_file(path: Path, rel: str, name: str, errors: list[Error],
         errors.append(Error(rel, 1, name, "a validator file that loads",
                             f"fix the syntax ({type(exc).__name__})"))
         return
+    function = name.rsplit("/", 1)[-1]
     public = [node.name for node in tree.body
               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
               and not node.name.startswith("_")]
-    if name not in public:
-        errors.append(Error(rel, 1, name, f"the function {name} written in {rel}",
+    if function not in public:
+        errors.append(Error(rel, 1, name, f"the function {function} written in {rel}",
                             "write the function here, not an imported name"))
         return
-    if public != [name]:
-        errors.append(Error(rel, 1, name, f"one function {name} in {rel}",
+    if public != [function]:
+        errors.append(Error(rel, 1, name, f"one function {function} in {rel}",
                             "keep only the named function here; prefix private ones with _"))
         return
     samples, bad_error, bad_line = _bad_from_tree(tree)
@@ -1066,7 +1132,7 @@ def _check_validator_file(path: Path, rel: str, name: str, errors: list[Error],
                             "write BAD = 'text', BAD = ['one', 'two'] or BAD = {'path': 'text'}"))
         return
     node = next(item for item in tree.body
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == name)
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == function)
     if ast.get_docstring(node) is None or not ast.get_docstring(node).strip():
         errors.append(Error(rel, 1, name, "a docstring as the reason",
                             "write the reason as the function docstring"))
@@ -1089,19 +1155,20 @@ def _check_helper_file(path: Path, rel: str, name: str, errors: list[Error],
         errors.append(Error(rel, 1, name, "a helper file that loads",
                             f"fix the syntax ({type(exc).__name__})"))
         return
+    function = name.rsplit("/", 1)[-1]
     public = [node.name for node in tree.body
               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
               and not node.name.startswith("_")]
-    if name not in public:
-        errors.append(Error(rel, 1, name, f"the function {name} written in {rel}",
+    if function not in public:
+        errors.append(Error(rel, 1, name, f"the function {function} written in {rel}",
                             "write the function here, not an imported name"))
         return
-    if public != [name]:
-        errors.append(Error(rel, 1, name, f"one function {name} in {rel}",
+    if public != [function]:
+        errors.append(Error(rel, 1, name, f"one function {function} in {rel}",
                             "keep only the named function here; prefix private ones with _"))
         return
     node = next(item for item in tree.body
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == name)
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == function)
     if ast.get_docstring(node) is None or not ast.get_docstring(node).strip():
         errors.append(Error(rel, 1, name, "a docstring as the reason",
                             "write the reason as the function docstring"))

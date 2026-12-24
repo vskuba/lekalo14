@@ -796,9 +796,10 @@ def _answer_one(module, name: str, item: dict, files: list[str], root: Path,
     """Call the validator once and shape exactly True or a plain string."""
     try:
         bare = name.removeprefix("internal.")
-        func = getattr(module, bare)
+        function = bare.rsplit("/", 1)[-1]
+        func = getattr(module, function)
         if not callable(func):
-            raise TypeError(f"{bare} is not callable")
+            raise TypeError(f"{function} is not callable")
         sample = item.get("sample")
         if sample is not None:
             view = _sample_view(sample)

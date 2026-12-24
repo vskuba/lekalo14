@@ -1,6 +1,7 @@
 """The ratchet: the description never becomes softer without a person's consent."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -9,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from .colour import _one_line
-from .config import Config, bad_literal, bad_rest, config_read
+from .config import Config, _code_hash, bad_literal, bad_rest, config_read
 from .files import (_contentless_paths, _owner, files_file_write, git_env,
                     git_run, list_files, matching_patterns)
 from .read import Error, _text_of_bytes
@@ -285,7 +286,7 @@ def _validator_hash(config: Config, name: str) -> str:
         path = (Path(__file__).resolve().parent / ".lekalo14" / "validators"
                 / f"{name[len('internal.'):]}.py")
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest()
+        return _code_hash("validators", path.read_text(encoding="utf-8"))
     except OSError:
         return "missing"
 
@@ -299,8 +300,10 @@ def _rules_content(config: Config) -> str:
             (req["place"], bool(req["never"]), req["gap"].raw)
             for req in pattern.get("requirements", []))
         validators = sorted(
-            (ask["name"], sorted((str(key), str(value))
-                                 for key, value in ask["settings"].items()))
+            ((_validator_hash(config, ask["name"])
+              if _validator_hash(config, ask["name"]) != "missing" else ask["name"]),
+             sorted((str(key), str(value))
+                    for key, value in ask["settings"].items()))
             for ask in pattern.get("validators", []))
         patterns.append({
             "name": pattern["name"],
@@ -326,9 +329,10 @@ def _rules_content(config: Config) -> str:
     code = []
     for folder in ("validators", "helpers"):
         prefix = f"{folder}/"
-        code.extend([rel, config.code_hashes[rel]]
+        code.extend([folder, config.code_hashes[rel]]
                     for rel in sorted(config.code_hashes)
                     if rel.startswith(prefix))
+    code.sort()
     body = {
         "format": config.format,
         "profile": config.profile,
@@ -552,6 +556,10 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
         hashes = {name: _blob_hash(root / name)
                   for name in present if name not in present_empty}
     now_snapshot = Snapshot(now, present, hashes, checks, demands, rules, owners)
+    base = _with_code_moves(base, now_snapshot)
+    validator_moves = _code_moves(base.config.folder / "validators",
+                                  now.root / ".lekalo14" / "validators")
+    base = _with_validator_moves(base, validator_moves)
     losses, affected, weak = _losses(base, now_snapshot, cache)
     _fill_result(result, base, now_snapshot, losses, root, affected, weak)
     if losses:
@@ -684,6 +692,128 @@ def _summary(result: RatchetResult) -> str:
             f"{len(result.losses)} lost, {result.added} added; compared with {result.ref}{new}")
 
 
+def _code_moves(old_dir: Path, new_dir: Path) -> dict[str, str]:
+    """Old code names that moved to a new folder, matched by file name or content."""
+    old_files = _code_under(old_dir)
+    new_files = _code_under(new_dir)
+    moves: dict[str, str] = {}
+    claimed: set[str] = set()
+    for old in sorted(old_files):
+        if old in new_files:
+            continue
+        leaf = old.rsplit("/", 1)[-1]
+        candidates = [name for name in sorted(new_files)
+                      if name not in old_files and name not in claimed
+                      and name.rsplit("/", 1)[-1] == leaf]
+        if len(candidates) == 1:
+            moves[old] = candidates[0]
+            claimed.add(candidates[0])
+    for old in sorted(old_files):
+        if old in new_files or old in moves:
+            continue
+        try:
+            old_data = old_files[old].read_bytes()
+        except OSError:
+            continue
+        candidates = []
+        for name in sorted(new_files):
+            if name in old_files or name in claimed:
+                continue
+            try:
+                if new_files[name].read_bytes() == old_data:
+                    candidates.append(name)
+            except OSError:
+                continue
+        if len(candidates) == 1:
+            moves[old] = candidates[0]
+            claimed.add(candidates[0])
+    return moves
+
+
+def _code_under(folder: Path) -> dict[str, Path]:
+    """Every .py file under a code folder, by its relative name without .py."""
+    found: dict[str, Path] = {}
+    if folder.is_dir():
+        for path in sorted(folder.rglob("*.py")):
+            if path.is_file() and not path.is_symlink():
+                found[path.relative_to(folder).with_suffix("").as_posix()] = path
+    return found
+
+
+def _with_code_moves(base: Snapshot, now: Snapshot) -> Snapshot:
+    """The base snapshot with moved validator and helper file paths renamed."""
+    path_map: dict[str, str] = {}
+    for kind in ("validators", "helpers"):
+        moves = _code_moves(base.config.folder / kind,
+                            now.config.root / ".lekalo14" / kind)
+        for old_name, new_name in moves.items():
+            path_map[f".lekalo14/{kind}/{old_name}.py"] = \
+                f".lekalo14/{kind}/{new_name}.py"
+    if not path_map:
+        return base
+
+    def move(path: str) -> str:
+        return path_map.get(path, path)
+
+    names = sorted(move(name) for name in base.names)
+    hashes = {move(path): value for path, value in base.hashes.items()}
+    checks = {(move(file), owner, req) for file, owner, req in base.checks}
+    demands = {move(rel): items for rel, items in base.demands.items()}
+    rules = {move(rel): items for rel, items in base.rule_demands.items()}
+    owners = {move(rel): items for rel, items in base.owners.items()}
+    return Snapshot(base.config, names, hashes, checks, demands, rules, owners)
+
+
+def _with_validator_moves(base: Snapshot, moves: dict[str, str]) -> Snapshot:
+    """The base snapshot with moved validator names changed to their new names."""
+    config = base.config
+    patterns = {}
+    for name, pattern in config.patterns.items():
+        later = dict(pattern)
+        if pattern.get("validators"):
+            asks = []
+            for ask in pattern["validators"]:
+                one = dict(ask)
+                if one["name"] in moves:
+                    one["name"] = moves[one["name"]]
+                asks.append(one)
+            later["validators"] = asks
+        patterns[name] = later
+    config = copy.copy(config)
+    config.patterns = patterns
+    config.pattern_list = [dict(patterns.get(item.get("name"), item))
+                           for item in config.pattern_list]
+
+    def rename(text: str) -> str:
+        if not text.startswith("validator "):
+            return text
+        rest = text[len("validator "):]
+        name, sep, tail = rest.partition(" ")
+        if name in moves:
+            return f"validator {moves[name]}" + (sep + tail if sep else "")
+        return text
+
+    checks = {(file, owner, rename(req)) for file, owner, req in base.checks}
+    demands = {rel: frozenset(rename(item) for item in items)
+               for rel, items in base.demands.items()}
+    rules = {rel: frozenset(rename(item) for item in items)
+             for rel, items in base.rule_demands.items()}
+    return Snapshot(config, base.names, base.hashes, checks, demands, rules, base.owners)
+
+
+def _helper_import_text(text: str, moves: dict[str, str]) -> str:
+    """Validator text with helper import paths rewritten to the moved helper names."""
+    for old, new in sorted(moves.items(), key=lambda pair: -len(pair[0])):
+        old_dot = old.replace("/", ".")
+        new_dot = new.replace("/", ".")
+        text = text.replace(f"helpers.{old_dot}", f"helpers.{new_dot}")
+        if "/" not in old and "/" in new:
+            folder = new.rsplit("/", 1)[0].replace("/", ".")
+            text = text.replace(f"from ..helpers import {old}",
+                                f"from ..helpers.{folder} import {old}")
+    return text
+
+
 def _losses(base: Snapshot, now: Snapshot, cache=None):
     """Every demand a file had at the base and no longer has, plus moved files."""
     affected: set[str] = set()
@@ -695,6 +825,12 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
             and base.demands == now.demands
             and base.owners == now.owners):
         targets = _content_targets(base, now)
+        for kind in ("validators", "helpers"):
+            code_moves = _code_moves(base.config.folder / kind,
+                                     now.config.root / ".lekalo14" / kind)
+            for old_name, new_name in code_moves.items():
+                targets[f".lekalo14/{kind}/{old_name}.py"] = \
+                    f".lekalo14/{kind}/{new_name}.py"
         now_names = set(now.names)
         lost: list[tuple[str, str, str]] = []
         owner_lost: dict[str, list[str]] = {}
@@ -816,7 +952,10 @@ def _mark_extra_affected(extra: list[Loss], now: Snapshot,
     """Files touched by a changed validator, helper, exception or debt."""
     for loss in extra:
         if loss.kind == "validator":
-            name = Path(loss.file).stem
+            name = loss.file
+            prefix = ".lekalo14/validators/"
+            if name.startswith(prefix) and name.endswith(".py"):
+                name = name[len(prefix):-3]
             for rel, reqs in now.rule_demands.items():
                 if any(_ask_name(req) == name for req in reqs):
                     affected.add(rel)
@@ -1035,10 +1174,18 @@ def _req_map(pattern: dict) -> dict[tuple[str, str, str], dict]:
 
 def _extra_losses(old: Config, now: Config, cache=None):
     """Losses in validators, helpers, exceptions, debt, ignore, format and profile."""
+    validator_moves = _code_moves(old.folder / "validators",
+                                  now.root / ".lekalo14" / "validators")
+    helper_moves = _code_moves(old.folder / "helpers",
+                               now.root / ".lekalo14" / "helpers")
     losses, weak = _code_file_losses(old.folder, now.root, "validators",
-                                     "validator", cache, now.timeout)
+                                     "validator", cache, now.timeout,
+                                     moves=validator_moves, helper_moves=helper_moves,
+                                     validator_moves=validator_moves)
     helper_losses, helper_weak = _code_file_losses(old.folder, now.root, "helpers",
-                                                   "helper", cache, now.timeout)
+                                                   "helper", cache, now.timeout,
+                                                   moves=helper_moves,
+                                                   validator_moves=validator_moves)
     losses.extend(helper_losses)
     weak.extend(helper_weak)
     unique = []
@@ -1057,75 +1204,89 @@ def _extra_losses(old: Config, now: Config, cache=None):
 
 
 def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
-                      label: str, cache=None, timeout: int = 60):
+                      label: str, cache=None, timeout: int = 60,
+                      moves: dict[str, str] | None = None,
+                      helper_moves: dict[str, str] | None = None,
+                      validator_moves: dict[str, str] | None = None):
     """Validators and helpers use one block: gone or changed text is a loss."""
     losses: list[Loss] = []
     weak: list[Error] = []
     old_dir = old_folder / kind
     new_dir = now_root / ".lekalo14" / kind
-    for path in sorted(old_dir.glob("*.py")):
-        name = path.stem
+    old_files = _code_under(old_dir)
+    new_files = _code_under(new_dir)
+    if moves is None:
+        moves = _code_moves(old_dir, new_dir)
+    helper_moves = helper_moves or {}
+    validator_moves = validator_moves or {}
+    for old_id, path in sorted(old_files.items()):
         old_text = path.read_text(encoding="utf-8")
-        now_path = new_dir / f"{name}.py"
-        if not now_path.is_file():
-            losses.append(Loss(f".lekalo14/{kind}/{name}.py", 1,
-                               f"{label} {name} is gone (old {_fingerprint(old_text)})",
-                               f"the {label} {name!r}",
+        new_id = old_id if old_id in new_files else moves.get(old_id)
+        if new_id is None:
+            losses.append(Loss(f".lekalo14/{kind}/{old_id}.py", 1,
+                               f"{label} {old_id} is gone (old {_fingerprint(old_text)})",
+                               f"the {label} {old_id!r}",
                                f"put the old {label} back, or ask a person to consent",
                                kind=label))
             continue
+        now_path = new_files[new_id]
         if cache is not None:
-            new_text, _error = cache_text(cache, now_root, f".lekalo14/{kind}/{name}.py")
+            new_text, _error = cache_text(cache, now_root, f".lekalo14/{kind}/{new_id}.py")
         else:
             new_text = now_path.read_text(encoding="utf-8")
         if new_text is None:
             new_text = ""
-        if old_text != new_text:
-            caught = None
-            weak_here: list[Error] = []
-            if kind == "validators":
-                old_samples, old_error, _line = bad_literal(old_text)
-                if old_error is None and old_samples:
-                    from .runner import _probe_old_samples
-                    weak_here = _probe_old_samples(
-                        now_root, name, old_samples, timeout,
-                        isolation=cache.isolation if cache is not None else None)
-                    weak.extend(weak_here)
-                    caught = not weak_here
-            elif kind == "helpers":
-                from .modules import helper_users
+        if kind == "validators" and helper_moves and old_text != new_text \
+                and _helper_import_text(old_text, helper_moves) == new_text:
+            continue
+        if old_text == new_text:
+            continue
+        caught = None
+        weak_here: list[Error] = []
+        if kind == "validators":
+            old_samples, old_error, _line = bad_literal(old_text)
+            if old_error is None and old_samples:
                 from .runner import _probe_old_samples
-                old_validators = sorted(path.stem for path in
-                                        (old_folder / "validators").glob("*.py"))
-                users = helper_users(old_folder.parent, name, old_validators)
-                tested = 0
-                for user in users:
-                    old_v = old_folder / "validators" / f"{user}.py"
-                    new_v = now_root / ".lekalo14" / "validators" / f"{user}.py"
-                    if not old_v.is_file() or not new_v.is_file():
-                        continue
-                    old_samples, old_error, _line = bad_literal(
-                        old_v.read_text(encoding="utf-8"))
-                    if old_error is not None or not old_samples:
-                        continue
-                    tested += 1
-                    weak_here.extend(_probe_old_samples(
-                        now_root, user, old_samples, timeout,
-                        isolation=cache.isolation if cache is not None else None))
+                weak_here = _probe_old_samples(
+                    now_root, new_id, old_samples, timeout,
+                    isolation=cache.isolation if cache is not None else None)
                 weak.extend(weak_here)
-                if tested:
-                    caught = not weak_here
-            if kind == "validators" and _samples_added_only(old_text, new_text) \
-                    and not weak_here:
-                continue
-            detail = (f"{label} {name} text changed "
-                      f"(old {_fingerprint(old_text)}, new {_fingerprint(new_text)})")
-            if caught:
-                detail += "; every old bad example is still caught"
-            losses.append(Loss(f".lekalo14/{kind}/{name}.py", 1, detail,
-                               f"the old text of {label} {name!r}",
-                               f"put the old {label} back, or ask a person to consent",
-                               kind=label))
+                caught = not weak_here
+        elif kind == "helpers":
+            from .modules import helper_users
+            from .runner import _probe_old_samples
+            old_validators = sorted(_code_under(old_folder / "validators"))
+            users = helper_users(old_folder.parent, old_id, old_validators)
+            tested = 0
+            for user in users:
+                new_user = validator_moves.get(user, user)
+                old_v = old_folder / "validators" / f"{user}.py"
+                new_v = now_root / ".lekalo14" / "validators" / f"{new_user}.py"
+                if not old_v.is_file() or not new_v.is_file():
+                    continue
+                old_samples, old_error, _line = bad_literal(
+                    old_v.read_text(encoding="utf-8"))
+                if old_error is not None or not old_samples:
+                    continue
+                tested += 1
+                weak_here.extend(_probe_old_samples(
+                    now_root, new_user, old_samples, timeout,
+                    isolation=cache.isolation if cache is not None else None))
+            weak.extend(weak_here)
+            if tested:
+                caught = not weak_here
+        if kind == "validators" and old_id == new_id \
+                and _samples_added_only(old_text, new_text) and not weak_here:
+            continue
+        shown = old_id if old_id == new_id else f"{old_id} -> {new_id}"
+        detail = (f"{label} {shown} text changed "
+                  f"(old {_fingerprint(old_text)}, new {_fingerprint(new_text)})")
+        if caught:
+            detail += "; every old bad example is still caught"
+        losses.append(Loss(f".lekalo14/{kind}/{new_id}.py", 1, detail,
+                           f"the old text of {label} {old_id!r}",
+                           f"put the old {label} back, or ask a person to consent",
+                           kind=label))
     return losses, weak
 
 

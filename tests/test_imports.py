@@ -1,4 +1,4 @@
-"""Import at the top of patterns.yaml: paths, files, names, order and the lock."""
+"""Import in patterns.yaml: paths, files, names, order and the lock."""
 import subprocess
 from pathlib import Path
 
@@ -23,15 +23,23 @@ PAY = '''payment:
 '''
 
 
-def test_import_is_first_a_list_of_texts_and_a_reserved_word(tmp_path):
-    """import at the top is a list; elsewhere it must move up; a pattern named import is an error."""
+def test_import_is_a_list_of_texts_anywhere_and_a_reserved_word(tmp_path):
+    """import may stand anywhere and is a list; a pattern named import is an error."""
     good = _project(tmp_path / "good", "import:\n  - payment/patterns.yaml\n",
                     extra={"payment/patterns.yaml": PAY})
     config, errors = config_read(good)
     assert errors == [] and "payment" in config.patterns
-    not_first = _project(tmp_path / "not-first", TOOL + "import:\n  - payment/patterns.yaml\n",
-                         extra={"payment/patterns.yaml": PAY})
-    assert any("move it up" in error for error in _errors(not_first)), _errors(not_first)
+    other = '''other:
+  description: Others.
+  files: "other/{name}.py"
+'''
+    for label, text in (("middle", TOOL + "import:\n  - payment/patterns.yaml\n" + other),
+                        ("end", TOOL + other + "import:\n  - payment/patterns.yaml\n")):
+        root = _project(tmp_path / label, text,
+                        extra={"payment/patterns.yaml": PAY})
+        config, errors = config_read(root)
+        assert errors == [] and {"tool", "payment", "other"} <= set(config.patterns), (label, errors)
+        assert main(["check", str(root)]) == 0
     scalar = _project(tmp_path / "scalar", "import: payment/patterns.yaml\n",
                       extra={"payment/patterns.yaml": PAY})
     assert any("list of one or more texts" in error for error in _errors(scalar)), _errors(scalar)

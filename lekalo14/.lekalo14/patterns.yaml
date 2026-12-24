@@ -25,13 +25,13 @@ repository:
     - "**/conftest.py"
 validator:
   description: A validator
-  files: ".lekalo14/validators/{subject}_{check}.py"
+  files: ".lekalo14/validators/**/{subject}_{check}.py"
   code:
     contain: ["BAD = *", "def {subject}_{check}(*"]
     not_contain: "*print(*"
 helper:
   description: A helper
-  files: ".lekalo14/helpers/{subject}_{what}.py"
+  files: ".lekalo14/helpers/**/{subject}_{what}.py"
   code:
     contain: "def {subject}_{what}(*"
     not_contain: "*print(*"
