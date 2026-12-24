@@ -202,6 +202,8 @@ pattern without demands`. An empty file is read as empty and a large file is rea
 
 ### 2.5 Design patterns
 
+With examples: [design_patterns.md](design_patterns.md).
+
 `.lekalo14/design_patterns.yaml` is optional. Each entry has a `description` and a list
 `patterns`, and nothing else:
 

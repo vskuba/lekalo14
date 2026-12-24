@@ -534,7 +534,8 @@ In both cases the AI does not guess: it sees the error, and the error says what 
 The lock keeps the architecture afterwards.
 
 The full guide, with the real output of each step, is in
-[docs/guide.md](https://github.com/vskuba/lekalo14/blob/master/docs/guide.md). The [contract](https://github.com/vskuba/lekalo14/blob/master/docs/contract.md) describes
+[docs/guide.md](https://github.com/vskuba/lekalo14/blob/master/docs/guide.md). [Design patterns](https://github.com/vskuba/lekalo14/blob/master/docs/design_patterns.md) have a
+page of their own: marks, nesting, copies and the lock. The [contract](https://github.com/vskuba/lekalo14/blob/master/docs/contract.md) describes
 the files and the function; the [principles](https://github.com/vskuba/lekalo14/blob/master/docs/principles.md) say what
 the package promises; [attacks](https://github.com/vskuba/lekalo14/blob/master/docs/attacks.md) lists what an agent tries
 and what the linter answers; [weaknesses](https://github.com/vskuba/lekalo14/blob/master/docs/weaknesses.md) lists known holes

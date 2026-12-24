@@ -158,6 +158,35 @@ def test_the_architecture_of_the_readme_answers_as_shown(tmp_path):
         assert re.sub(r"since \w+", "", answer) == re.sub(r"since \w+", "", shown)
 
 
+def test_the_page_of_design_patterns_answers_as_shown(tmp_path):
+    """Its example is run: the plan, a new feature, half an action, a softer rule and an exception."""
+    page = (Path(__file__).resolve().parents[1] / "docs/design_patterns.md").read_text(encoding="utf-8")
+    patterns, designs, plan, new, half, lost, wait, _several = re.findall(r"```yaml\n(.*?)```", page, re.S)
+    texts = {".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": patterns,
+             ".lekalo14/design_patterns.yaml": designs,
+             **{f"shop/cart/{one}.py": "x = 1\n" for one in
+                ("screen", "rules", "rules_test", "api/add_endpoint", "api/add_schema")}}
+    for path, text in texts.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text, encoding="utf-8")
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=a", "-c", "user.email=a@example.com"]
+    for words in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
+        subprocess.run(git + words, check=True)
+    assert _said(tmp_path, "map", "feature") == plan
+    for path, shown in (("shop/search/screen.py", new), ("shop/cart/api/remove_endpoint.py", half)):
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text("x = 1\n", encoding="utf-8")
+        answer = re.sub(r"[\d.]+ s\b", "0.1 s", _said(tmp_path, "check", "."))
+        assert re.sub(r"since \w+", "", answer) == re.sub(r"since \w+", "", shown)
+        if path != "shop/cart/api/remove_endpoint.py":
+            (tmp_path / path).unlink()
+    (tmp_path / ".lekalo14/exceptions.yaml").write_text(wait, encoding="utf-8")
+    assert "create" not in _said(tmp_path, "check", ".")
+    (tmp_path / ".lekalo14/design_patterns.yaml").write_text(
+        designs.replace("- feature_test", "- feature_test?"), encoding="utf-8")
+    assert lost in _said(tmp_path, "check", ".")
+
+
 def _said(root, *words):
     """The output of one lekalo14 command in a project."""
     return subprocess.run(
