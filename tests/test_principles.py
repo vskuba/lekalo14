@@ -49,17 +49,25 @@ def test_structure_and_lint(project):
     assert len(lekalo14_check(root)) == 1
 
 
-def test_exactly_one_pattern_per_file(project):
-    """Principle 3: two matching patterns are an error, like none."""
+def test_many_patterns_per_file(project):
+    """Principle 3: every pattern that names a file judges it; demands add up."""
     patterns = """a:
   description: A.
   files: "src/{name}.py"
+  comment:
+    contain: "Name: *"
 b:
   description: B.
   files: "src/*.py"
+  comment:
+    contain: "Part: *"
 """
-    root = project(patterns, {"src/x.py": "x = 1\n"})
-    assert any("not a, b" in e for e in lekalo14_check(root))
+    root = project(patterns, {"src/x.py": "# Name: x\n# Part: y\n"})
+    assert lekalo14_check(root) == []
+    root.joinpath("src/x.py").write_text("# Name: x\n")
+    errors = lekalo14_check(root)
+    assert any("Part: * (pattern b)" in e for e in errors)
+    assert not any("pattern a" in e for e in errors)
 
 
 def test_exact_answers_only(project):
