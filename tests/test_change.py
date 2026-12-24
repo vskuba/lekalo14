@@ -254,7 +254,7 @@ def test_broken_files_are_named_by_earlier_rules_but_not_secret_lines(tmp_path, 
     out = capsys.readouterr().out
     assert out_run == 1
     assert "do-not-print-me" not in out
-    assert "and " in out and " more" in out
+    assert all(f"tools/many{number}.py  add a line" in out for number in range(12))
     assert "Then fix the files:" in out
 
 

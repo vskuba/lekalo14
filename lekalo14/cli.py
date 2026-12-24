@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .colour import _one_line, say
 from .config import Error, config_read
+from .design import design_lines, grouped
 from .files import (Cache, WriteRefused, assign, files_file_remove,
                     files_file_write, git_run, list_files, matching_patterns)
 from .ratchet import PUT_BACK, _count, _short_ref
@@ -110,7 +111,7 @@ def _finish_check(errors: list[Error], soft: list[Error], profile: str, config, 
     parts = [head]
     if errors or soft:
         lines = _to_fix(errors, config, lock, bool(lost)) if deploy and errors \
-            else [str(error) for error in errors]
+            else grouped(errors)
         lines += [f"warning: {error}" for error in soft]
         parts.append("\n".join(lines))
     block = _lock_block(lock) if lock is not None else ""
@@ -125,13 +126,28 @@ def _finish_check(errors: list[Error], soft: list[Error], profile: str, config, 
     return 1 if errors else 0
 
 
+def _lost_lines(details: list[str]) -> list[str]:
+    """One line for each lost rule; the rules of one design pattern stand under its name."""
+    lines, last = [], ""
+    for detail in details:
+        head, colon, text = detail.partition(": ")
+        if not colon or not head.startswith("design pattern "):
+            lines.append(f"{'LOST':<9}{detail}")
+            continue
+        if head != last:
+            lines.append(f"{'LOST':<9}{head}:")
+        lines.append(f"{'':<13}{text}")
+        last = head
+    return lines
+
+
 def _to_fix(errors: list[Error], config, lock: Lock | None, lost: bool) -> list[str]:
     """What stops a deploy in the files, and what to do in each of them."""
     from .change import rule_lines
     from .ratchet import broken_patterns, repair
     many = len({error.file for error in errors}) > 1
     lines = [f"         Fix the {'files' if many else 'file'}:", "",
-             *(f"         {repair(error, config)}" for error in errors)]
+             *(f"         {line}".rstrip() for line in grouped(errors, lambda one: repair(one, config)))]
     lines += [f"         {line}".rstrip()
               for line in rule_lines(config.root, broken_patterns(errors, config))]
     if lock is not None and lock.provided and not lost:
@@ -264,7 +280,7 @@ def _lock_block(lock: Lock) -> str:
         lines.append(f"{'':>11}with the permission code {result.code}")
         return "\n".join(_one_line(line) for line in lines)
     if result.losses and not lock.permitted:
-        lines = [f"{'LOST':<9}{loss.detail}" for loss in result.losses]
+        lines = _lost_lines([loss.detail for loss in result.losses])
         lines.extend(_lock_ways(lock, PUT_BACK))
         return "\n".join(_one_line(line) for line in lines)
     if lock.unreadable and not lock.permitted:
@@ -513,12 +529,17 @@ def _map(root: Path, path: str | None) -> int:
         for name, pattern in shown:
             _out("")
             _describe_pattern(name, pattern, rel)
+            for line in design_lines(name, config.designs):
+                _out(_fit100(line))
         return 0
     for name, pattern in sorted(config.patterns.items()):
         count = sum(1 for info in infos if name in _map_owners(info, config))
         description = " ".join(str(pattern.get("description", "")).split())
         place = " place" if _place_only(pattern) else ""
         _out(_fit100(f"{name}: files={count}{place} description={description}"))
+    for name, design in sorted(config.designs.items()):
+        roles = ", ".join(one for role in design.roles for one in role.names)
+        _out(_fit100(f"{name}: design pattern of {roles}"))
     _map_unused(root, config)
     _out("hint: lekalo14 map <path> says which pattern a path belongs to")
     return 0

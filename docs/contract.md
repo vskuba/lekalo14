@@ -17,6 +17,7 @@ validators and helpers; the command writes the debt.
 | `.lekalo14/project.yaml` | the format number, the profile and the ignored paths |
 | `.lekalo14/patterns.yaml` | the patterns, and/or the `import` list; `import` may stand anywhere, examples put it at the top |
 | `.lekalo14/<path>.yaml` | patterns imported by `patterns.yaml` from anywhere inside `.lekalo14/`, or the old split form `patterns/<topic>.yaml` when there is no `patterns.yaml` |
+| `.lekalo14/design_patterns.yaml` | the design patterns: which patterns stand together, see 2.5; may have an `import` list too |
 | `.lekalo14/exceptions.yaml` | allowed errors, each with a reason |
 | `.lekalo14/debt.yaml` | old errors; written only by the command |
 | `.lekalo14/validators/<name>.py` or `.lekalo14/validators/<folder>/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts; its name is the path from `validators/` without `.py` |
@@ -30,8 +31,8 @@ is checked against the project's `.lekalo14/`, before any project file or git hi
 touched, then the project's patterns run. System patterns run first and every matching
 pattern is judged; a project `ignore` or `except` never takes a system error away. A symbolic link anywhere in
 `.lekalo14/` is an error, both in the present tree and in the base description. There is no `checks.py`,
-no `links.yaml`, no `read.yaml` and no `allowed.yaml`; the package no longer checks links
-between files, tracks which page was read against which file, or keeps permissions in a
+no `links.yaml`, no `read.yaml` and no `allowed.yaml`; the package does not check links
+between files, track which page was read against which file, or keep permissions in a
 file of the project.
 
 ### 1.1 Imports
@@ -198,6 +199,53 @@ pic:
 That pattern owns a picture without reading it. A pattern that asks for text in a
 picture answers `not a text file, so its content cannot be checked: give it its own
 pattern without demands`. An empty file is read as empty and a large file is read whole.
+
+### 2.5 Design patterns
+
+`.lekalo14/design_patterns.yaml` is optional. Each entry has a `description` and a list
+`patterns`, and nothing else:
+
+```yaml
+channel:
+  description: One way to reach a person
+  patterns:
+    - sender                 # exactly one
+    - template+              # one or more
+    - webhook | polling      # at least one of them
+    - settings?              # one or none; name* is any number
+```
+
+| In the list | How many files |
+|---|---|
+| `name` | exactly one |
+| `name?` | one or none |
+| `name+` | one or more |
+| `name*` | any number |
+| `a \| b` | at least one of them, at most one of each |
+
+A name is a pattern of `patterns.yaml` or another design pattern; a design pattern may not
+contain itself, may not have the name of a pattern, and names each pattern once. The list
+is written in a column: YAML does not take `?` inside brackets.
+
+**Copies.** The gaps that stand in every `files` of all the patterns of the list tell the
+copies apart: with `channels/{channel}/...` everywhere, each value of `{channel}` is one
+copy and is counted by itself. Without a common gap there is one copy in the project. A copy
+exists as soon as one of its files exists, so the first file of a new copy names all the
+others. No file, no demand.
+
+**Errors.** A missing file is an error at the path to create, and a file too many is an
+error at that file. The command prints the errors of one copy together, with their folder
+said once; `lekalo14_check` returns each of them as one complete line. In
+`exceptions.yaml` and in the debt their names are `needs <name>` and `one <name>`.
+
+**The lock.** A name that left the list, a softer mark, one more name after `|`, copies that
+are no longer told apart, and a design pattern that is gone are losses. A stricter mark, a
+new design pattern, another description, another name, and a nested design pattern written
+out in place are not.
+
+`import` works as in `patterns.yaml`; an imported file holds design patterns only. What a
+file says inside is not the matter of a design pattern: a line that must stand in it is a
+`contain` of its pattern.
 
 ## 3. Validators and helpers
 

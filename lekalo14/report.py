@@ -306,6 +306,7 @@ def _report_own(root: Path, names: list[str], config: Config, profile: str,
                 expected: list[str] | None = None,
                 gitlinks: list[str] | None = None) -> list[Error]:
     """Ownership, requirements, exceptions and debt for every file."""
+    from .design import design_errors
     from .judge import judge_requirements
     infos, own_errors = assign(root, names, config, cache, gitlinks or [])
     for error in own_errors:
@@ -322,6 +323,7 @@ def _report_own(root: Path, names: list[str], config: Config, profile: str,
                               if not config.patterns.get(name, {}).get("builtin")})
         stats.validators = len(asked)
     errors = own_errors + req_errors + list(config.todo_errors)
+    errors += design_errors(infos, config)
     errors = _apply_exceptions(errors, config)
     errors, _paid = _apply_debt(errors, config, profile)
     return errors

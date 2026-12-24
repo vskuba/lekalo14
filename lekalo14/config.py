@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .design import DESIGN_FILE, read_designs
 from .gaps import GAP, GapError, gaps_line, gaps_path
 from .read import Error, Text, YList, YMap, read_yaml
 from .view import Cache, cache_text, code_files, internal_parts, walk_lekalo14
@@ -45,6 +46,7 @@ class Config:
     todo_errors: list[Error] = field(default_factory=list)
     errors: list[Error] = field(default_factory=list)
     code_hashes: dict[str, str] = field(default_factory=dict)
+    designs: dict[str, object] = field(default_factory=dict)
 
 
 FIELDS: dict[str, tuple[Field, ...]] = {
@@ -136,7 +138,7 @@ def resolve_imports(top: Path, root: Path, folder: Path, errors: list[Error],
     entries: list[tuple[str, object, str, int]] = []
     if "import" in value:
         _read_import_list(value["import"], value.key_lines.get("import", value.line),
-                          root, folder, errors, entries, imported)
+                          root, folder, errors, entries, imported, rel_top)
     for name, definition in value.items():
         if str(name) == "import":
             continue
@@ -209,7 +211,7 @@ def _merge_configs(system: Config, project: Config, root: Path, folder: Path) ->
                     ignore=project.ignore, exceptions=project.exceptions,
                     debt=project.debt, system_folder=SYSTEM_DIR,
                     todo_errors=system.todo_errors + project.todo_errors,
-                    code_hashes=project.code_hashes)
+                    code_hashes=project.code_hashes, designs=project.designs)
     config.system_names = set(system.patterns)
     config.pattern_list = list(system.patterns.values()) + list(project.patterns.values())
     for pattern in config.pattern_list:
@@ -278,6 +280,9 @@ def _read_sources(root: Path, folder: Path, errors: list[Error],
                                     "write one pattern per key"))
                 continue
             pattern_sources.extend(_pattern_entries(value, rel, errors))
+    imported = set()
+    raw["designs"] = resolve_imports(root / DESIGN_FILE, root, folder, errors, imported)
+    read_files.update(f".lekalo14/{rel}" for rel in imported)
     return pattern_sources, read_files, top_ok
 
 
@@ -297,10 +302,10 @@ def _pattern_entries(value: YMap, file: str, errors: list[Error]) -> list[tuple[
 
 def _read_import_list(value, line: int, root: Path, folder: Path,
                       errors: list[Error], entries: list[tuple[str, object, str, int]],
-                      imported: set[str]) -> None:
+                      imported: set[str], top: str) -> None:
     """Validate the import list and read every imported pattern file."""
     if not isinstance(value, YList) or not value:
-        errors.append(Error(_rel_raw(root, folder / "patterns.yaml"), line, "import",
+        errors.append(Error(top, line, "import",
                             "a list of one or more texts",
                             "write import: with one path per line under it"))
         return
@@ -308,7 +313,7 @@ def _read_import_list(value, line: int, root: Path, folder: Path,
     for item in value:
         item_line = _line_of(item)
         if not isinstance(item, str):
-            errors.append(Error(_rel_raw(root, folder / "patterns.yaml"), item_line, "import",
+            errors.append(Error(top, item_line, "import",
                                 "a text path", "write the path as text"))
             continue
         items.append((str(item), item_line))
@@ -317,11 +322,11 @@ def _read_import_list(value, line: int, root: Path, folder: Path,
         rel, path_errors = _import_path_errors(text, root, folder)
         if path_errors:
             for expected, fix in path_errors:
-                errors.append(Error(_rel_raw(root, folder / "patterns.yaml"), item_line,
+                errors.append(Error(top, item_line,
                                     "import", expected, fix))
             continue
         if rel in seen:
-            errors.append(Error(_rel_raw(root, folder / "patterns.yaml"), item_line, "import",
+            errors.append(Error(top, item_line, "import",
                                 "one import of each file; the same file is listed twice",
                                 "remove the repeated import"))
             continue
@@ -380,7 +385,8 @@ def _import_path_errors(text: str, root: Path, folder: Path) -> tuple[str, list[
         return "", [(f"a path that ends with .yaml, not {text!r}",
                      "name the file with .yaml at the end")]
     rel = posixpath.normpath(text)
-    known = {"patterns.yaml", "project.yaml", "exceptions.yaml", "debt.yaml"}
+    known = {"patterns.yaml", "project.yaml", "exceptions.yaml", "debt.yaml",
+             "design_patterns.yaml"}
     if rel in known:
         return "", [(f"a pattern file other than {rel!r}",
                      f"import a file with patterns, not {rel}")]
@@ -402,7 +408,8 @@ def _import_path_errors(text: str, root: Path, folder: Path) -> tuple[str, list[
 
 def _check_entries(root: Path, folder: Path, errors: list[Error]) -> None:
     """Only the files and folders of the contract may sit in .lekalo14."""
-    allowed_files = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml"}
+    allowed_files = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml",
+                     "design_patterns.yaml"}
     allowed_dirs = {"patterns", "validators", "helpers"}
     for entry in sorted(folder.iterdir(), key=lambda p: p.name):
         if entry.is_symlink():
@@ -444,7 +451,7 @@ def _check_pattern_entries(root: Path, folder: Path, errors: list[Error]) -> Non
 def _check_unread(root: Path, folder: Path, errors: list[Error], read_files: set[str]) -> None:
     """A YAML file nobody reads is an error: no rule may lie there unread."""
     known = {".lekalo14/project.yaml", ".lekalo14/patterns.yaml",
-             ".lekalo14/exceptions.yaml", ".lekalo14/debt.yaml"}
+             ".lekalo14/exceptions.yaml", ".lekalo14/debt.yaml", DESIGN_FILE}
     for path, is_symlink in walk_lekalo14(folder, ".yaml"):
         if is_symlink or not path.is_file():
             continue
@@ -470,6 +477,8 @@ def _build_config(root: Path, folder: Path, raw: dict[str, object],
             return None, errors
     config, errors = _read_patterns(config, pattern_sources, root, errors, origin, validate,
                                      cache or Cache())
+    if not errors:
+        config.designs = read_designs(raw.get("designs", ()), config.patterns, errors)
     if "exceptions.yaml" in raw:
         config, errors = _read_keyed(config, "exceptions", raw["exceptions.yaml"], root, errors)
     if "debt.yaml" in raw:

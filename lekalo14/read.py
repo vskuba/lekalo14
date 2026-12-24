@@ -25,6 +25,7 @@ class Error:
     system: bool = False
     raw: bool = False
     line_rule: bool = False
+    group: tuple = ()  # (whose, what to do, [(path, text)]): printed together by grouped()
 
     def __str__(self) -> str:
         if self.raw:

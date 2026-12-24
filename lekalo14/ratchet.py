@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 
 from .colour import _one_line
 from .config import Config, _code_hash, bad_literal, bad_rest, config_read
+from .design import design_errors, design_facts, design_losses, grouped
 from .files import (_contentless_paths, _owner, files_file_write, git_env,
                     git_run, list_files, matching_patterns)
 from .read import Error, _text_of_bytes
@@ -342,6 +343,7 @@ def _rules_content(config: Config) -> str:
         "exceptions": exceptions,
         "debt": debt,
         "code": code,
+        "designs": sorted(design_facts(config.designs)),
     }
     return json.dumps(body, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False)
@@ -576,13 +578,19 @@ def _broken_now(root: Path, names: list[str], old: Config, now: Config) -> list[
     checks = []
     for config in (old, now):
         infos, errors = assign(root, names, config)
-        checks.append((*_parallel_place_checks(root, infos, config, Cache())[:1], errors))
+        cache = Cache()
+        found = _parallel_place_checks(root, infos, config, cache)[0]
+        if old.designs != now.designs:
+            infos = assign(root, list_files(root)[0], config, cache)[0]
+            found = found + design_errors(infos, config)
+        checks.append((found, errors))
     known = {str(error) for error in (*checks[1][0], *checks[1][1])}
     known_debt = {(file, name) for book in (old.debt, old.exceptions)
                   for file, entries in book.items() for name in entries}
     earlier = sorted((*checks[0][0], *checks[0][1]), key=lambda error: (error.file, error.line))
-    return [repair(error, old) for error in earlier
-            if str(error) not in known and (error.file, error.name) not in known_debt]
+    return grouped([error for error in earlier
+                    if str(error) not in known and (error.file, error.name) not in known_debt],
+                   lambda error: repair(error, old))
 
 
 def broken_patterns(errors: list[Error], config: Config) -> list[str]:
@@ -617,7 +625,7 @@ def _same_description(old: Config, now: Config) -> bool:
     return (old.format == now.format and old.profile == now.profile
             and old.timeout == now.timeout and old.patterns == now.patterns
             and old.ignore == now.ignore and old.exceptions == now.exceptions
-            and old.debt == now.debt)
+            and old.debt == now.debt and old.designs == now.designs)
 
 
 def _base_unreadable(result: RatchetResult, ref: str, errors, explicit: bool,
@@ -1196,6 +1204,7 @@ def _extra_losses(old: Config, now: Config,
     losses.extend(_debt_losses(old, now))
     losses.extend(_ignore_losses(old, now))
     losses.extend(_setting_losses(old, now))
+    losses.extend(_design_losses(old, now))
     return losses, weak
 
 
@@ -1358,6 +1367,13 @@ def _setting_losses(old: Config, now: Config) -> list[Loss]:
     return losses
 
 
+def _design_losses(old: Config, now: Config) -> list[Loss]:
+    """A design pattern that demands less than before."""
+    return [Loss(file, line, detail, "the design patterns as they were",
+                 "put the line back, or ask a person to consent")
+            for file, line, detail in design_losses(old.designs, now.designs)]
+
+
 def _fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
@@ -1408,14 +1424,14 @@ def summary(root: Path, base: str | None = None) -> str:
 
 
 PUT_BACK = "Keep the rule: put it back into .lekalo14/ and fix the files that break it."
-MOST_BROKEN = 10
+MOST_SHOWN = 10
 
 
 def _keep(change: list[str], broken: list[str]) -> tuple[str, list[str]]:
     """The first way with its example: the lines to put back and what to do in the files."""
     gone = [line[2:] for line in change if line.startswith("- ")]
     files = [line[len("BEFORE, "):-1] for line in change if line.startswith("BEFORE, ")]
-    if len(files) == 1 and 0 < len(gone) <= MOST_BROKEN:
+    if len(files) == 1 and 0 < len(gone) <= MOST_SHOWN:
         end = change.index("") if "" in change else len(change)
         first = f"Keep the rule. Put the lines marked + back into {files[0]}:"
         fix = ["", *(f"   {'+' + line[1:] if line.startswith('- ') else line}"
@@ -1423,11 +1439,9 @@ def _keep(change: list[str], broken: list[str]) -> tuple[str, list[str]]:
     else:
         first, fix = "Keep the rules: put them back as in BEFORE below.", []
     if broken:
-        fix += ["   Then fix the files:" if len(broken) > 1 else "   Then fix the file:", "",
-                *(f"   {line}" for line in broken[:MOST_BROKEN])]
-        if len(broken) > MOST_BROKEN:
-            fix.append(f"   and {len(broken) - MOST_BROKEN} more")
-        fix.append("")
+        many = sum(bool(line) and not line.endswith(":") for line in broken) > 1
+        fix += [f"   Then fix the {'files' if many else 'file'}:", "",
+                *(f"   {line}".rstrip() for line in broken), ""]
     return first, fix
 
 

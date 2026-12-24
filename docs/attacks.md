@@ -81,6 +81,8 @@ exactly these rules: any later change of .lekalo14/ needs a new one.
 | 32 | two validators or helpers with the same last name in different folders | each is a separate module and a separate name with its folder; both run, and messages show the whole path |
 | 33 | a validator or helper path with `..`, an absolute path, a gap, a `.py` suffix or a symbolic link | an error at the pattern line or at the link; the file is not loaded and a name found only in a subfolder tells the full path to write |
 | 34 | moving a validator or helper into a folder, with or without changing its text | the same text with the matching pattern name is no loss and keeps the permission code; changed text is the usual `text changed` loss; a validator that only follows a moved helper by its import path is not a loss |
+| 35 | making a file unnecessary: `name` becomes `name?`, leaves the list, or gets another name after `\|`; the design pattern is deleted, renamed and softened, or moved to an imported file and softened | each demand of a design pattern is a rule of the lock; one that is gone is a loss, and a design pattern under another name counts only when it demands everything the old one did |
+| 36 | joining the copies: a pattern without the common gap is added to the list, or the gap leaves the `files` of one pattern, so that a file of one copy answers for another | the gaps that tell the copies apart are a rule of the lock too: `its copies are no longer told apart by channel` |
 
 The phase-one error of row 21 cannot run when the false folder already
 runs in its place; it catches the folder on the developer's machine, in the

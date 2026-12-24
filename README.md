@@ -303,6 +303,40 @@ A validator or helper may live in a subfolder of its folder: its name is the pat
 `.py`, for example `validators: [integration/callback_signed]`, and a validator imports a
 helper with `from ..helpers.integration.text_clean import text_clean`.
 
+## Design patterns: files that stand together
+
+A pattern says where one file lies and how it is named. A design pattern says which files
+belong together. It stands in `.lekalo14/design_patterns.yaml`, and its names are the
+patterns of `patterns.yaml`:
+
+```yaml
+channel:
+  description: One way to reach a person
+  patterns:
+    - sender                 # exactly one
+    - template+              # one or more
+    - webhook | polling      # at least one of them
+    - settings?              # one or none; name* is any number
+```
+
+The AI begins a new channel with a single file, `channels/sms/settings.py`, and the check
+answers with all the others:
+
+```text
+channel sms, create these files in channels/sms/:
+    sender.py           Sends one message
+    webhook.py          Receives the answer of the service
+    or polling.py       Asks the service for the answer
+    {name}_template.py  The text of one message
+```
+
+Nothing more has to be written: every `files` of these patterns has the gap `{channel}`,
+so `sms` and `mail` are two copies, each with files of its own. A name in the list may be
+another design pattern.
+
+lekalo14 looks after the architecture: the place, the name and the whole set of files. What
+the code inside does is the work of your tests.
+
 ## Built-in validators
 
 Three validators ship inside the package; a pattern asks them by the

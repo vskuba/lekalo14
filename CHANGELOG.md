@@ -2,6 +2,13 @@
 
 A change that finds less is named first.
 
+## 1.2.0
+
+- Design patterns: `.lekalo14/design_patterns.yaml` says which patterns stand together and
+  how many files of each (`name`, `name?`, `name+`, `name*`, `a | b`). The first file of a new
+  copy names all the files that are missing. The lock keeps these rules like all others.
+- Every broken file is listed under `Then fix the files`; the list no longer ends after ten.
+
 ## 1.1.0
 
 - `import` in `.lekalo14/patterns.yaml` lists pattern files; it may stand anywhere in the
