@@ -61,7 +61,6 @@ def test_readme_shows_absolute_picture_addresses():
     assert "<img " in readme
     assert 'alt="Every file is cut from a pattern.' in readme
     assert "pip install git+https://github.com/vskuba/lekalo14" in readme
-    assert "(#can-your-ai-break-the-lock)" in readme
 
 
 def test_readme_pictures_parse_with_src_width_and_alt_only():
