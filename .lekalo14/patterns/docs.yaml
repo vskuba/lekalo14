@@ -18,6 +18,20 @@ picture:
   files: "docs/img/{name}.svg"
   anywhere:
     not_contain: ["*<script*", "*<foreignObject*", "*href=*", "*@import*"]
+drawing_light:
+  description: The picture for the light theme
+  files: "docs/img/{picture}-light.svg"
+  except: "docs/img/*-phone-light.svg"
+drawing_dark:
+  description: The picture for the dark theme
+  files: "docs/img/{picture}-dark.svg"
+  except: "docs/img/*-phone-dark.svg"
+drawing_phone_light:
+  description: The narrow picture for the light theme
+  files: "docs/img/{picture}-phone-light.svg"
+drawing_phone_dark:
+  description: The narrow picture for the dark theme
+  files: "docs/img/{picture}-phone-dark.svg"
 release:
   description: The release to PyPI, which waits for a person
   files: ".github/workflows/release.yml"

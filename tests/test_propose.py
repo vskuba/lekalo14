@@ -70,7 +70,8 @@ def test_lines_take_a_label_only_when_it_stands_in_nine_of_ten(tmp_path):
 def test_propose_files_returns_only_the_folder(tmp_path):
     """Init writes .lekalo14 only; the test is optional and comes by hand."""
     out = propose_files(tmp_path)
-    assert set(out) == {".lekalo14/project.yaml", ".lekalo14/patterns.yaml"}
+    assert set(out) == {".lekalo14/project.yaml", ".lekalo14/patterns.yaml",
+                        ".lekalo14/design_patterns.yaml"}
 
 def test_patterns_yaml_reads_back_with_new_fields_and_comments_above(tmp_path):
     """Counts stand on their own comment lines; quotes keep a line requirement a value."""

@@ -37,6 +37,7 @@ def propose_files(root):
     return {
         '.lekalo14/project.yaml': 'format: 1\n',
         '.lekalo14/patterns.yaml': _patterns_yaml(root, patterns),
+        '.lekalo14/design_patterns.yaml': _DESIGN_EXAMPLE,
     }
 
 def _is_check_test(path, text):
@@ -124,6 +125,28 @@ def _patterns_yaml(root, patterns):
     block = _deploy_block(root)
     return body + '\n' + block if body else block
 
+
+_DESIGN_EXAMPLE = '''# Design patterns: which files stand together.
+# A pattern of patterns.yaml says where one file lies. A design pattern says which of them
+# make one whole thing, and how many of each. The first file of a new copy then names all
+# the files that are missing. Write the names of your own patterns and remove the "#".
+#
+# channel:
+#   description: One way to reach a person
+#   patterns:
+#     - sender                 # exactly one
+#     - template+              # one or more
+#     - webhook | polling      # at least one of them
+#     - settings?              # one or none; name* is any number
+#
+# messenger:
+#   description: Everything that reaches a person
+#   patterns:
+#     - channel+               # another design pattern, with everything inside it
+#     - router
+#
+# lekalo14 map channel shows the whole set with the path of each file.
+'''
 
 _DEPLOY_BLOCK = '''# The file that starts lekalo14 at your deploy. Write its path, remove the "#".
 # Then nobody can take the check out of the deploy unnoticed.

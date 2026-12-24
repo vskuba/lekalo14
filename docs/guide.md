@@ -15,7 +15,7 @@ lekalo14 init
 ```
 
 ```text
-wrote: .lekalo14/patterns.yaml, .lekalo14/project.yaml
+wrote: .lekalo14/design_patterns.yaml, .lekalo14/patterns.yaml, .lekalo14/project.yaml
 patterns: 1, files: 1
 debt: 0 old error(s)
 TODO: 1 wait for a person
@@ -92,7 +92,7 @@ lekalo14 check
 ```
 
 ```text
-OK      4 files, 1 pattern, 0 validators, 0.0 s
+OK      5 files, 1 pattern, 0 validators, 0.0 s
 lock    4 rules, no earlier rules: nothing to compare with
 
 warning: .lekalo14:1  ratchet: expected a git history to compare against. Fix: commit something, then check again

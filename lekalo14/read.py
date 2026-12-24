@@ -215,7 +215,7 @@ def _parse_events(events):
     for event in iterator:
         if isinstance(event, (yaml.StreamStartEvent, yaml.DocumentStartEvent)):
             continue
-        if isinstance(event, yaml.DocumentEndEvent):
+        if isinstance(event, (yaml.DocumentEndEvent, yaml.StreamEndEvent)):
             break
         value, _iterator = _build(event, iterator)
         return value

@@ -97,6 +97,32 @@ def test_import_works_in_design_patterns(tmp_path, place):
     assert any("nobody reads it" in str(error) for error in config_read(root)[1])
 
 
+def test_rules_hidden_in_comments_are_lost(tmp_path):
+    """A file with nothing but comments is an empty one, and the lock sees what is gone."""
+    root = _project(tmp_path)
+    path = root / ".lekalo14/design_patterns.yaml"
+    path.write_text("".join(f"# {line}\n" for line in path.read_text().splitlines()))
+    assert _errors(root) == []
+    losses = str(ratchet_result(root, "HEAD").losses)
+    assert "integration is gone" in losses and "api is gone" in losses
+
+
+def test_the_example_of_init_is_right(tmp_path):
+    """Without the "#" the example names only patterns a person still has to write."""
+    from lekalo14.propose import propose_files
+    text = propose_files(tmp_path)[".lekalo14/design_patterns.yaml"]
+    example = re.sub(r"(?m)^# ?", "", text.split("#\n", 1)[1]).rsplit("\n\n", 1)[0]
+    root = tmp_path / "project"
+    (root / ".lekalo14").mkdir(parents=True)
+    names = ("sender", "template", "webhook", "polling", "settings", "router")
+    (root / ".lekalo14/project.yaml").write_text("format: 1\n")
+    (root / ".lekalo14/patterns.yaml").write_text("".join(
+        f"{name}:\n  description: One {name}\n  files: \"channels/{{channel}}/{name}.py\"\n" for name in names))
+    (root / ".lekalo14/design_patterns.yaml").write_text(example)
+    config, errors = config_read(root)
+    assert errors == [] and set(config.designs) == {"channel", "messenger"}
+
+
 def test_the_code_of_consent_fits_one_change_only(tmp_path):
     """A permission for one softer line does not pass another."""
     root = _project(tmp_path)

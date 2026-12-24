@@ -345,6 +345,10 @@ channel: One way to reach a person
   settings?   channels/{channel}/settings.py
 ```
 
+`lekalo14 init` writes the file with this example in comments. A live one is
+[ours](https://github.com/vskuba/lekalo14/blob/master/.lekalo14/design_patterns.yaml):
+every picture on this page is drawn four times, for two themes and two widths.
+
 lekalo14 looks after the architecture: the place, the name and the whole set of files. What
 the code inside does is the work of your tests.
 
@@ -433,6 +437,23 @@ def test_lekalo14():
 ```
 
 The error is seen in every run of the tests.
+
+## Give your project an architecture
+
+An architecture that lives in a document is read once and forgotten. In `.lekalo14/` it is a
+few lines of YAML, and every run of the check compares the project with them.
+
+**A new project.** Write the patterns and the design patterns before the code. The check then
+tells the AI which files are missing, where each one belongs and what it is for, until the
+whole thing stands.
+
+**An old project.** Describe the architecture you want, not the one you have. Every file that
+stands in the wrong place, and every file that is missing, becomes an error with its path. The
+AI repairs them one by one, and the list gets shorter. What has to wait, a person writes into
+`exceptions.yaml` with the reason.
+
+In both cases the AI does not guess: it sees the error, and the error says what to build.
+The lock keeps the architecture afterwards.
 
 The full guide, with the real output of each step, is in
 [docs/guide.md](https://github.com/vskuba/lekalo14/blob/master/docs/guide.md). The [contract](https://github.com/vskuba/lekalo14/blob/master/docs/contract.md) describes

@@ -1,0 +1,11 @@
+# Which files of this package stand together.
+#
+# GitHub shows a picture by the theme and the width of the reader, so every picture of the
+# README is drawn four times. A new picture without one of them is an error that names it.
+drawing:
+  description: One picture of the README, for two themes and two widths
+  patterns:
+    - drawing_light
+    - drawing_dark
+    - drawing_phone_light
+    - drawing_phone_dark

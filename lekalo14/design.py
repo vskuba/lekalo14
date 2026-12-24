@@ -235,7 +235,7 @@ def design_losses(old: dict[str, Design], now: dict[str, Design]) -> list[tuple[
         lost |= {(name, _words(fact)) for fact in gone if fact[0] in ("role", "copy")
                  or not mixed and fact[1] not in without and not (fact[0] == "need" and fact[1] <= without)}
     lost = {(name, text) for name, text in lost
-            if not any((inner, text) in lost for inner in _under(name, old))}
+            if not text or not any((inner, text) in lost for inner in _under(name, old))}
     return [((now.get(name) or old[name]).file, (now.get(name) or old[name]).line,
              f"design pattern {name}{': ' if text else ' is gone'}{text}") for name, text in sorted(lost)]
 
