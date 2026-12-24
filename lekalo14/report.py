@@ -78,6 +78,18 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
     cache = cache or Cache()
     stats = stats if stats is not None else Stats()
     phase1_start = time.perf_counter()
+    if _has_project_python(root):
+        status = _isolation_call("isolation_works")()
+        cache.isolation = status
+        if base is not None:
+            ok, reason = _isolation_state(status)
+            if not ok:
+                return Outcome([Fault(
+                    ".lekalo14", 1, "check",
+                    f"validators need isolation on this machine, and it is not available: {reason}",
+                    "run without --base: the validators would run without isolation")],
+                    [], None, cache, stats, profile or "soft", False,
+                    phase1_start=phase1_start, phase1_end=time.perf_counter())
     config, errors = _config_phase(root, config, cache)
     phase1_end = time.perf_counter()
     profile = profile or (config.profile if config is not None else "soft")
@@ -90,8 +102,10 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
                        phase1_start=phase1_start, phase1_end=phase1_end)
     isolation_note = None
     if _needs_isolation(root, config):
-        status = _isolation_call("isolation_works")()
-        cache.isolation = status
+        status = cache.isolation
+        if status is None:
+            status = _isolation_call("isolation_works")()
+            cache.isolation = status
         ok, reason = _isolation_state(status)
         if not ok:
             if base is not None:
@@ -178,16 +192,22 @@ def _isolation_call(name: str):
     return getattr(isolation, name)
 
 
-def _needs_isolation(root: Path, config: Config) -> bool:
-    """Whether this project can run validator or helper Python at all."""
+def _has_project_python(root: Path) -> bool:
+    """Whether .lekalo14 already holds validator or helper Python files."""
     folder = root / ".lekalo14"
     for kind in ("validators", "helpers"):
-        directory = folder / kind
         try:
-            if any(path.suffix == ".py" for path in directory.iterdir() if path.is_file()):
+            if any(path.suffix == ".py" for path in (folder / kind).iterdir() if path.is_file()):
                 return True
         except OSError:
             continue
+    return False
+
+
+def _needs_isolation(root: Path, config: Config) -> bool:
+    """Whether this project can run validator or helper Python at all."""
+    if _has_project_python(root):
+        return True
     for pattern in config.patterns.values():
         if pattern.get("builtin"):
             continue
