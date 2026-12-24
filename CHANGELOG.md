@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## Unreleased
+## 1.1.0
 
 - `import` in `.lekalo14/patterns.yaml` lists pattern files; it may stand anywhere in the
   file, and examples put it at the top. Each path stays inside `.lekalo14/`, and every
