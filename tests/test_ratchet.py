@@ -4,7 +4,7 @@ import warnings
 
 from lekalo14 import lekalo14_check
 from lekalo14.cli import main
-from lekalo14.ratchet import consent_code, list_checks, ratchet_result, summary
+from lekalo14.ratchet import consent_code, list_checks, ratchet_result
 
 BASE = """tool:
   description: Tools.
@@ -269,9 +269,8 @@ def test_ratchet_summary_counts_sets_not_lengths(tmp_path):
     added = "\n".join(
         f"easy{i}:\n  description: Easy.\n  files: 'easy{i}/**'\n" for i in range(20))
     rewrite(root, "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n" + added)
-    line = summary(root, "HEAD")
-    assert "20 added" in line or "added" in line
-    assert "new patterns:" in line and "easy0: 0 files, demands nothing" in line
+    result = ratchet_result(root, "HEAD")
+    assert result.losses and ("easy0", 0, True) in result.new_patterns
     assert "Search: *" in warning_of(root)
 
 
