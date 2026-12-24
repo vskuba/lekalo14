@@ -51,7 +51,8 @@ the deploy server, where the AI cannot get in.
 pip install git+https://github.com/vskuba/lekalo14
 ```
 
-Python 3.11 or newer; the only dependency is PyYAML. A later release
+Python 3.11 or newer; the only dependency is PyYAML. Linux and macOS work;
+on Windows the command stops in words. A later release
 installs as `pip install lekalo14`. Then:
 
 ```bash

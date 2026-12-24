@@ -19,6 +19,9 @@ def main(argv=None) -> int:
     """Run one command and return its exit code."""
     parser = _parser()
     args = parser.parse_args(argv)
+    if sys.platform == "win32":
+        print("lekalo14: Windows is not supported; use Linux or macOS", file=sys.stderr)
+        return 2
     if args.command == "check" and args.only and args.base is not None:
         print("lekalo14 check: --only cannot be combined with --base: "
               "--only would hide the lock", file=sys.stderr)

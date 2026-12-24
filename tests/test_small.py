@@ -57,3 +57,21 @@ def test_a_python_file_with_a_bom_is_read(tmp_path):
         '  comment:\n    contain: "Search: *"\n',
         {"bom.py": b'\xef\xbb\xbf"""Search: a\n"""\n'})
     assert lekalo14_check(root) == []
+
+
+def test_windows_stops_in_words(tmp_path, monkeypatch):
+    """On Windows every command stops in words and says which systems work."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    for argv in (["check", str(tmp_path)], ["init", str(tmp_path)], ["map"]):
+        code, output = run(argv)
+        assert code == 2, (argv, output)
+        assert "Windows" in output and "Linux" in output and "macOS" in output
+
+
+def test_the_readme_and_classifiers_name_linux_and_macos():
+    """The README and the package classifiers say Linux and macOS."""
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "Linux" in readme and "macOS" in readme and "Windows" in readme
+    project = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    assert "Operating System :: POSIX :: Linux" in project
+    assert "Operating System :: MacOS" in project
