@@ -535,6 +535,10 @@ def _python_span(token, starts: list[int], text: str, docs: set[tuple[int, int]]
     if kind == _STRING:
         start = starts[token.start[0] - 1] + token.start[1]
         end = starts[token.end[0] - 1] + token.end[1]
+        if _FSTRING_START == -1:
+            fstring = _python_fstring_spans(text, start, end)
+            if fstring is not None:
+                return fstring
         quote_start = _python_quote_start(text, start, end)
         quote_end = _python_quote_end(text, start, end)
         if quote_start is None or quote_end is None:
@@ -542,6 +546,84 @@ def _python_span(token, starts: list[int], text: str, docs: set[tuple[int, int]]
         doc = (token.start[0], token.start[1]) in docs
         return Span("comment" if doc else "string", start, end, quote_start, quote_end)
     return None
+
+
+def _python_fstring_spans(text: str, start: int, end: int):
+    """Split a pre-3.12 f-string token into its literal and expression spans."""
+    raw = text[start:end]
+    quote_at = 0
+    while quote_at < len(raw) and raw[quote_at] in "rRbBuUfF":
+        quote_at += 1
+    prefix = raw[:quote_at].lower()
+    if "f" not in prefix or quote_at >= len(raw) or raw[quote_at] not in "\"'":
+        return None
+    quote = raw[quote_at:quote_at + 3] \
+        if raw[quote_at:quote_at + 3] in ('"""', "'''") else raw[quote_at]
+    body_start = start + quote_at + len(quote)
+    body_end = end - len(quote)
+    if body_end < body_start:
+        return None
+    spans = [Span("string", start, body_start, body_start, body_start)]
+    literal_start = body_start
+    index = body_start
+    while index < body_end:
+        if text[index] == "{":
+            if index + 1 < body_end and text[index + 1] == "{":
+                index += 2
+                continue
+            if literal_start < index:
+                spans.append(Span("string", literal_start, index, literal_start, index))
+            close_at, format_at = _python_fstring_field(text, index + 1, body_end)
+            if close_at is None:
+                return None
+            if format_at is not None and format_at + 1 < close_at:
+                spans.append(Span("string", format_at + 1, close_at,
+                                  format_at + 1, close_at))
+            index = close_at + 1
+            literal_start = index
+            continue
+        if text[index] == "}" and index + 1 < body_end and text[index + 1] == "}":
+            index += 2
+            continue
+        index += 1
+    if literal_start < body_end:
+        spans.append(Span("string", literal_start, body_end, literal_start, body_end))
+    spans.append(Span("string", body_end, end, body_end, body_end))
+    return spans
+
+
+def _python_fstring_field(text: str, index: int, end: int):
+    """Find a pre-3.12 f-string field end and its top-level format colon."""
+    depth = 1
+    quote = None
+    format_at = None
+    while index < end:
+        char = text[index]
+        if quote is not None:
+            if char == "\\":
+                index += 2
+                continue
+            if text.startswith(quote, index):
+                index += len(quote)
+                quote = None
+                continue
+            index += 1
+            continue
+        if char in "\"'":
+            quote = text[index:index + 3] \
+                if text[index:index + 3] in ('"""', "'''") else char
+            index += len(quote)
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index, format_at
+        elif char == ":" and depth == 1 and format_at is None:
+            format_at = index
+        index += 1
+    return None, None
 
 
 def _python(text: str) -> Places:
@@ -558,7 +640,9 @@ def _python(text: str) -> Places:
     try:
         for token in tokenize.generate_tokens(io.StringIO(text).readline):
             span = _python_span(token, starts, text, docs)
-            if span is not None:
+            if isinstance(span, list):
+                spans.extend(span)
+            elif span is not None:
                 spans.append(span)
     except (tokenize.TokenError, IndentationError) as exc:
         line = _token_line(exc)
