@@ -133,7 +133,7 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
     ignored = [raw for entry in config.ignore for raw in entry.get("files", [])]
     snapshot = _read_snapshot(root, files, ignored, cache) if len(files) >= 16 else None
     answered: dict[str, list] = {}
-    bad_answered: dict[str, list] = {}
+    bad_answered: dict[str, dict[int, list]] = {}
     started_at: dict[str, float] = {}
     pending = iter(items)
     live: dict = {}
@@ -160,7 +160,7 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                 per_key, bad_faults = future.result()
                 answered.setdefault(name, []).append(
                     (index, {key: one for key, one in per_key}))
-                bad_answered.setdefault(name, []).extend(bad_faults)
+                bad_answered.setdefault(name, {})[index] = bad_faults
                 child.close()
     for name in order:
         shares = [per_key for _index, per_key in sorted(answered[name])]
@@ -168,7 +168,8 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
             for fault in _merge_share(name, key, asks, shares):
                 faults.extend(_validator_faults(fault, key, sources or {},
                                                ambiguous or set()))
-        faults.extend(bad_answered.get(name, []))
+        for index in sorted(bad_answered.get(name, {}), reverse=True):
+            faults.extend(bad_answered[name][index])
         cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
 
 
