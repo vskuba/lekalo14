@@ -227,7 +227,8 @@ project` or `a path inside the project`, and a missing file is `FileNotFoundErro
 The parent answers these reads in the middle of `ask` and `ask_many`, answers texts
 larger than the pipe buffer, limits one line from the child and the number of missing
 reads, and treats rubbish, an endless line, a false id or thousands of missing reads as
-one error without dying. The child keeps what it got in memory for the check.
+one error without dying. The child keeps what it got in memory for the check, and the
+parent keeps its answer in the check's cache, so no project file is read twice.
 
 `Path.is_dir()` and `file.open()` are the only questions about the project that might
 seem to read a folder. The first is answered from the check's own file list, not from

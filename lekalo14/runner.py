@@ -32,6 +32,7 @@ _CHILD_ROOT = ""
 _CHILD_NAMES: list[str] = []
 _CHILD_DIRS: set[str] | None = None
 _CHILD_DIRS_KEY = None
+_PARENT_READ_LOCK = threading.Lock()
 
 
 class _Timeout(Exception):
@@ -51,13 +52,14 @@ class ValidatorChild:
 
     def __init__(self, root: Path, name: str, timeout: int,
                  isolation=None, ignored: list[str] | None = None,
-                 snapshot: tuple[dict, dict] | None = None):
+                 snapshot: tuple[dict, dict] | None = None, cache: Cache | None = None):
         """Remember what the child needs before it is started."""
         self.root = Path(root).resolve()
         self.name = name
         self.timeout = timeout
         self.isolation = isolation
         self.snapshot = snapshot
+        self.cache = cache if cache is not None else Cache()
         self.isolation_ok = True
         self.ignored = []
         for raw in ignored or ():
@@ -330,12 +332,23 @@ class ValidatorChild:
                 "read another file of the project with file.open(path)"))
         if not target.is_file():
             raise _RemoteError(_file_missing(f"{rel}: no such file in the project"))
-        text, fault, _digest = read_data(self.root, canonical)
-        if fault is not None:
-            raise _RemoteError(_view_error(fault.line, fault.expected, fault.fix))
-        if text is None:
-            raise _RemoteError(_file_missing(f"{rel}: no such file in the project"))
-        return text, canonical
+        with _PARENT_READ_LOCK:
+            key = _key(self.root, canonical)
+            if key in self.cache.texts:
+                text, fault = self.cache.texts[key]
+                if fault is not None:
+                    raise _RemoteError(_view_error(fault.line, fault.expected, fault.fix))
+                if text is not None:
+                    return text, canonical
+            text, fault, digest = read_data(self.root, canonical)
+            self.cache.texts[key] = (text, fault)
+            self.cache.hashes[key] = digest
+            self.cache.places.pop(key, None)
+            if fault is not None:
+                raise _RemoteError(_view_error(fault.line, fault.expected, fault.fix))
+            if text is None:
+                raise _RemoteError(_file_missing(f"{rel}: no such file in the project"))
+            return text, canonical
 
     def _kill(self) -> None:
         """Stop the child and reap it so no process is left behind."""

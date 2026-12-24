@@ -147,7 +147,8 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                 child = ValidatorChild(root, name, config.timeout,
                                        isolation=cache.isolation,
                                        ignored=ignored,
-                                       snapshot=snapshot).start()
+                                       snapshot=snapshot,
+                                       cache=cache).start()
                 started_at.setdefault(name, time.perf_counter())
                 live[pool.submit(_judge_one_validator, child, name, samples[name],
                                  share, files, bad_paths)] = (name, share, child, index)
