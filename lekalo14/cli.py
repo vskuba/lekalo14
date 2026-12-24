@@ -25,9 +25,9 @@ def main(argv=None) -> int:
         return 2
     if args.command == "map":
         if args.path and Path(args.path).is_dir():
-            return _map(Path(args.path), None)
-        return _map(Path("."), args.path)
-    root = Path(args.root)
+            return _map(Path(args.path).resolve(), None)
+        return _map(Path(".").resolve(), args.path)
+    root = Path(args.root).resolve()
     if args.command == "init":
         return _init(root, upgrade=args.upgrade)
     return _check(root, args)

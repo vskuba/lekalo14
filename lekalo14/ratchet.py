@@ -104,7 +104,7 @@ def ratchet(root: Path, base: str | None = None) -> list[Fault] | None:
 def ratchet_result(root: Path, base: str | None = None, config: Config | None = None,
                    names: list[str] | None = None, cache=None) -> RatchetResult:
     """Compare the present description with the base and build the losses and code."""
-    root = Path(root)
+    root = Path(root).resolve()
     result = RatchetResult()
     ref = base
     if ref is None:
@@ -154,6 +154,7 @@ class _CatFile:
     def __init__(self, root: Path) -> None:
         """Start the process with the project's git, replacements off."""
         import subprocess
+        root = Path(root).resolve()
         self.proc = subprocess.Popen(
             ["git", "--no-replace-objects", "-C", str(root),
              "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",

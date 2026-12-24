@@ -64,7 +64,7 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
     """The one order: config and phase one, files, requirements, ratchet, filters."""
     if only and base is not None:
         raise ValueError("--only cannot be combined with --base: --only would hide the lock")
-    root = Path(root)
+    root = Path(root).resolve()
     cache = cache or Cache()
     stats = stats if stats is not None else Stats()
     phase1_start = time.perf_counter()
@@ -192,6 +192,7 @@ def lekalo14_report(root, config: Config | None = None, profile: str | None = No
     """Report every fault of a project, in a fresh child when called plain."""
     if only and base is not None:
         raise ValueError("--only cannot be combined with --base: --only would hide the lock")
+    root = Path(root).resolve()
     if config is None and cache is None and names is None and stats is None \
             and expected is None and gitlinks is None:
         faults, _warnings = _report_child(root, profile, only, base)
@@ -427,6 +428,7 @@ def _child_main(root, profile: str | None, only: str | None,
 
 def lekalo14_check(root, profile: str | None = None, only: str | None = None) -> list[str]:
     """One function for the tests: every fault as one complete error string."""
+    root = Path(root).resolve()
     faults, warnings_out = _report_child(root, profile, only, None)
     for message in warnings_out:
         warnings.warn(message, stacklevel=2)
