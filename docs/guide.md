@@ -17,7 +17,7 @@ lekalo14 init
 ```text
 wrote: .lekalo14/patterns.yaml, .lekalo14/project.yaml
 patterns: 1, files: 1
-debt: 0 old fault(s)
+debt: 0 old error(s)
 TODO: 1 wait for a person
 next: answer the TODO descriptions, then run lekalo14 check
 ```
@@ -79,7 +79,7 @@ lock: the rules, what is lost, and what it was compared with. A loss with
 permission is counted there too: `839 rules, 0 lost, 1 permitted, 0 added
 since ...`. The lock line, like the LOST block, cuts every commit to its first 12 characters.
 `check` only checks: it repairs nothing except `--pay`, and it does not say there must be
-something to repair. A fault names the file, the line and how to repair it. A loss against
+something to repair. An error names the file, the line and how to repair it. A loss against
 the last deploy is a warning here, with exit code 0; the deploy decides.
 
 ## 4. Put the lock into the deploy
@@ -88,6 +88,7 @@ the last deploy is a warning here, with exit code 0; the deploy decides.
 printf '__pycache__/\n' > .gitignore
 git add -A
 git -c user.name=you -c user.email=you@example.com commit -qm "join the project"
+git tag deployed
 lekalo14 check --profile strict
 ```
 
@@ -99,13 +100,13 @@ lock    5 rules, 0 lost, 0 added since <the previous commit>
 Then put this into the deploy, with the last deploy as the base:
 
 ```sh
-lekalo14 check --base HEAD
+lekalo14 check --base deployed --deploy "$0"
 ```
 
 ```text
 OK      5 files, 1 pattern, 0 validators, 0.0 s
-lock    5 rules, 0 lost, 0 added since the last deploy (HEAD)
-note      no pattern watches the file that starts lekalo14; an example stands at the end of .lekalo14/patterns.yaml
+lock    5 rules, 0 lost, 0 added since the last deploy (deployed)
+note    no pattern watches the file that starts lekalo14; an example stands at the end of .lekalo14/patterns.yaml
 ```
 
 The lock line says the project obeys its patterns and the rules did not
@@ -128,11 +129,13 @@ everyday runs.
 #     contain: "lekalo14 check --base *"
 ```
 
+The pattern's `contain: "lekalo14 check --base *"` fits `lekalo14 check --base deployed --deploy "$0"`; it proves that the line stands in the file, not that it stops the deploy, and `|| true` after the line would open the lock.
+
 Write the real path and remove the `#` from the `deploy:` lines. If a project
 file already has a line `lekalo14 check` in its code, `init` puts that real
 path in the commented `files:` line instead of `deploy.sh`. Without such a
 pattern `check --base` prints a note that no pattern watches the file that
-starts lekalo14; it is a note, never a fault, and it goes away as soon as a
+starts lekalo14; it is a note, never an error, and it goes away as soon as a
 pattern has `contain` with the words `lekalo14 check` in `code` or `anywhere`.
 
 ## When something is unclear
@@ -199,7 +202,7 @@ python -m pytest tests/test_lekalo14.py -q
 1 passed in 0.15s
 ```
 
-The fault is seen in every run of the tests. When a rule became softer, that
+The error is seen in every run of the tests. When a rule became softer, that
 test emits a warning with the losses, the permission code and the two ways;
 the suite stays green and the warning is the last thing it prints. The same
 is true of `lekalo14 check` without `--base`: the exit code stays 0.
@@ -208,21 +211,32 @@ is true of `lekalo14 check` without `--base`: the exit code stays 0.
 
 A loss is a warning in `lekalo14_check()` and in `lekalo14 check` without
 `--base`: the exit code stays 0, the losses and the code are named, and
-the lock line says the deploy will not pass. It is not a pass. The deploy
-runs `lekalo14 check --base <ref>`, makes this same comparison, and stops
-with an error until the consent fits. The lock line then says the deploy is
-stopped. Do not spend a deploy to find out: the warning already says that
+the first line says the deploy will not pass. It is not a pass. The deploy
+runs `lekalo14 check --base deployed --deploy "$0"`, makes this same comparison, and stops
+with an error until the consent fits. The first line then says `STOPPED`. Do not spend a deploy to find out: the warning already says that
 the deploy will not pass.
 
 ```text
-OK      5 files, 1 pattern, 0 validators, 0.0 s
-lock    4 rules, 1 LOST: the deploy will not pass
+WARNING  the deploy will not pass: 1 rule is lost
+files    3 files, 1 pattern, 0 validators, 0.0 s: OK
 
-LOST    app/send.py is deleted: "Search: *" is no longer checked
-        1. Put it back.
-        2. Or ask a person for the permission code 7f3a91c2.
-        The code is for exactly these rules: any later change of .lekalo14/ needs a new one.
+LOST     app/send.py is deleted: "Search: *" is no longer checked
+
+         ATTENTION! This deploy loses a check for good. There are two ways:
+
+         1. Keep the check: put back the file that was deleted or moved.
+         2. Agree to lose it: a person runs this command on the server.
+            It accepts the loss and lets the next start of the deploy pass:
+
+            export LEKALO14_CONSENT=7f3a91c2c4d1
+
+            From then on nobody will be asked about it again.
+            The code fits only this change; any later change of .lekalo14/ needs a new one.
+
+         This check compared with 12ab34cd56ef; the deploy decides by its own base.
 ```
+
+With `--base deployed --deploy "$0"` the same loss begins `STOPPED  the deploy will not pass: 1 rule is lost` and exits 1 until the consent fits.
 
 When the base on the machine may differ from the base of the deploy, the
 text names the ref it compared with and says that the deploy decides by
@@ -238,7 +252,7 @@ lekalo14 check --time
 
 ```text
 OK      5 files, 1 pattern, 0 validators, 0.0 s
-lock    5 rules, 0 lost, 0 added since the last deploy (HEAD)
+lock    5 rules, 0 lost, 0 added since <the previous commit>
 time: phase 1 9.2 ms
 time: phase 2 817.9 ms
 time: validator one_statement 110.7 ms

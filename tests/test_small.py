@@ -84,7 +84,7 @@ def test_review_doc_sentences_are_corrected():
     readme = (repo / "README.md").read_text(encoding="utf-8")
     contract = (repo / "docs/contract.md").read_text(encoding="utf-8")
     internal = (repo / "docs/internal.md").read_text(encoding="utf-8")
-    assert "note      no pattern watches the file that starts lekalo14" in guide
+    assert "note    no pattern watches the file that starts lekalo14" in guide
     assert "str(file.root / file.path)" in guide
     assert "`check` only checks: it repairs nothing except `--pay`" in guide
     assert "1 passed in 0.15s" in guide
@@ -93,6 +93,6 @@ def test_review_doc_sentences_are_corrected():
     assert "last version that was deployed" not in readme
     assert "last deployed version" not in readme
     assert "Adding a pattern or new files is always free." in contract
-    assert "a fault names its pattern when more than one asks" in contract
+    assert "an error names its pattern when more than one asks" in contract
     assert "built-in validators ship with the installed package" in " ".join(contract.split())
     assert "app/tool.py:1  the value tool is named here" in internal

@@ -16,8 +16,8 @@ validators and helpers; the command writes the debt.
 |---|---|
 | `.lekalo14/project.yaml` | the format number, the profile and the ignored paths |
 | `.lekalo14/patterns.yaml` | the patterns |
-| `.lekalo14/exceptions.yaml` | allowed faults, each with a reason |
-| `.lekalo14/debt.yaml` | old faults; written only by the command |
+| `.lekalo14/exceptions.yaml` | allowed errors, each with a reason |
+| `.lekalo14/debt.yaml` | old errors; written only by the command |
 | `.lekalo14/validators/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts |
 | `.lekalo14/helpers/<name>.py` | one helper: one function of that name, its docstring and no `BAD` |
 | `lekalo14/.lekalo14/` (inside the package) | the system folder: the same shape as a project folder — `project.yaml`, `patterns.yaml`, `validators/`, `helpers/` — shipped with the package and read by the same code |
@@ -27,7 +27,7 @@ one of the two forms, not both. Any other file is an error. The system folder in
 package is the same shape, and it is read by the same code: first the system configuration
 is checked against the project's `.lekalo14/`, before any project file or git history is
 touched, then the project's patterns run. System patterns run first and every matching
-pattern is judged; a project `ignore` or `except` never takes a system fault away. A symbolic link anywhere in
+pattern is judged; a project `ignore` or `except` never takes a system error away. A symbolic link anywhere in
 `.lekalo14/` is an error, both in the present tree and in the base description. There is no `checks.py`,
 no `links.yaml`, no `read.yaml` and no `allowed.yaml`; the package no longer checks links
 between files, tracks which page was read against which file, or keeps permissions in a
@@ -75,8 +75,8 @@ tool:
 
 The place comes first, then `contain` and `not_contain` under it. A field takes one text
 or a list. Required: `description` and `files`. Every pattern is judged with its own
-captures of `{name}`; a fault names its pattern when more than one asks. Contradictory demands are exact: a
-`contain` and a `not_contain` with the same place and the same words are one fault of the
+captures of `{name}`; an error names its pattern when more than one asks. Contradictory demands are exact: a
+`contain` and a `not_contain` with the same place and the same words are one error of the
 two patterns, not of the file, and exceptions and debt cannot silence it. Everything
 lekalo14 reads lies in the project and in the installed package: the linter cannot judge
 an external resource, so it uses none. Two projects that want the same pattern copy it.
@@ -93,7 +93,7 @@ The marks of a comment are taken off before a line is compared: `"""`, `/**`, a 
 A file that cannot be taken apart — an open quote, or Python that does not parse — is one
 error at its line, while `anywhere` still works on the file. A file is taken apart only when a
 line's answer depends on it: when the fixed part of the line is nowhere in the file, the answer
-is known without taking it apart, and a "cannot be taken apart" fault appears only when the
+is known without taking it apart, and a "cannot be taken apart" error appears only when the
 answer needs the places.
 
 ### 2.1 System patterns
@@ -107,7 +107,7 @@ pattern adds its demands to a system pattern; it never takes one away. The `vali
 `.lekalo14/validators/{subject}_{check}.py` with `BAD = *` and `def {subject}_{check}(file):`,
 never `print(*`; a helper is `.lekalo14/helpers/{subject}_{what}.py` with
 `def {subject}_{what}(*`, never `print(*`. A validator or helper written in any other shape
-is a fault of the system pattern, not of the project.
+is an error of the system pattern, not of the project.
 
 ### 2.2 Languages
 
@@ -154,10 +154,10 @@ compared letter for letter.
 A link to a file inside the project is read through and judged like that file. A link to a
 folder and a submodule are owned and counted, but their content is not read. A pattern
 that asks anything of content — `contain`, `not_contain`, or a validator — and owns such
-a path is a fault; a pattern with only `description` and `files` may own it, and the
+a path is an error; a pattern with only `description` and `files` may own it, and the
 checks counted for that path are zero. A path whose content was not read satisfies no
 demand about content. So one condition decides every such path: does the pattern ask
-anything of the content? Without a demand nothing is read and there is no fault — a
+anything of the content? Without a demand nothing is read and there is no error — a
 picture, a font, a file in the wrong encoding, a file with no read rights, a link to a
 folder or a submodule. With a demand the check says what to do in the project:
 
@@ -216,16 +216,16 @@ the child answers for any file of the pattern.
 A one-path BAD is also put in place of every file the pattern judges, in memory and never
 on disk, with the rest of the project visible to `file.open` and `file.files`. If the
 validator answers `True` there, ask the reverse question: put the judged file's text at the
-BAD's own path and folder, as the BAD probe does. A fault there means the validator judges
+BAD's own path and folder, as the BAD probe does. An error there means the validator judges
 the place, not the text, so no door is claimed for this pair. `True` there means the text
-decides, and it is a fault:
+decides, and it is an error:
 `no_secret: has a back door. It lets its own bad example through for
 app/mail_/send.py. Fix: remove the condition that treats this file differently.` If the
-judged file's own text faults at the BAD's home, ask once more with the clean text
+judged file's own text is wrong at the BAD's home, ask once more with the clean text
 `x = 1`; `True` then also means the text decides. A pair where neither text gives `True` at
 the BAD's home is not blamed and is named in `docs/weaknesses.md`. A BAD that maps several files is not put
 in place of project files: it is a small project of its own, and no exact form without
-false faults is known, so it is not guessed. With
+false errors is known, so it is not guessed. With
 `--base`, a changed validator or helper is also asked every BAD of the old version; one
 old BAD it no longer catches is `max_300_lines: the new version is weaker. It no longer
 catches the old bad example 2.` A changed validator or helper that still catches every
@@ -332,13 +332,13 @@ tools/old_/old_import.py:
   "Search: *": removed together with the old import in March
 ```
 
-A fault is named by what the pattern says: the line (`Search: *`, `# owner: *`), the
+An error is named by what the pattern says: the line (`Search: *`, `# owner: *`), the
 validator name, the ownership of the file itself or the pattern field. When several
-patterns judge a file, the fault name carries its pattern, for example
+patterns judge a file, the error name carries its pattern, for example
 `Search: * (pattern tool)` or `tool: Search: *`; exceptions and debt stand per file and
 pattern, so an exception for one never silences another. `debt.yaml` lists
 in place of the reason what exactly is wrong: the text of the forbidden line or the line
-that is missing. A count would let a new fault take the place of a repaired one. An entry
+that is missing. A count would let a new error take the place of a repaired one. An entry
 that nothing needs is an error in both.
 
 A red test can be made green in two ways: repair the code or soften the rule. The second
@@ -364,7 +364,7 @@ Softer is all of this, and each is an error until a person consents:
 | a `contain` or `not_contain` line is gone from any of the four places | that line for the files of the pattern |
 | a validator is gone | that validator for the files of the pattern |
 | a validator or helper text changed or is gone | the old check, with the old and new text fingerprints; adding a `BAD` sample while the rest of the validator is the same is no loss, removing or changing one is |
-| a new exception | the file and the fault it permits |
+| a new exception | the file and the error it permits |
 | debt grew | the new debt |
 | a file is deleted | every demand of that file |
 | `format` is lower | the format itself |
@@ -386,10 +386,10 @@ A file deleted while another file with the same content already exists is a dele
 a rename.
 
 "Before" is what passed the last deploy. The deploy names it with
-`lekalo14 check --base <ref>`. A softening pushed to the main branch without passing that
+`lekalo14 check --base deployed --deploy "$0"`. A softening pushed to the main branch without passing that
 deploy is not "before". Without `--base`, the main branch is the early warning on a
 developer machine: a loss is a warning with the losses, the code and the two
-ways, the lock line says the deploy will not pass, and the exit code stays 0;
+ways, the first line says the deploy will not pass, and the exit code stays 0;
 the answer names the ref it compared with and says that the deploy decides by
 its own base. An unreadable earlier description is an
 error with `--base` and a warning without it. A `--base` that does not exist, or a shallow
@@ -419,12 +419,12 @@ comments (pattern tool)`; a deleted file says `app/send.py is deleted: "Search: 
 longer checked`; the same requirement lost on many files is one line with the number of
 files and the first three.
 
-The warning is the last thing the command and the test print, never folded into a count.
-The command prints the losses as a `LOST` block after the statistics and the faults:
-each loss, then the two ways — put it back, or ask a person for the permission code —
-and the sentence `The code is for exactly these rules: any later change of .lekalo14/
-needs a new one.` In the deploy the lock line says
-`the deploy is stopped` and the command exits 1 until the consent fits.
+The first line says `WARNING` without `--base` and `STOPPED` with it; the statistics follow,
+then the losses in a `LOST` block: each loss, then the two ways — keep the rule or change
+the rules for good with a person's permission code — and the sentence `The code is for
+exactly these rules: any later change of .lekalo14/ needs a new one.` The lock block stays
+whole and last; only notes follow it. In the deploy the first line says `STOPPED` and the
+command exits 1 until the consent fits.
 
 A person puts the code in the server's deploy settings; the deploy passes it as the
 environment variable `LEKALO14_CONSENT`. The linter computes the code again. Spaces around
@@ -452,7 +452,7 @@ the suite stays green. The default base there is the main branch.
 
 | Profile | Fails on | For |
 |---|---|---|
-| `soft` | every new fault of a hard rule; old debt is forgiven, advice is printed as a warning | everyday tests, joining a project |
+| `soft` | every new error of a hard rule; old debt is forgiven, advice is printed as a warning | everyday tests, joining a project |
 | `strict` | everything: debt and advice too | release, CI of a finished project |
 
 When `profile` is omitted, the project's `profile` setting is used, and `soft` when
@@ -474,7 +474,7 @@ any `only`.
 | Command | What it does |
 |---|---|
 | `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing. It ends `patterns.yaml` with a commented deploy pattern, naming a real project file when one already has `lekalo14 check` in its code |
-| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--pay`: removes paid debt from the record |
+| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--deploy <command>` with `--base`: the command the person copies when the deploy stops; refused without `--base`. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper |
 
 ### 7.1 What init finds out by itself
@@ -486,17 +486,19 @@ Nobody writes these files from nothing. `init` proposes, the project corrects.
 2. **Lines**: a beginning that stands in the files of a pattern (`Search: `, `# … — …`,
    `def test_`) becomes a required line under `contain` of its place.
 3. **Threshold**: a proposal needs at least 3 files and must hold for at least 9 of 10; the
-   count is written beside it as a comment (`# 61 of 66`). The rest becomes debt, so `check` passes at once and the list of old faults is ready.
+   count is written beside it as a comment (`# 61 of 66`). The rest becomes debt, so `check` passes at once and the list of old errors is ready.
 4. **Reasons**: a program cannot know why. `description` is written as `TODO`: a person
    writes in its place the entity which this pattern describes. A line that is missing
    becomes debt. The same project gives the same files, byte for byte. What `init` writes
    passes steps 1 to 3 before it is written; otherwise nothing is written.
 5. **Deploy**: a commented example pattern `deploy` stands at the end of `patterns.yaml`;
    without `#` it demands `contain: "lekalo14 check --base *"` in the code of the deploy
-   script. Without such a pattern `check --base` prints the note `no pattern watches the
-   file that starts lekalo14; an example stands at the end of .lekalo14/patterns.yaml`.
-   The note is not a fault and goes away once a pattern has `contain` with the words
-   `lekalo14 check` in `code` or `anywhere`.
+   script. The line `lekalo14 check --base deployed --deploy "$0"` fits that demand. The
+   pattern proves that the line is in the file, not that it stops the deploy; adding `|| true`
+   after that line would open the lock. Without such a pattern `check --base` prints the
+   note `no pattern watches the file that starts lekalo14; an example stands at the end
+   of .lekalo14/patterns.yaml`. The note is not an error and goes away once a pattern has
+   `contain` with the words `lekalo14 check` in `code` or `anywhere`.
 
 ## 8. Formats
 
