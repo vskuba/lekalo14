@@ -131,6 +131,25 @@ def test_a_heavy_caller_keeps_its_children_light(tmp_path):
     assert peak < 150 * 1024 * 1024
 
 
+def test_a_phase_one_fault_stops_before_git(tmp_path, monkeypatch):
+    """A fault in .lekalo14 ends the check before listing files or reading the ratchet."""
+    import lekalo14.ratchet as ratchet
+    import lekalo14.report as report_module
+
+    root = tmp_path / "proj"
+    (root / ".lekalo14").mkdir(parents=True)
+    (root / ".lekalo14/project.yaml").write_text("format: 1\n", encoding="utf-8")
+
+    def stop(*args, **kwargs):
+        """Fail when the check reaches git or the ratchet."""
+        raise AssertionError("phase one fault must stop before git")
+
+    monkeypatch.setattr(report_module, "list_files", stop)
+    monkeypatch.setattr(ratchet, "ratchet_result", stop)
+    outcome = report_module.check_outcome(root)
+    assert outcome.faults and not outcome.checked
+
+
 def _children_of(pid):
     """Direct child pids of one process, or none when it is gone."""
     try:

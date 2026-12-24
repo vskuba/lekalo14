@@ -74,18 +74,15 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
     visible = _visible_errors(errors, profile)
     if visible:
         return Outcome(_sorted(visible), [], config, cache, stats, profile, False,
-                       warnings=_ratchet_warnings(root, base),
                        phase1_start=phase1_start, phase1_end=phase1_end)
     if config is None:
         return Outcome([], [], None, cache, stats, profile, True,
-                       warnings=_ratchet_warnings(root, base),
                        phase1_start=phase1_start, phase1_end=phase1_end)
     if names is None:
         listing = list_files(root)
         names, expected, git_fault = listing
         if git_fault is not None:
             return Outcome([git_fault], [], config, cache, stats, profile, False,
-                           warnings=_ratchet_warnings(root, base),
                            phase1_start=phase1_start, phase1_end=phase1_end,
                            stop_place=".")
         if gitlinks is None:
@@ -143,17 +140,6 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         soft = []
     return Outcome(_sorted(faults), _sorted(soft), config, cache, stats, profile, True, lock,
                    warnings_out, phase1_start, phase1_end)
-
-
-def _ratchet_warnings(root, base) -> list[str]:
-    """The warning of a check that stopped before the ratchet could be read."""
-    from .ratchet import ratchet_result, unreadable_warning, warning_text
-    result = ratchet_result(root, base)
-    if result.status == "lost":
-        return [warning_text(result, may_differ=True)]
-    if result.status == "unreadable-base":
-        return [unreadable_warning(result)]
-    return []
 
 
 def _deploy_watch_note(config) -> str | None:

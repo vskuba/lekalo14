@@ -162,20 +162,20 @@ def code_hash(text):
 
 def test_ratchet_names_a_changed_validator(tmp_path):
     """A validator whose text changed is lost until a person allows it."""
-    patterns = BASE + "  validators: [spot]\n"
+    patterns = BASE + "  validators: [spot_check]\n"
     validator = '''"""Spot."""
 
 BAD = "bad"
 
 
-def spot(file):
+def spot_check(file):
     """Spot."""
     return "bad" if "bad" in file.anywhere else True
 '''
     root = project(tmp_path, patterns, {"tools/x.py": '"""Search: x\nbad\n"""\n',
-                                        ".lekalo14/validators/spot.py": validator})
+                                        ".lekalo14/validators/spot_check.py": validator})
     rewrite(root, patterns)
-    root.joinpath(".lekalo14/validators/spot.py").write_text(
+    root.joinpath(".lekalo14/validators/spot_check.py").write_text(
         validator.replace('return "bad" if "bad" in file.anywhere else True',
                           'return "bad found" if "bad" in file.anywhere else True'))
     assert "validator spot" in warning_of(root)
@@ -183,40 +183,40 @@ def spot(file):
 
 def test_ratchet_adding_a_bad_sample_is_not_a_loss(tmp_path):
     """Adding a BAD sample while the rest of the validator is the same is no loss."""
-    patterns = BASE + "  validators: [spot]\n"
+    patterns = BASE + "  validators: [spot_check]\n"
     validator = '''"""Spot."""
 
 BAD = ["bad"]
 
 
-def spot(file):
+def spot_check(file):
     """Spot."""
     return "bad" if "bad" in file.anywhere or "worse" in file.anywhere else True
 '''
     root = project(tmp_path, patterns, {"tools/x.py": '"""Search: x\n"""\n',
-                                        ".lekalo14/validators/spot.py": validator})
+                                        ".lekalo14/validators/spot_check.py": validator})
     rewrite(root, patterns)
-    root.joinpath(".lekalo14/validators/spot.py").write_text(
+    root.joinpath(".lekalo14/validators/spot_check.py").write_text(
         validator.replace('BAD = ["bad"]', 'BAD = ["bad", "worse"]'))
     assert ratchet_result(root, "HEAD").losses == []
 
 
 def test_ratchet_removing_or_changing_a_bad_sample_is_a_loss(tmp_path):
     """Removing or changing a BAD sample is a loss, even with the rest unchanged."""
-    patterns = BASE + "  validators: [spot]\n"
+    patterns = BASE + "  validators: [spot_check]\n"
     validator = '''"""Spot."""
 
 BAD = ["bad"]
 
 
-def spot(file):
+def spot_check(file):
     """Spot."""
     return "bad" if "bad" in file.anywhere or "worse" in file.anywhere else True
 '''
     root = project(tmp_path, patterns, {"tools/x.py": '"""Search: x\n"""\n',
-                                        ".lekalo14/validators/spot.py": validator})
+                                        ".lekalo14/validators/spot_check.py": validator})
     rewrite(root, patterns)
-    root.joinpath(".lekalo14/validators/spot.py").write_text(
+    root.joinpath(".lekalo14/validators/spot_check.py").write_text(
         validator.replace('BAD = ["bad"]', 'BAD = ["worse"]'))
     assert any("validator spot" in loss.detail
                for loss in ratchet_result(root, "HEAD").losses)
@@ -224,7 +224,7 @@ def spot(file):
 
 def test_ratchet_names_a_changed_helper(tmp_path):
     """A helper whose text changed is a loss, just like a validator."""
-    patterns = BASE + "  validators: [spot]\n"
+    patterns = BASE + "  validators: [spot_check]\n"
     validator = '''"""Spot."""
 
 from ..helpers.code_hash import code_hash
@@ -232,7 +232,7 @@ from ..helpers.code_hash import code_hash
 BAD = "bad"
 
 
-def spot(file):
+def spot_check(file):
     """Spot."""
     return "bad" if code_hash(file.text) == "bad" else True
 '''
@@ -244,7 +244,7 @@ def code_hash(text):
     return "bad" if text else "other"
 '''
     root = project(tmp_path, patterns, {"tools/x.py": '"""Search: x\n"""\n',
-                                        ".lekalo14/validators/spot.py": validator,
+                                        ".lekalo14/validators/spot_check.py": validator,
                                         ".lekalo14/helpers/code_hash.py": helper})
     root.joinpath(".lekalo14/helpers/code_hash.py").write_text(helper.replace('"other"', '"other2"'))
     assert "helper code_hash" in warning_of(root)
