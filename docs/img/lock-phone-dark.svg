@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 2620" width="360" height="2620" role="img" aria-label="The file app/send.py has no Search line, and the AI agent deleted the rule instead of adding the line. First question: do the files fit the patterns? If not, the agent fixes the code. Second question: did the rules become weaker? If not, the deploy passes. If they did, the deploy will not pass, and there are two ways: put the rule back and fix the code, or ask a person. The person types the permission code on the server, the lock opens once, and the deploy passes. Four tricks end at a closed lock.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 2620" width="360" height="2620" role="img" aria-label="The file app/send.py has no Search line, and the AI agent deleted the rule instead of adding the line. First question: do the files fit the patterns? If not, the agent fixes the code. Second question: did the rules become weaker? If not, the deploy passes. If they did, the deploy will not pass, and there are two ways: put the rule back and fix the code, or ask a person. The person sees the rule before and after and types the permission code on the server, the rules change for good, and the deploy passes. Four tricks end at a closed lock.">
 <text x="180" y="22" text-anchor="middle" xml:space="preserve" style="font:700 19px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">The AI agent deleted a rule</text>
 <text x="180" y="47" text-anchor="middle" xml:space="preserve" style="font:700 19px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">instead of fixing the code?</text>
 <text x="180" y="74" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">The deploy (release of a new</text>
 <text x="180" y="95" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">version) stops. Only a person</text>
-<text x="180" y="116" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">can allow it.</text>
+<text x="180" y="116" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">can change the rules.</text>
 <rect x="28" y="138" width="328" height="124" rx="10" style="fill:#1D2538;stroke:#7484A5;stroke-width:1.5"/>
 <g transform="translate(40 150) scale(1.083)" style="fill:none;stroke:#EDF1F9;stroke-width:1.57;stroke-linecap:round;stroke-linejoin:round"><rect x="4.500" y="8" width="15" height="12" rx="2.500"/><path d="M12 8V4.600M9.200 12.600v1.400M14.800 12.600v1.400M9.500 17h5M2 12.500v3M22 12.500v3"/><circle cx="12" cy="3.400" r="1.200"/></g>
 <text x="70" y="169.0" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">The AI agent changed the project</text>
@@ -82,8 +82,8 @@
 <rect x="196" y="1348" width="160" height="166" rx="14" style="fill:#3D3120;stroke:#F2BD55;stroke-width:3"/>
 <g transform="translate(240.0 1358) scale(3.0)" style="fill:none;stroke:#F2BD55;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="7.8" r="4"/><path d="M4.5 20.8c0-4 3.2-6.3 7.5-6.3s7.500 2.300 7.500 6.300"/></g>
 <text x="276.0" y="1456.0" text-anchor="middle" xml:space="preserve" style="font:700 15.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#F2BD55">A person decides</text>
-<text x="276.0" y="1478" text-anchor="middle" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">reads the list</text>
-<text x="276.0" y="1497" text-anchor="middle" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">of what is missing</text>
+<text x="276.0" y="1478" text-anchor="middle" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">sees the rule</text>
+<text x="276.0" y="1497" text-anchor="middle" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">before and after</text>
 <path class="wire" d="M196 1431L132 1431" style="fill:none;stroke:#EDF1F9;stroke-width:2;stroke-linecap:round"/>
 <path d="M-8 -5.500L0 0L-8 5.500" transform="translate(132 1431) rotate(180)" style="fill:none;stroke:#EDF1F9;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
 <text x="164" y="1421.0" text-anchor="middle" xml:space="preserve" style="font:700 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">no</text>
@@ -111,8 +111,8 @@
 <path d="M-8 -5.500L0 0L-8 5.500" transform="translate(90 1778) rotate(90)" style="fill:none;stroke:#6FD39F;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
 <g transform="translate(32 1782) scale(4.833)" style="fill:#173A30;stroke:#6FD39F;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round"><rect x="4" y="10.5" width="16" height="11" rx="2.5"/><path d="M12 14.6v3"/><path d="M7.5 10.5V5.8a4.5 4.5 0 0 1 8.8-1.3" style="fill:none"/></g>
 <text x="90" y="1920.0" text-anchor="middle" xml:space="preserve" style="font:700 17px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#6FD39F">The lock is open</text>
-<text x="90" y="1942" text-anchor="middle" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">once, only</text>
-<text x="90" y="1961" text-anchor="middle" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">for this change</text>
+<text x="90" y="1942" text-anchor="middle" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">the rules are</text>
+<text x="90" y="1961" text-anchor="middle" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">changed for good</text>
 <path class="wire" d="M154 1852L196 1852" style="fill:none;stroke:#6FD39F;stroke-width:2;stroke-linecap:round"/>
 <path d="M-8 -5.500L0 0L-8 5.500" transform="translate(196 1852) rotate(0)" style="fill:none;stroke:#6FD39F;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>
 <rect x="198" y="1806" width="158" height="92" rx="10" style="fill:#173A30;stroke:#6FD39F;stroke-width:2.5"/>
@@ -149,7 +149,7 @@
 <text x="54" y="2382" text-anchor="start" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Use an old</text>
 <text x="54" y="2401" text-anchor="start" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">permission code</text>
 <g transform="translate(19 2419) scale(0.833)" style="fill:none;stroke:#FF9094;stroke-width:2.04;stroke-linecap:round;stroke-linejoin:round"><path d="M8.300 3h7.400L21 8.300v7.400L15.700 21H8.300L3 15.700V8.300zM8 12h8"/></g>
-<text x="46" y="2434.0" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#FF9094">it is for another list</text>
+<text x="46" y="2434.0" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#FF9094">it is for another change</text>
 <path class="wire" d="M314 2403L340 2403" style="fill:none;stroke:#FF9094;stroke-width:2;stroke-linecap:round"/>
 <path class="wire" d="M340 2091L340 2518Q340 2528 330 2528L244 2528" style="fill:none;stroke:#FF9094;stroke-width:2;stroke-linecap:round"/>
 <path d="M-8 -5.500L0 0L-8 5.500" transform="translate(244 2528) rotate(180)" style="fill:none;stroke:#FF9094;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"/>

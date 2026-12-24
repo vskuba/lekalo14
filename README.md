@@ -42,7 +42,7 @@ file, the line and what is wrong.
 
 And it cannot cheat :) The easy way is not to repair the code but to make the rule
 weaker. So lekalo14 also compares the rules with the base it is given. If a rule
-is missing, the deploy stops. Only a person can allow it, on the deploy server,
+is missing, the deploy stops. Only a person can change the rules, on the deploy server,
 where the AI cannot get in.
 
 ## Install
@@ -74,7 +74,7 @@ lekalo14 init
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/lock-phone-dark.svg">
   <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/lock-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/lock-dark.svg">
-  <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/lock-light.svg" width="100%" alt="The file app/send.py has no Search line, and the AI agent deleted the rule instead of adding the line. First question: do the files fit the patterns? If not, the agent fixes the code. Second question: did the rules become weaker? If not, the deploy passes. If they did, the deploy will not pass, and there are two ways: put the rule back and fix the code, or ask a person. The person types the permission code on the server, the lock opens once, and the deploy passes. Four tricks end at a closed lock.">
+  <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/lock-light.svg" width="100%" alt="The file app/send.py has no Search line, and the AI agent deleted the rule instead of adding the line. First question: do the files fit the patterns? If not, the agent fixes the code. Second question: did the rules become weaker? If not, the deploy passes. If they did, the deploy will not pass, and there are two ways: put the rule back and fix the code, or ask a person. The person sees the rule before and after and types the permission code on the server, the rules change for good, and the deploy passes. Four tricks end at a closed lock.">
 </picture>
 
 The lock compares the description in the project with the description at the
