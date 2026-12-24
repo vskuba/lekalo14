@@ -209,10 +209,7 @@ def assign(root: Path, names: list[str], config: Config,
                 faults.append(Fault(rel, 1, "files",
                                     "a socket or device has no content to check: replace it with a regular file or remove it",
                                     "", raw=True))
-        if len(competing) > 1:
-            faults.append(Fault(rel, 1, "files", f"one pattern, not {', '.join(competing)}",
-                                "add except to one pattern so it wins"))
-        elif owner is None:
+        if not matches:
             nearest, part = _nearest(rel, config)
             faults.append(Fault(rel, 1, "files", f"one pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))

@@ -1,6 +1,7 @@
 """Judge files against their patterns: four places first, then validators."""
 from __future__ import annotations
 
+import copy
 import os
 import pickle
 import time
@@ -23,7 +24,7 @@ def _validator_names(infos: list[FileInfo], config: Config) -> list[str]:
     """Every validator any owned file may need, in first-seen order."""
     names: list[str] = []
     for info in infos:
-        if info.owner is None or info.text is None or info.symlink_out:
+        if not info.matches or info.text is None or info.symlink_out:
             continue
         for name, _captures in info.matches:
             for ask in config.patterns.get(name, {}).get("validators", []):
@@ -41,7 +42,7 @@ def _probe_run(child, name: str, samples):
 def _place_workers(infos: list[FileInfo]) -> int:
     """One process per processor, only when the files to judge pay for the fork."""
     active = [info for info in infos
-              if info.owner is not None and info.text is not None and not info.symlink_out]
+              if info.matches and info.text is not None and not info.symlink_out]
     total = sum(len(info.text or "") for info in active)
     if len(active) < 40 or total < 200_000:
         return 1
@@ -115,20 +116,22 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
     cache = cache or Cache()
     faults, hits, pending = _parallel_place_checks(root, infos, config, cache)
     cache.places.clear()  # parsed trees are only needed while places are judged
-    asks, order = _collect_asks(pending, config)
+    asks, order, sources = _collect_asks(pending, config)
     if not order:
         return faults, hits, []
     by_name: dict[str, list] = {}
     for key in order:
         by_name.setdefault(key[0], []).append((key, asks[key], dict(key[1])))
     files = sorted(info.path for info in infos)
-    _judge_queue(root, config, cache, by_name, files, faults)
+    ambiguous = {info.path for info in infos if _ambiguous(info, config)}
+    _judge_queue(root, config, cache, by_name, files, faults, sources, ambiguous)
     return faults, hits, sorted({key[0] for key in order})
 
 
 def _judge_queue(root: Path, config: Config, cache: Cache,
                  by_name: dict[str, list], files: list[str],
-                 faults: list[Fault]) -> None:
+                 faults: list[Fault], sources: dict | None = None,
+                 ambiguous: set[str] | None = None) -> None:
     """Judge every validator from one queue, at most the shared budget alive.
 
     The longest work goes first (bytes of the files asked about). A heavy
@@ -176,7 +179,9 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
     for name in order:
         shares = [per_key for _index, per_key in sorted(answered[name])]
         for key, asks, _settings in by_name[name]:
-            faults.extend(_merge_share(name, key, asks, shares))
+            for fault in _merge_share(name, key, asks, shares):
+                faults.extend(_validator_faults(fault, key, sources or {},
+                                               ambiguous or set()))
         cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
 
 
@@ -253,19 +258,50 @@ def _place_checks(root: Path, infos: list[FileInfo], config: Config, cache: Cach
     faults: list[Fault] = []
     hits: dict[tuple[str, str], int] = {}
     pending: list[FileInfo] = []
+    contradictions: dict[tuple[str, str, str], set[str]] = {}
     for info in infos:
-        if info.owner is None or info.text is None or info.symlink_out:
+        _find_contradictions(info, config, contradictions)
+        if not info.matches or info.text is None or info.symlink_out:
             continue
         if _judge_matches(root, info, config, cache, hits, faults):
             continue
         pending.append(info)
+    for (place, raw, names), _files in sorted(contradictions.items()):
+        pair = ", ".join(sorted(names))
+        first = config.patterns[sorted(names)[0]]
+        faults.append(Fault(
+            first.get("file", ".lekalo14/patterns.yaml"), first.get("line", 1),
+            "patterns",
+            f"patterns {pair} contradict: {place} contain and not_contain {raw!r}",
+            "remove the contradiction from one pattern and make the rule exact",
+            category="patterns", system=True))
     return faults, hits, pending
+
+
+def _find_contradictions(info: FileInfo, config: Config,
+                         found: dict[tuple[str, str, str], set[str]]) -> None:
+    """Collect exact contain/not_contain pairs of two patterns on one file."""
+    contains: dict[tuple[str, str], set[str]] = {}
+    forbids: dict[tuple[str, str], set[str]] = {}
+    for name, _captures in info.matches:
+        pattern = config.patterns.get(name, {})
+        for req in pattern.get("requirements", []):
+            key = (req["place"], req["gap"].raw)
+            target = forbids if req["never"] else contains
+            target.setdefault(key, set()).add(name)
+    for key in contains.keys() & forbids.keys():
+        for a in contains[key]:
+            for b in forbids[key]:
+                if a != b:
+                    found.setdefault((key[0], key[1], tuple(sorted((a, b)))),
+                                     set()).add(info.path)
 
 
 def _judge_matches(root: Path, info: FileInfo, config: Config, cache: Cache,
                    hits: dict[tuple[str, str], int], faults: list[Fault]) -> bool:
     """Judge every matching pattern's requirements for one file; True when one failed."""
     failed = False
+    multi = _ambiguous(info, config)
     for name, captures in info.matches:
         pattern = config.patterns.get(name, {})
         fatal = False
@@ -275,8 +311,11 @@ def _judge_matches(root: Path, info: FileInfo, config: Config, cache: Cache,
                 continue
             one, hit, stop = _judge_one(root, info, pattern, req, cache, captures)
             for fault in one:
+                if multi and fault.name != pattern["name"]:
+                    fault.name = f"{fault.name} (pattern {name})"
                 fault.system = bool(pattern.get("builtin"))
-                fault.category = "structure"
+                if fault.category != "patterns":
+                    fault.category = "structure"
             faults.extend(one)
             if hit:
                 key = (name, req["gap"].raw)
@@ -307,22 +346,53 @@ def _bind_settings(settings: dict, captures: dict) -> dict:
 def _collect_asks(infos: list[FileInfo], config: Config):
     """Group asks to the files that need them, in first-seen order."""
     asks: dict[tuple[str, tuple[tuple[str, str], ...]], list[tuple[str, str]]] = {}
+    sources: dict[tuple[str, tuple[tuple[str, str], ...]], dict[str, list[str]]] = {}
     order: list[tuple[str, tuple[tuple[str, str], ...]]] = []
     for info in infos:
         asked: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
         for name, captures in info.matches:
             pattern = config.patterns.get(name, {})
             for ask in pattern.get("validators", []):
-                bound = _bind_settings(ask["settings"], captures or info.captures)
+                bound = _bind_settings(ask["settings"], captures)
                 key = (ask["name"], tuple(sorted(bound.items())))
+                if key not in asks:
+                    asks[key] = []
+                    sources[key] = {}
+                    order.append(key)
+                names = sources[key].setdefault(info.path, [])
+                if name not in names:
+                    names.append(name)
                 if key in asked:
                     continue
                 asked.add(key)
-                if key not in asks:
-                    asks[key] = []
-                    order.append(key)
                 asks[key].append((info.path, info.text))
-    return asks, order
+    return asks, order, sources
+
+
+def _ambiguous(info: FileInfo, config: Config) -> bool:
+    """Whether more than one demanding project pattern or more than one demand asks this file."""
+    project = [name for name, _captures in info.matches
+               if not config.patterns.get(name, {}).get("builtin")]
+    demanding = [name for name, _captures in info.matches
+                 if config.patterns.get(name, {}).get("requirements")
+                 or config.patterns.get(name, {}).get("validators")]
+    return len(project) > 1 or len(demanding) > 1
+
+
+def _validator_faults(fault: Fault, key, sources: dict, ambiguous: set[str]) -> list[Fault]:
+    """Name the patterns that asked one validator, once per pattern when ambiguous."""
+    names = sources.get(key, {}).get(fault.file, [])
+    if fault.file not in ambiguous:
+        return [fault]
+    out = []
+    for name in names or ["?"]:
+        one = copy.copy(fault)
+        if not one.name.endswith(f" (pattern {name})"):
+            one.name = f"{one.name} (pattern {name})"
+        if one.raw:
+            one.expected = f"{one.expected} (pattern {name})"
+        out.append(one)
+    return out
 
 
 def _validator_samples(root: Path, validator: str, cache: Cache):

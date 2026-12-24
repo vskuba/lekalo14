@@ -105,11 +105,12 @@ def _report_own(root: Path, names: list[str], config: Config, profile: str,
         names if expected is None else expected, infos, config))
     req_faults, _hits, asked = judge_requirements(root, infos, config, cache)
     for fault in req_faults:
-        fault.category = "structure"
+        if fault.category != "patterns":
+            fault.category = "structure"
     if stats is not None:
         stats.files = len(infos)
-        stats.patterns = len({info.owner for info in infos
-                              if info.owner and not config.patterns[info.owner].get("builtin")})
+        stats.patterns = len({name for info in infos for name, _captures in info.matches
+                              if not config.patterns.get(name, {}).get("builtin")})
         stats.validators = len(asked)
     faults = own_faults + req_faults + list(config.todo_faults)
     faults = _apply_exceptions(faults, config)
@@ -195,13 +196,29 @@ def _sorted(faults: list[Fault]) -> list[Fault]:
     return sorted(faults, key=lambda f: (f.file, f.line, f.name, f.expected))
 
 
+def _fault_entry(entries: dict, name: str):
+    """The exact entry for a fault, or an alias that names its pattern."""
+    if name in entries:
+        return name, entries[name]
+    marker = " (pattern "
+    if name.endswith(")") and marker in name:
+        base, _, pattern = name.rpartition(marker)
+        pattern = pattern[:-1]
+        for alias in (f"{pattern}: {base}", f"pattern {pattern}: {base}",
+                      f"{pattern}/{base}"):
+            if alias in entries:
+                return alias, entries[alias]
+    return None, None
+
+
 def _apply_exceptions(faults: list[Fault], config: Config) -> list[Fault]:
-    """Exceptions take faults away, one per file and fault name; unused ones error."""
+    """Exceptions take faults away, one per file, pattern and fault name; unused ones error."""
     kept: list[Fault] = []
     used: set[tuple[str, str]] = set()
     for fault in faults:
-        if not getattr(fault, "system", False) and fault.name in config.exceptions.get(fault.file, {}):
-            used.add((fault.file, fault.name))
+        name, entry = _fault_entry(config.exceptions.get(fault.file, {}), fault.name)
+        if not getattr(fault, "system", False) and entry is not None:
+            used.add((fault.file, name))
             continue
         kept.append(fault)
     for file, entries in config.exceptions.items():
@@ -224,10 +241,10 @@ def _apply_debt(faults: list[Fault], config: Config, profile: str):
     kept: list[Fault] = []
     used: set[tuple[str, str, str]] = set()
     for fault in faults:
-        entry = config.debt.get(fault.file, {}).get(fault.name)
+        name, entry = _fault_entry(config.debt.get(fault.file, {}), fault.name)
         if not getattr(fault, "system", False) and entry is not None \
                 and entry[0] == fault_value(fault):
-            used.add((fault.file, fault.name, fault_value(fault)))
+            used.add((fault.file, name, fault_value(fault)))
             if profile == "soft":
                 continue
         kept.append(fault)

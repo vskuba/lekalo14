@@ -57,6 +57,7 @@ class RatchetResult:
     losses: list[Loss] = field(default_factory=list)
     faults: list[Fault] = field(default_factory=list)
     new_patterns: list[tuple[str, int, bool]] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
     summary: str = ""
     code: str | None = None
 
@@ -274,7 +275,7 @@ def _rules_content(config: Config) -> str:
     for name in sorted(config.patterns):
         pattern = config.patterns[name]
         requirements = sorted(
-            (req["place"], bool(req["never"]), str(req["gap"]))
+            (req["place"], bool(req["never"]), req["gap"].raw)
             for req in pattern.get("requirements", []))
         validators = sorted(
             (ask["name"], sorted((str(key), str(value))
@@ -283,14 +284,14 @@ def _rules_content(config: Config) -> str:
         patterns.append({
             "name": pattern["name"],
             "description": str(pattern.get("description", "")),
-            "files": [str(path) for path in pattern.get("files", [])],
-            "except": [str(path) for path in pattern.get("except", [])],
+            "files": [path.raw for path in pattern.get("files", [])],
+            "except": [path.raw for path in pattern.get("except", [])],
             "requirements": requirements,
             "validators": validators,
             "builtin": bool(pattern.get("builtin")),
         })
     ignore = sorted(
-        ([str(path) for path in entry.get("files", [])],
+        ([path.raw for path in entry.get("files", [])],
          str(entry.get("description", "")))
         for entry in config.ignore)
     exceptions = sorted(
@@ -309,7 +310,8 @@ def _rules_content(config: Config) -> str:
             for path in sorted(base.rglob("*")):
                 if path.is_file():
                     rel = path.relative_to(base).as_posix()
-                    files.append([rel, hashlib.sha256(path.read_bytes()).hexdigest()])
+                    files.append([f"{folder}/{rel}",
+                                  hashlib.sha256(path.read_bytes()).hexdigest()])
         code.extend(files)
     body = {
         "format": config.format,
@@ -585,6 +587,7 @@ def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
     result.after = len(now.checks)
     result.added = len(now.checks - base.checks)
     result.new_patterns = _new_patterns(base.config, now.config, now.names)
+    result.notes = _new_pattern_notes(base, now)
     details = [loss.detail for loss in result.losses]
     for path in sorted(set(affected)):
         present = now.demands.get(path)
@@ -647,13 +650,14 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
             now_owners = now.owners.get(target, ())
             missing = [old for old in base_owners if old not in now_owners]
             added = [new for new in now_owners if new not in base_owners]
-            moved = bool(missing and added)
+            moved = bool(missing and (added or now_owners))
             lost_here = sorted(base_rules - now_rules)
             for req in lost_here:
                 owner = "" if moved else _req_owner(file, req, base.config)
                 lost.append((target, owner, req))
             if moved:
-                moves.append((target, ", ".join(missing), ", ".join(added),
+                new_names = added or [new for new in now_owners if new not in missing]
+                moves.append((target, ", ".join(missing), ", ".join(new_names),
                               not lost_here))
             elif missing:
                 for old in missing:
@@ -1088,10 +1092,33 @@ def _new_patterns(old: Config, now: Config, present: list[str]) -> list[tuple[st
     for name, pattern in sorted(now.patterns.items()):
         if pattern.get("builtin") or name in old.patterns:
             continue
-        count = sum(1 for rel in present if _owner(rel, now)[0] == name)
+        count = sum(1 for rel in present
+                    if any(owner == name for owner, _pattern, _captures
+                           in matching_patterns(rel, now)))
         empty = not pattern.get("requirements") and not pattern.get("validators")
         found.append((name, count, empty))
     return found
+
+
+def _new_pattern_notes(base: Snapshot, now: Snapshot) -> list[str]:
+    """Notes for empty patterns that now give old unowned files a pattern."""
+    notes = []
+    for name, pattern in sorted(now.config.patterns.items()):
+        if pattern.get("builtin"):
+            continue
+        if pattern.get("requirements") or pattern.get("validators"):
+            continue
+        covered = []
+        for rel in now.names:
+            if rel not in base.names or base.owners.get(rel, ()):
+                continue
+            if name in now.owners.get(rel, ()):
+                covered.append(rel)
+        if covered:
+            notes.append(
+                f"pattern {name} now covers files that had no pattern and demands "
+                f"nothing: {', '.join(sorted(covered))}")
+    return notes
 
 
 def _unreadable(ref: str, reason: str) -> Fault:
@@ -1112,6 +1139,8 @@ def warning_text(result: RatchetResult, stopped: bool = False,
     lines = [f"{first}: the rules became softer than at the last deploy ({_short_ref(result.ref)})."]
     for loss in result.losses:
         lines.append(f"  {loss.detail}")
+    for note in result.notes:
+        lines.append(f"  {note}")
     lines.extend([
         "  1. Put it back.",
         f"  2. Or ask a person for the permission code {result.code}.",

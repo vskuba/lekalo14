@@ -10,9 +10,11 @@ from pathlib import Path
 from dataclasses import dataclass
 
 from .config import Fault, config_read
-from .files import (Cache, _contentless_paths, _owner, assign, git_run, list_files)
+from .files import (Cache, _contentless_paths, _owner, assign, git_run,
+                    list_files, matching_patterns)
 from .ratchet import _count, _short_ref
-from .report import Stats, check_system_config, fault_value, lekalo14_report
+from .report import (Stats, _fault_entry, check_system_config, fault_value,
+                     lekalo14_report)
 
 @dataclass
 class Lock:
@@ -108,6 +110,8 @@ def _finish_check(faults: list[Fault], soft: list[Fault], profile: str, lock,
     head = _first_line(faults, stats, start, end)
     if lock is not None:
         head += "\n" + _lock_line(lock, args.base is not None)
+        for note in lock.result.notes:
+            head += f"\nnote      {note}"
         for name, count, empty in lock.result.new_patterns:
             tail = ", demands nothing" if empty else ""
             head += f"\nnote      new pattern {name}: {_count(count, 'file')}{tail}"
@@ -199,7 +203,7 @@ def _forgiven_by_debt(fault: Fault, config) -> bool:
     """Whether soft debt forgives exactly this fault."""
     if getattr(fault, "system", False):
         return False
-    entry = config.debt.get(fault.file, {}).get(fault.name)
+    _name, entry = _fault_entry(config.debt.get(fault.file, {}), fault.name)
     return entry is not None and entry[0] == fault_value(fault)
 
 
@@ -467,6 +471,15 @@ def _place_only(pattern: dict) -> bool:
     return not pattern.get("requirements") and not pattern.get("validators")
 
 
+def _map_owners(info, config) -> list[str]:
+    """The patterns map counts for one file; single-project files keep the old owner."""
+    projects = [name for name, _captures in info.matches
+                if not config.patterns.get(name, {}).get("builtin")]
+    if len(projects) > 1:
+        return projects
+    return [info.owner] if info.owner else []
+
+
 def _map(root: Path, path: str | None) -> int:
     config, errors = config_read(root)
     if errors or config is None:
@@ -482,18 +495,29 @@ def _map(root: Path, path: str | None) -> int:
                 rel = Path(path).resolve().relative_to(root.resolve()).as_posix()
             except ValueError:
                 pass
-        owner, _captures, competing = _owner(rel, config)
-        if competing:
-            print(f"{path} fits several patterns: {', '.join(sorted(competing))}")
-            return 1
-        if owner is None:
+        matches = matching_patterns(rel, config)
+        if not matches:
             print(f"no pattern for {path}")
             return 1
-        print(f"{path} -> {owner}")
-        _describe_pattern(config.patterns[owner], rel)
+        project = [name for name, pattern, _captures in matches
+                   if not pattern.get("builtin")]
+        demanding = [name for name, pattern, _captures in matches
+                     if pattern.get("requirements") or pattern.get("validators")]
+        if len(project) <= 1 and len(demanding) <= 1:
+            owner, _captures, _competing = _owner(rel, config)
+            print(f"{path} -> {owner}")
+            _describe_pattern(config.patterns[owner], rel)
+            return 0
+        names_of = [name for name, _pattern, _captures in matches]
+        print(f"{path} -> {', '.join(names_of)}")
+        total = 0
+        for name, pattern, _captures in matches:
+            _describe_pattern_named(name, pattern, rel)
+            total += len(pattern.get("requirements", [])) + len(pattern.get("validators", []))
+        print(_fit100(f"demands: {total}"))
         return 0
     for name, pattern in sorted(config.patterns.items()):
-        count = sum(1 for info in infos if info.owner == name)
+        count = sum(1 for info in infos if name in _map_owners(info, config))
         description = " ".join(str(pattern.get("description", "")).split())
         place = " place" if _place_only(pattern) else ""
         print(_fit100(f"{name}: files={count}{place} description={description}"))
@@ -531,6 +555,27 @@ def _shown_ask(ask: dict) -> str:
         return ask["name"]
     settings = ", ".join(f"{key}={value}" for key, value in sorted(ask["settings"].items()))
     return f"{ask['name']} ({settings})"
+
+
+def _describe_pattern_named(name: str, pattern: dict, rel: str) -> None:
+    """One pattern of a file that several patterns judge, with its own name."""
+    names = next(found for found in (gap.match(rel) for gap in pattern["files"])
+                 if found is not None)
+    description = " ".join(str(pattern.get("description", "")).split())
+    print(_fit100(f"pattern {name}: description: {description}"))
+    for requirement in pattern.get("requirements", []):
+        kind = "not_contain" if requirement["never"] else "contain"
+        raw = requirement["gap"].raw
+        try:
+            shown = requirement["gap"].fill(names) or raw
+        except Exception:  # noqa: BLE001
+            shown = raw
+        print(_fit100(f"{name}: {requirement['place']}: {kind} {shown}"))
+    if pattern.get("validators"):
+        print(_fit100(f"{name}: validators: "
+                      f"{', '.join(_shown_ask(ask) for ask in pattern['validators'])}"))
+    if _place_only(pattern):
+        print(_fit100(f"{name}: place only"))
 
 
 def _describe_pattern(pattern: dict, rel: str) -> None:

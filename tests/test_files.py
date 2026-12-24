@@ -1,4 +1,4 @@
-"""files: git listing, exactly one owner, nearest pattern, symlinks."""
+"""files: git listing, matching patterns, nearest pattern, symlinks."""
 import os
 import shutil
 import subprocess

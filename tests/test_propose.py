@@ -236,7 +236,7 @@ def test_generated_names_beside_named_files_stay_in_other(tmp_path):
 
 
 def test_except_for_test_partners_is_the_short_form(tmp_path):
-    """The contract keeps exactly one pattern, so except names only `*_test.py`."""
+    """The proposal keeps one pattern per file, so except names only `*_test.py`."""
     paths = []
     for name in 'abcd':
         code = f'tools/db_/db_{name}.py'
