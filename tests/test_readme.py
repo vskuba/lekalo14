@@ -133,6 +133,39 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
     assert (told.returncode, told.stdout) == (0, asked.group(2))
 
 
+def test_the_architecture_of_the_readme_answers_as_shown(tmp_path):
+    """The plan, the first file of a new project and the errors of an old one are real."""
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    part = readme.split("## Give your project an architecture")[1]
+    patterns, designs = re.findall(r"```yaml\n(.*?)```", part, re.S)[:2]
+    plan, new, old = re.findall(r"```text\n(.*?)```", part, re.S)[:3]
+    whole = ["cart/screen", "cart/rules", "cart/rules_test", "cart/api/add_endpoint", "cart/api/add_schema"]
+    wrong = ["cart/screen", "cart_rules", "cart/rules_test", "cart/api/add_endpoint", "helpers/add_schema"]
+    for name, files, first, shown in (("new", whole, "search/screen", new), ("old", wrong, None, old)):
+        root = tmp_path / name
+        texts = {".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": patterns,
+                 ".lekalo14/design_patterns.yaml": designs, **{f"shop/{one}.py": "x = 1\n" for one in files}}
+        for path, text in texts.items():
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(text, encoding="utf-8")
+        git = ["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@example.com"]
+        for words in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
+            subprocess.run(git + words, check=True)
+        if first:
+            (root / "shop/search").mkdir()
+            (root / f"shop/{first}.py").write_text("x = 1\n", encoding="utf-8")
+        assert _said(root, "map", "feature") == plan
+        answer = re.sub(r"[\d.]+ s\b", "0.1 s", _said(root, "check", "."))
+        assert re.sub(r"since \w+", "", answer) == re.sub(r"since \w+", "", shown)
+
+
+def _said(root, *words):
+    """The output of one lekalo14 command in a project."""
+    return subprocess.run(
+        [sys.executable, "-P", "-c", "from lekalo14.cli import main; raise SystemExit(main())", *words],
+        cwd=root, capture_output=True, text=True, check=False).stdout
+
+
 def test_the_pattern_of_why_judges_place_name_and_size(tmp_path):
     """The few lines under the problem do what the text says: the place, the name, the size."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")

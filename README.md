@@ -441,16 +441,94 @@ The error is seen in every run of the tests.
 ## Give your project an architecture
 
 An architecture that lives in a document is read once and forgotten. In `.lekalo14/` it is a
-few lines of YAML, and every run of the check compares the project with them.
+few lines of YAML, and every run of the check compares the project with them. Here is a
+whole one, a shop made of features.
 
-**A new project.** Write the patterns and the design patterns before the code. The check then
-tells the AI which files are missing, where each one belongs and what it is for, until the
-whole thing stands.
+`.lekalo14/patterns.yaml` says where each file lies and what it is for:
 
-**An old project.** Describe the architecture you want, not the one you have. Every file that
-stands in the wrong place, and every file that is missing, becomes an error with its path. The
-AI repairs them one by one, and the list gets shorter. What has to wait, a person writes into
-`exceptions.yaml` with the reason.
+```yaml
+screen:
+  description: What the person sees
+  files: "shop/{feature}/screen.py"
+rules:
+  description: The decisions of the feature, without the network
+  files: "shop/{feature}/rules.py"
+endpoint:
+  description: Takes a request and gives the answer
+  files: "shop/{feature}/api/{action}_endpoint.py"
+schema:
+  description: The fields of the request and of the answer
+  files: "shop/{feature}/api/{action}_schema.py"
+feature_test:
+  description: Proves the rules
+  files: "shop/{feature}/rules_test.py"
+```
+
+`.lekalo14/design_patterns.yaml` says which files make one whole thing. A design pattern may
+stand inside another one, by its name:
+
+```yaml
+action:
+  description: One action of the API
+  patterns:
+    - endpoint
+    - schema
+
+feature:
+  description: One feature of the shop
+  patterns:
+    - screen?
+    - rules
+    - feature_test
+    - action+                # the design pattern above, one or more
+```
+
+### A new project
+
+Write these two files before the code. `lekalo14 map feature` shows the plan:
+
+```text
+feature: One feature of the shop
+  screen?       shop/{feature}/screen.py
+  rules         shop/{feature}/rules.py
+  feature_test  shop/{feature}/rules_test.py
+  action+: One action of the API
+    endpoint    shop/{feature}/api/{action}_endpoint.py
+    schema      shop/{feature}/api/{action}_schema.py
+```
+
+The AI writes the first file, `shop/search/screen.py`, and the check says what is left:
+
+```text
+ERRORS  4 in 4 files; 9 files, 5 patterns, 0 validators, 0.1 s
+lock    8 rules, 0 lost, 1 added since 96b6b7f2f146
+
+feature search, create these files in shop/search/:
+    api/{action}_endpoint.py  Takes a request and gives the answer
+    api/{action}_schema.py    The fields of the request and of the answer
+    rules.py                  The decisions of the feature, without the network
+    rules_test.py             Proves the rules
+```
+
+### An old project
+
+Describe the architecture you want, not the one you have. Every file in the wrong place and
+every file that is missing becomes an error:
+
+```text
+ERRORS  4 in 4 files; 8 files, 3 patterns, 0 validators, 0.1 s
+lock    5 rules, 0 lost, 0 added since 96b6b7f2f146
+
+shop/cart_rules.py:1  files: expected a pattern; nearest is 'endpoint' ('api' is missing). Fix: add a pattern, or widen the nearest one
+shop/helpers/add_schema.py:1  files: expected a pattern; nearest is 'endpoint' ('{action}_endpoint.py' is missing). Fix: add a pattern, or widen the nearest one
+
+feature cart, create these files in shop/cart/:
+    api/add_schema.py  The fields of the request and of the answer
+    rules.py           The decisions of the feature, without the network
+```
+
+The AI repairs them one by one, and the list gets shorter. What has to wait, a person writes
+into `exceptions.yaml` with the reason.
 
 In both cases the AI does not guess: it sees the error, and the error says what to build.
 The lock keeps the architecture afterwards.
