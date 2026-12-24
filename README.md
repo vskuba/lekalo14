@@ -218,7 +218,19 @@ other:
 
 ### When something is unclear
 
-`lekalo14 map <path>` says which patterns a file has and what they ask.
+`lekalo14 map <path>` says which patterns a file has and what they ask, also
+before the file exists:
+
+```text
+$ lekalo14 map app/payment_/pay.py
+app/payment_/pay.py  2 patterns, 2 demands
+
+python_file: A Python module
+  validators: max_300_lines
+
+payment: A payment module
+  comment: contain: writes_log
+```
 
 ### Optional: check together with your tests
 

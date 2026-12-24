@@ -141,9 +141,10 @@ lekalo14 map app.py
 ```
 
 ```text
-app.py -> other
-description: The app module
-place only
+app.py  1 pattern, 0 demands
+
+other: The app module
+  demands nothing but the place
 ```
 
 **One file, many patterns.** Demands only add up: every pattern that names a

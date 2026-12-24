@@ -227,11 +227,14 @@ payment:
     monkeypatch.chdir(root)
     assert main(["map", "app/payment_/pay.py"]) == 0
     out = capsys.readouterr().out
-    assert "app/payment_/pay.py -> python_file, payment" in out
-    assert "pattern python_file" in out and "pattern payment" in out
-    assert "python_file: comment: contain Search: *" in out
-    assert "payment: text: contain writes_log" in out
-    assert "demands: 2" in out
+    assert out == """app/payment_/pay.py  2 patterns, 2 demands
+
+python_file: Python files.
+  comment: contain: Search: *
+
+payment: Payment files.
+  text: contain: writes_log
+"""
 
 
 def test_two_patterns_are_ambiguous_but_one_pattern_with_a_system_pattern_is_not(tmp_path):

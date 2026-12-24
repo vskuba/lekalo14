@@ -106,12 +106,13 @@ def test_map_for_a_path_says_what_the_file_must_have(tmp_path, capsys, monkeypat
     monkeypatch.chdir(root)
     assert main(["map", "tools/db_/db_new.py"]) == 0
     out = capsys.readouterr().out
-    assert "tools/db_/db_new.py -> tool" in out
-    assert "comment: contain Search: *" in out
-    assert "validators: spot" in out
+    assert out.startswith("tools/db_/db_new.py  1 pattern, ")
+    assert "\ntool: " in out
+    assert "\n  comment: contain: Search: *\n" in out
+    assert "\n  validators: spot\n" in out
     assert all(len(line) <= 100 for line in out.splitlines())
     assert main(["map", "tools/db_/db_read.py"]) == 0
-    assert "-> tool" in capsys.readouterr().out
+    assert "\ntool: " in capsys.readouterr().out
     assert main(["map", "stray.py"]) == 1
     assert "no pattern for stray.py" in capsys.readouterr().out
 

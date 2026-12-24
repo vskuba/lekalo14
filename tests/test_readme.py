@@ -82,8 +82,8 @@ def test_readme_pictures_parse_with_src_width_and_alt_only():
         assert (root / "docs" / "img" / name).is_file(), name
 
 
-def test_the_faults_in_the_readme_are_the_real_answer(tmp_path):
-    """The example with faults is what lekalo14 says about such a project."""
+def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
+    """The examples of check with faults and of map are what lekalo14 says about such a project."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     patterns = re.search(r"```yaml\n(python_file:\n.*?)```", readme, re.S).group(1)
     shown = re.search(r"```text\n( *FAULTS.*?)\n *```", readme, re.S).group(1)
@@ -115,3 +115,8 @@ def test_the_faults_in_the_readme_are_the_real_answer(tmp_path):
     answer = re.sub(r"since [0-9a-f]{12}", "since 199b32fbcb89", answer)
     assert [line.strip() for line in shown.splitlines()] == [
         line.strip() for line in answer.splitlines()], done.stdout
+    asked = re.search(r"```text\n\$ lekalo14 map (\S+)\n(.*?)```", readme, re.S)
+    told = subprocess.run(
+        [sys.executable, "-P", "-c", "from lekalo14.cli import main; raise SystemExit(main())",
+         "map", asked.group(1)], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert (told.returncode, told.stdout) == (0, asked.group(2))

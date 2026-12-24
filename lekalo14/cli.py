@@ -10,7 +10,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 from .config import Fault, config_read
-from .files import (Cache, _contentless_paths, _owner, assign, git_run,
+from .files import (Cache, _contentless_paths, assign, git_run,
                     list_files, matching_patterns)
 from .ratchet import _count, _short_ref
 from .report import (Stats, _fault_entry, check_system_config, fault_value,
@@ -483,6 +483,11 @@ def _fit100(line: str) -> str:
     return line if len(line) <= 100 else line[:99] + "…"
 
 
+def _plural(count: int, word: str) -> str:
+    """The count and the word: 1 pattern, 2 patterns."""
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
 def _place_only(pattern: dict) -> bool:
     """Whether a pattern checks the place only: no lines and no validators."""
     return not pattern.get("requirements") and not pattern.get("validators")
@@ -516,22 +521,15 @@ def _map(root: Path, path: str | None) -> int:
         if not matches:
             print(f"no pattern for {path}")
             return 1
-        project = [name for name, pattern, _captures in matches
-                   if not pattern.get("builtin")]
-        demanding = [name for name, pattern, _captures in matches
-                     if pattern.get("requirements") or pattern.get("validators")]
-        if len(project) <= 1 and len(demanding) <= 1:
-            owner, _captures, _competing = _owner(rel, config)
-            print(f"{path} -> {owner}")
-            _describe_pattern(config.patterns[owner], rel)
-            return 0
-        names_of = [name for name, _pattern, _captures in matches]
-        print(f"{path} -> {', '.join(names_of)}")
-        total = 0
-        for name, pattern, _captures in matches:
-            _describe_pattern_named(name, pattern, rel)
-            total += len(pattern.get("requirements", [])) + len(pattern.get("validators", []))
-        print(_fit100(f"demands: {total}"))
+        shown = [(name, pattern) for name, pattern, _captures in matches
+                 if not (pattern.get("builtin") and _place_only(pattern))]
+        shown = shown or [(name, pattern) for name, pattern, _captures in matches]
+        total = sum(len(pattern.get("requirements", [])) + len(pattern.get("validators", []))
+                    for _name, pattern in shown)
+        print(f"{path}  {_plural(len(shown), 'pattern')}, {_plural(total, 'demand')}")
+        for name, pattern in shown:
+            print()
+            _describe_pattern(name, pattern, rel)
         return 0
     for name, pattern in sorted(config.patterns.items()):
         count = sum(1 for info in infos if name in _map_owners(info, config))
@@ -574,12 +572,12 @@ def _shown_ask(ask: dict) -> str:
     return f"{ask['name']} ({settings})"
 
 
-def _describe_pattern_named(name: str, pattern: dict, rel: str) -> None:
-    """One pattern of a file that several patterns judge, with its own name."""
+def _describe_pattern(name: str, pattern: dict, rel: str) -> None:
+    """What one pattern asks of a file, in the shape of patterns.yaml."""
     names = next(found for found in (gap.match(rel) for gap in pattern["files"])
                  if found is not None)
     description = " ".join(str(pattern.get("description", "")).split())
-    print(_fit100(f"pattern {name}: description: {description}"))
+    print(_fit100(f"{name}: {description}"))
     for requirement in pattern.get("requirements", []):
         kind = "not_contain" if requirement["never"] else "contain"
         raw = requirement["gap"].raw
@@ -587,31 +585,9 @@ def _describe_pattern_named(name: str, pattern: dict, rel: str) -> None:
             shown = requirement["gap"].fill(names) or raw
         except Exception:  # noqa: BLE001
             shown = raw
-        print(_fit100(f"{name}: {requirement['place']}: {kind} {shown}"))
+        print(_fit100(f"  {requirement['place']}: {kind}: {shown}"))
     if pattern.get("validators"):
-        print(_fit100(f"{name}: validators: "
+        print(_fit100(f"  validators: "
                       f"{', '.join(_shown_ask(ask) for ask in pattern['validators'])}"))
     if _place_only(pattern):
-        print(_fit100(f"{name}: place only"))
-
-
-def _describe_pattern(pattern: dict, rel: str) -> None:
-    """What the file must have: lines, forbidden lines and validators."""
-    names = next(found for found in (gap.match(rel) for gap in pattern["files"])
-                 if found is not None)
-    description = " ".join(str(pattern.get("description", "")).split())
-    print(_fit100(f"description: {description}"))
-    for requirement in pattern.get("requirements", []):
-        kind = "not_contain" if requirement["never"] else "contain"
-        raw = requirement["gap"].raw
-        try:
-            shown = requirement["gap"].fill(names) or raw
-        except Exception:  # noqa: BLE001
-            shown = raw
-        print(_fit100(f"{requirement['place']}: {kind} {shown}"))
-    if pattern.get("validators"):
-        print(_fit100(f"validators: {', '.join(_shown_ask(ask) for ask in pattern['validators'])}"))
-    if _place_only(pattern):
-        print("place only")
-
-
+        print("  demands nothing but the place")
