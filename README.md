@@ -334,6 +334,17 @@ Nothing more has to be written: every `files` of these patterns has the gap `{ch
 so `sms` and `mail` are two copies, each with files of its own. A name in the list may be
 another design pattern.
 
+`lekalo14 map channel` shows the whole set before the first file is written:
+
+```text
+channel: One way to reach a person
+  sender      channels/{channel}/sender.py
+  template+   channels/{channel}/{name}_template.py
+  webhook     channels/{channel}/webhook.py
+  or polling  channels/{channel}/polling.py
+  settings?   channels/{channel}/settings.py
+```
+
 lekalo14 looks after the architecture: the place, the name and the whole set of files. What
 the code inside does is the work of your tests.
 

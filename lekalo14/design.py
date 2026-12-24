@@ -267,3 +267,24 @@ def design_lines(name: str, designs: dict[str, Design]) -> list[str]:
     """What map says of one pattern: the design patterns it is a part of."""
     owners = [design.name for design in designs.values() if name in _leaves(design.name, designs)]
     return [f"  part of: {', '.join(owners)}"] if owners else []
+
+
+def design_tree(name: str, config) -> list[str]:
+    """What map says of a design pattern: everything inside it, with the path of each file."""
+    rows: list[tuple[str, str]] = []
+
+    def add(owner: Design, mark: str, deep: int, before: str = "") -> None:
+        rows.append((f"{'  ' * deep}{before}{owner.name}{mark}: {_one_line(owner.description)}", ""))
+        for role in owner.roles:
+            for at, one in enumerate(role.names):
+                before = "or " if at else ""
+                mark = "" if role.mark == "|" else role.mark
+                if one in config.designs:
+                    add(config.designs[one], mark, deep + 1, before)
+                else:
+                    files = " or ".join(path.raw for path in config.patterns[one]["files"])
+                    rows.append((f"{'  ' * (deep + 1)}{before}{one}{mark}", _one_line(files)))
+
+    add(config.designs[name], "", 0)
+    width = max(len(left) for left, path in rows if path)
+    return [f"{left:<{width}}  {path}" if path else left for left, path in rows]

@@ -34,6 +34,15 @@ integration:
   description: One provider
   patterns: [api, callback | redirect, errors]
 '''
+TREE = """\
+integration: One provider
+  api: Talks to the provider
+    manager    pay/{provider}/Api/Manager.php
+    builder+   pay/{provider}/Api/{name}Builder.php
+  callback     pay/{provider}/Callback.php
+  or redirect  pay/{provider}/Redirect.php
+  errors       pay/{provider}/Errors.php
+"""
 FILES = {
     "pay/One/Api/Manager.php": "namespace Pay\\One\\Api;\nuse Base\\Common;\nclass Manager extends Common {\n  function a() { return new CardBuilder(); }\n}\n",
     "pay/One/Api/CardBuilder.php": "namespace Pay\\One\\Api;\nuse Base\\Common;\nclass CardBuilder extends Common {}\n",
@@ -114,6 +123,16 @@ def test_map_says_the_design_pattern_of_a_file(tmp_path, capsys, monkeypatch):
     assert main(["map", "pay/New/Callback.php"]) == 0
     shown = capsys.readouterr().out
     assert "part of: integration" in shown
+
+
+def test_map_shows_a_design_pattern_as_a_tree(tmp_path, capsys, monkeypatch):
+    """Nested patterns, marks, a choice and the paths, before any file exists."""
+    root = _project(tmp_path, clean=True)
+    monkeypatch.chdir(root)
+    assert main(["map", "integration"]) == 0
+    assert capsys.readouterr().out == TREE
+    assert main(["map"]) == 0
+    assert "shows a design pattern as a tree: api, integration" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("old, new, word", [

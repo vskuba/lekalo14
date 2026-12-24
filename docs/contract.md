@@ -629,7 +629,7 @@ any `only`.
 |---|---|
 | `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing. It ends `patterns.yaml` with a commented deploy pattern, naming a real project file when one already has `lekalo14 check` in its code |
 | `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--deploy <command>` with `--base`: the command the person copies when the deploy stops; refused without `--base`. `--pay`: removes paid debt from the record |
-| `lekalo14 map [path]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper |
+| `lekalo14 map [path or design pattern]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper; for the name of a design pattern: the tree of everything inside it with the paths |
 
 ### 7.1 What init finds out by itself
 

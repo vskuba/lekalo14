@@ -7,6 +7,7 @@ A change that finds less is named first.
 - Design patterns: `.lekalo14/design_patterns.yaml` says which patterns stand together and
   how many files of each (`name`, `name?`, `name+`, `name*`, `a | b`). The first file of a new
   copy names all the files that are missing. The lock keeps these rules like all others.
+  `lekalo14 map <design pattern>` shows it as a tree with the paths, before the first file.
 - Every broken file is listed under `Then fix the files`; the list no longer ends after ten.
 - An imported file may lie directly in `.lekalo14/`; before, only one in a folder was accepted.
 

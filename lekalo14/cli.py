@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .colour import _one_line, say
 from .config import Error, config_read
-from .design import design_lines, grouped
+from .design import design_lines, design_tree, grouped
 from .files import (Cache, WriteRefused, assign, files_file_remove,
                     files_file_write, git_run, list_files, matching_patterns)
 from .ratchet import PUT_BACK, _count, _short_ref
@@ -509,6 +509,10 @@ def _map(root: Path, path: str | None) -> int:
         return 1
     names, _expected, _error = list_files(root)
     infos, _own = assign(root, names, config)
+    if path in config.designs:
+        for line in design_tree(path, config):
+            _out(line)
+        return 0
     if path:
         rel = path
         if Path(path).is_absolute():
@@ -542,6 +546,8 @@ def _map(root: Path, path: str | None) -> int:
         _out(_fit100(f"{name}: design pattern of {roles}"))
     _map_unused(root, config)
     _out("hint: lekalo14 map <path> says which pattern a path belongs to")
+    if config.designs:
+        _out(f"hint: lekalo14 map <name> shows a design pattern as a tree: {', '.join(config.designs)}")
     return 0
 
 
