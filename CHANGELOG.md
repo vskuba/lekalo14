@@ -8,6 +8,7 @@ A change that finds less is named first.
   how many files of each (`name`, `name?`, `name+`, `name*`, `a | b`). The first file of a new
   copy names all the files that are missing. The lock keeps these rules like all others.
 - Every broken file is listed under `Then fix the files`; the list no longer ends after ten.
+- An imported file may lie directly in `.lekalo14/`; before, only one in a folder was accepted.
 
 ## 1.1.0
 

@@ -76,11 +76,12 @@ def test_the_marks_count_the_files(tmp_path, mark, count, wrong):
     assert bool(_errors(root)) is wrong
 
 
-def test_import_works_in_design_patterns(tmp_path):
-    """The same `import`, and the same error for a file nobody reads."""
-    root = _project(tmp_path, design="import:\n  - pay/design.yaml\n")
-    (root / ".lekalo14/pay").mkdir()
-    (root / ".lekalo14/pay/design.yaml").write_text(_column(DESIGN))
+@pytest.mark.parametrize("place", ["pay/design.yaml", "design.yaml"])
+def test_import_works_in_design_patterns(tmp_path, place):
+    """The same `import`, in a folder and beside the main file; a file nobody reads is an error."""
+    root = _project(tmp_path, design=f"import:\n  - {place}\n")
+    (root / ".lekalo14" / place).parent.mkdir(exist_ok=True)
+    (root / ".lekalo14" / place).write_text(_column(DESIGN))
     _commit(root)
     assert _errors(root) == [] and set(config_read(root)[0].designs) == {"api", "integration"}
     (root / ".lekalo14/design_patterns.yaml").unlink()

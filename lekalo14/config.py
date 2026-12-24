@@ -431,6 +431,8 @@ def _check_entries(root: Path, folder: Path, errors: list[Error]) -> None:
             expected, fix = REMOVED_FILES[entry.name]
             errors.append(Error(_rel(root, entry), 1, "lekalo14", expected, fix))
             continue
+        if entry.is_file() and entry.suffix == ".yaml":
+            continue  # imported, or _check_unread says that nobody reads it
         errors.append(Error(_rel(root, entry), 1, "lekalo14",
                             "only the files of the contract in .lekalo14",
                             "move it out or name it as the contract says"))
