@@ -78,7 +78,7 @@ The first line says what was judged and how long it took; the second is the
 lock: the rules, what is lost, and what it was compared with. A loss with
 permission is counted there too: `839 rules, 0 lost, 1 permitted, 0 added
 since ...`. The lock line, like the LOST block, cuts every commit to its first 12 characters.
-`check` only checks: it repairs nothing, and it does not say there must be
+`check` only checks: it repairs nothing except `--pay`, and it does not say there must be
 something to repair. A fault names the file, the line and how to repair it. A loss against
 the last deploy is a warning here, with exit code 0; the deploy decides.
 
@@ -105,6 +105,7 @@ lekalo14 check --base HEAD
 ```text
 OK      5 files, 1 pattern, 0 validators, 0.0 s
 lock    5 rules, 0 lost, 0 added since the last deploy (HEAD)
+note      no pattern watches the file that starts lekalo14; an example stands at the end of .lekalo14/patterns.yaml
 ```
 
 The lock line says the project obeys its patterns and the rules did not
@@ -195,7 +196,7 @@ python -m pytest tests/test_lekalo14.py -q
 ```
 
 ```text
-1 passed in 0.05s
+1 passed in 0.15s
 ```
 
 The fault is seen in every run of the tests. When a rule became softer, that
@@ -330,7 +331,7 @@ def python_parses(file):
     """Ask a fresh interpreter whether the file parses."""
     run = subprocess.run(
         [sys.executable, "-c", "import ast, sys; ast.parse(open(sys.argv[1]).read())",
-         str(file.path)], capture_output=True)
+         str(file.root / file.path)], capture_output=True)
     if run.returncode:
         return f"{file.path.name} does not parse"
     return True

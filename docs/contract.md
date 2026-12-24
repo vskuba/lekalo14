@@ -75,7 +75,7 @@ tool:
 
 The place comes first, then `contain` and `not_contain` under it. A field takes one text
 or a list. Required: `description` and `files`. Every pattern is judged with its own
-captures of `{name}`; a fault names its pattern. Contradictory demands are exact: a
+captures of `{name}`; a fault names its pattern when more than one asks. Contradictory demands are exact: a
 `contain` and a `not_contain` with the same place and the same words are one fault of the
 two patterns, not of the file, and exceptions and debt cannot silence it. Everything
 lekalo14 reads lies in the project and in the installed package: the linter cannot judge
@@ -370,7 +370,7 @@ Softer is all of this, and each is an error until a person consents:
 | `format` is lower | the format itself |
 | the profile in the settings is softer | the profile itself |
 
-Adding is always free. A new pattern, even a softer one, and new files under it are no
+Adding a pattern or new files is always free. A new pattern, even a softer one, and new files under it are no
 loss; the answer names every new pattern, its file count, and says when it demands nothing.
 A new pattern over files that already had a pattern loses nothing whatever it says. A wide
 empty pattern (`files: "app/**"`) that first covers files which had no pattern weakens the
@@ -410,7 +410,9 @@ code: no change that takes a demand away after the permission keeps the code. An
 change of `.lekalo14/`, even a harmless one, needs a new code. The list of changed
 validators and helpers holds both the old and the new text fingerprints, so another edit
 gives another code. The same losses and the same present demands give the same code on
-every machine. The code is for exactly these rules: any later change of `.lekalo14/`
+every machine. The hashes cover project validators and helpers; the built-in validators
+ship with the installed package, so changing the package is a person's act on the
+deploy server. The code is for exactly these rules: any later change of `.lekalo14/`
 needs a new one.
 The words are junior-readable: `app/pay.py: "Search: *" is no longer checked in its
 comments (pattern tool)`; a deleted file says `app/send.py is deleted: "Search: *" is no

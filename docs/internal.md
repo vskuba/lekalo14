@@ -81,7 +81,7 @@ Bad file — the page is gone:
 Printed fault:
 
 ```text
-app/tool.py:1 the value tool is named here, but docs/*/tool.md is not there: create it or correct the name
+app/tool.py:1  the value tool is named here, but docs/*/tool.md is not there: create it or correct the name
 ```
 
 Without `line` the path is checked as written (with `{name}` bound per file):
@@ -97,7 +97,7 @@ tool:
 Bad file — no test beside the tool:
 
 ```text
-app/tool.py:1 there is no app/tool_test.py: create it
+app/tool.py:1  there is no app/tool_test.py: create it
 ```
 
 ## 2. `internal.value_found`
@@ -129,7 +129,7 @@ Bad file — the value is in no file of `app/` as that line:
 Printed fault:
 
 ```text
-app/tool.py:1 the value '1.0.0' stands in no file of app/**/*.py as version = "1.0.0": add it or correct the value
+app/tool.py:1  the value '1.0.0' stands in no file of app/**/*.py as version = "1.0.0": add it or correct the value
 ```
 
 ## 3. `internal.value_unique`
@@ -160,13 +160,13 @@ Bad file — the same value on such a line of another file:
 Printed fault:
 
 ```text
-app/tool.py:1 the value '1.0.0' stands also in app/other.py on line 1: remove it from one of the files
+app/tool.py:1  the value '1.0.0' stands also in app/other.py on line 1: remove it from one of the files
 ```
 
 Twice in one file names both lines:
 
 ```text
-app/tool.py:1 the value '1.0.0' stands twice in this file, on line 1 and line 2: remove one
+app/tool.py:1  the value '1.0.0' stands twice in this file, on line 1 and line 2: remove one
 ```
 
 `file.line` is the number of the first raw line holding the text, or an error
