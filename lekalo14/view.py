@@ -13,6 +13,20 @@ from .read import Error, _text_of_bytes
 from .scanner import CannotTakeApart, Places, take_apart
 
 
+def walk_lekalo14(folder: Path, suffix: str = "") -> list[tuple[Path, bool]]:
+    """Every path under folder, sorted, with whether it is a symbolic link.
+    Search: walk .lekalo14 files, symlink aware folder walk"""
+    pattern = f"*{suffix}" if suffix else "*"
+    return [(path, path.is_symlink()) for path in sorted(folder.rglob(pattern))] if folder.is_dir() else []
+
+
+def code_files(folder: Path) -> list[Path]:
+    """Every regular .py file under a code folder, sorted, without symlinks.
+    Search: walk code files, python files in a folder"""
+    return [path for path in sorted(folder.rglob("*.py"))
+            if path.is_file() and not path.is_symlink()] if folder.is_dir() else []
+
+
 class ViewError(ValueError):
     """A place cannot be given, with the line and the Fix a validator author reads."""
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import os
 import posixpath
 import re
 import sys
@@ -12,7 +11,7 @@ from pathlib import Path
 
 from .gaps import GAP, GapError, gaps_line, gaps_path
 from .read import Error, Text, YList, YMap, read_yaml
-from .view import Cache, cache_text
+from .view import Cache, cache_text, code_files, walk_lekalo14
 
 
 @dataclass
@@ -435,10 +434,8 @@ def _check_entries(root: Path, folder: Path, errors: list[Error]) -> None:
 
 def _check_pattern_entries(root: Path, folder: Path, errors: list[Error]) -> None:
     """Only .lekalo14/patterns/<topic>.yaml is read; non-yaml entries are errors."""
-    for path in sorted(folder.rglob("*")):
-        if path.is_dir() or path.is_symlink():
-            continue
-        if path.parent == folder and path.suffix == ".yaml":
+    for path, is_symlink in walk_lekalo14(folder):
+        if is_symlink or path.is_dir():
             continue
         if path.suffix == ".yaml":
             continue
@@ -451,18 +448,15 @@ def _check_unread(root: Path, folder: Path, errors: list[Error], read_files: set
     """A YAML file nobody reads is an error: no rule may lie there unread."""
     known = {".lekalo14/project.yaml", ".lekalo14/patterns.yaml",
              ".lekalo14/exceptions.yaml", ".lekalo14/debt.yaml"}
-    for base, dirs, files in os.walk(folder, followlinks=False):
-        dirs[:] = sorted(name for name in dirs if not (Path(base) / name).is_symlink())
-        for name in sorted(files):
-            path = Path(base) / name
-            if path.is_symlink() or path.suffix != ".yaml":
-                continue
-            rel = _rel_raw(root, path)
-            if rel in known or rel in read_files:
-                continue
-            errors.append(Error(rel, 1, "patterns",
-                                "nobody reads it; import it or remove it",
-                                "import it in .lekalo14/patterns.yaml or remove the file"))
+    for path, is_symlink in walk_lekalo14(folder, ".yaml"):
+        if is_symlink or not path.is_file():
+            continue
+        rel = _rel_raw(root, path)
+        if rel in known or rel in read_files:
+            continue
+        errors.append(Error(rel, 1, "patterns",
+                            "nobody reads it; import it or remove it",
+                            "import it in .lekalo14/patterns.yaml or remove the file"))
 
 
 def _build_config(root: Path, folder: Path, raw: dict[str, object],
@@ -499,14 +493,11 @@ def _symlink_errors(root: Path, folder: Path) -> list[Error]:
         return errors
     if not folder.is_dir():
         return errors
-    for base, dirs, files in os.walk(folder, followlinks=False):
-        for name in sorted(dirs + files):
-            path = Path(base) / name
-            if path.is_symlink():
-                errors.append(Error(_rel_raw(root, path), 1, "lekalo14",
-                                    "no symlink in .lekalo14",
-                                    "replace it with a regular file or folder"))
-        dirs[:] = [name for name in dirs if not (Path(base) / name).is_symlink()]
+    for path, is_symlink in walk_lekalo14(folder):
+        if is_symlink:
+            errors.append(Error(_rel_raw(root, path), 1, "lekalo14",
+                                "no symlink in .lekalo14",
+                                "replace it with a regular file or folder"))
     return errors
 
 
@@ -990,9 +981,7 @@ def _nested_code(folder: Path, word: str) -> list[str]:
     if "/" in word or not folder.is_dir():
         return []
     found = []
-    for path in sorted(folder.rglob("*.py")):
-        if path.is_symlink():
-            continue
+    for path in code_files(folder):
         rel = path.relative_to(folder).with_suffix("").as_posix()
         if "/" in rel and rel.rsplit("/", 1)[1] == word:
             found.append(rel)

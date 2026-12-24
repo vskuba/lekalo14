@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from .colour import _one_line
+from .view import walk_lekalo14
 
 MOST_LINES = 60
 _KEY = re.compile(r"""^("[^"]+"|'[^']+'|[^\s#:'"][^:]*):(\s|$)""")
@@ -67,7 +68,8 @@ def _present(root: Path) -> dict[str, bytes]:
     """The YAML files of the present .lekalo14 folder."""
     folder = root / ".lekalo14"
     return {path.relative_to(root).as_posix(): path.read_bytes()
-            for path in sorted(folder.rglob("*.yaml")) if path.is_file() and not path.is_symlink()}
+            for path, is_symlink in walk_lekalo14(folder, ".yaml")
+            if not is_symlink and path.is_file()}
 
 
 def _entries(files: dict[str, bytes]) -> dict[tuple[str, str], tuple[str, list[str]]]:

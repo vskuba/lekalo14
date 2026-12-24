@@ -7,7 +7,7 @@ import sys
 import types
 from pathlib import Path
 
-from .view import Cache
+from .view import Cache, code_files
 
 SYSTEM_VALIDATORS = Path(__file__).resolve().parent / ".lekalo14" / "validators"
 
@@ -78,12 +78,10 @@ class ChildSources:
         self._read_validator(self.validator_path)
         folder = self.root / ".lekalo14" / "helpers"
         try:
-            paths = sorted(folder.rglob("*.py"))
+            paths = code_files(folder)
         except OSError:
             paths = []
         for path in paths:
-            if path.is_symlink() or not path.is_file():
-                continue
             helper_id = path.relative_to(folder).with_suffix("").as_posix()
             try:
                 source = path.read_text(encoding="utf-8")

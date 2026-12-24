@@ -14,6 +14,7 @@ from .files import (Cache, WriteRefused, assign, files_file_remove,
 from .ratchet import PUT_BACK, _count, _short_ref
 from .report import (Lock, Stats, _error_entry, check_outcome,
                      check_system_config, error_value, lekalo14_report)
+from .view import code_files
 
 
 def main(argv=None) -> int:
@@ -528,27 +529,21 @@ def _map_unused(root: Path, config) -> None:
     used = set()
     for pattern in config.patterns.values():
         used.update(ask["name"] for ask in pattern.get("validators", []))
-    validators = []
     vfolder = root / ".lekalo14" / "validators"
-    if vfolder.is_dir():
-        validators = sorted(path.relative_to(vfolder).with_suffix("").as_posix()
-                            for path in vfolder.rglob("*.py")
-                            if path.is_file() and not path.is_symlink())
+    validators = sorted(path.relative_to(vfolder).with_suffix("").as_posix()
+                        for path in code_files(vfolder))
     from .modules import helper_users
     for name in validators:
         if name not in used:
             _out(f"unused validator: {name}")
     hfolder = root / ".lekalo14" / "helpers"
-    if hfolder.is_dir():
-        for path in sorted(hfolder.rglob("*.py")):
-            if not path.is_file() or path.is_symlink():
-                continue
-            name = path.relative_to(hfolder).with_suffix("").as_posix()
-            users = helper_users(root, name, validators)
-            if users:
-                _out(f"helper {name}: used by {', '.join(users)}")
-            else:
-                _out(f"unused helper: {name}")
+    for path in code_files(hfolder):
+        name = path.relative_to(hfolder).with_suffix("").as_posix()
+        users = helper_users(root, name, validators)
+        if users:
+            _out(f"helper {name}: used by {', '.join(users)}")
+        else:
+            _out(f"unused helper: {name}")
 
 
 def _shown_ask(ask: dict) -> str:

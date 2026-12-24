@@ -14,7 +14,7 @@ from .config import Config, _code_hash, bad_literal, bad_rest, config_read
 from .files import (_contentless_paths, _owner, files_file_write, git_env,
                     git_run, list_files, matching_patterns)
 from .read import Error, _text_of_bytes
-from .view import cache_hash, cache_text
+from .view import cache_hash, cache_text, code_files
 
 
 @dataclass
@@ -734,10 +734,8 @@ def _code_moves(old_dir: Path, new_dir: Path) -> dict[str, str]:
 def _code_under(folder: Path) -> dict[str, Path]:
     """Every .py file under a code folder, by its relative name without .py."""
     found: dict[str, Path] = {}
-    if folder.is_dir():
-        for path in sorted(folder.rglob("*.py")):
-            if path.is_file() and not path.is_symlink():
-                found[path.relative_to(folder).with_suffix("").as_posix()] = path
+    for path in code_files(folder):
+        found[path.relative_to(folder).with_suffix("").as_posix()] = path
     return found
 
 
