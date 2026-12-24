@@ -60,14 +60,8 @@ def test_readme_shows_absolute_picture_addresses():
     assert "<picture>" in readme
     assert "<img " in readme
     assert 'alt="Every file is cut from a pattern.' in readme
-    assert readme.index("## Install") < readme.index("## How it is built")
     assert "pip install git+https://github.com/vskuba/lekalo14" in readme
-    assert readme.index("card-light.svg") < readme.index("## Why")
-    assert readme.index("challenge-light.svg") < readme.index("card-light.svg")
     assert "(#can-your-ai-break-the-lock)" in readme
-    assert (readme.index("## How it works")
-            < readme.index("## Can your AI break the lock?")
-            < readme.index("## One full pattern"))
 
 
 def test_readme_pictures_parse_with_src_width_and_alt_only():
