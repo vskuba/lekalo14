@@ -333,6 +333,14 @@ other:
    The first line counts them. Each line below names a file, its line and what is wrong or missing.
 
 4. Put `lekalo14 check --base <last deploy> --deploy "$0"` into the deploy script: the lock.
+   Put it before everything that runs code of the project: install, build, tests.
+
+   ```sh
+   git pull -q --ff-only
+   lekalo14 check --base deployed --deploy "$0"   # first the lock
+   npm install                                    # only then the code of the project
+   ./build.sh
+   ```
 
 ### When something is unclear
 
