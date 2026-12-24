@@ -1,5 +1,6 @@
 """Known weaknesses and the attacks the owner showed by hand."""
 import os
+import re
 import subprocess
 
 from lekalo14.cli import main
@@ -471,10 +472,10 @@ def test_init_commented_deploy_pattern_changes_nothing_and_uncomments_cleanly(tm
     assert with_block.endswith(block)
     capsys.readouterr()
     assert main(["check", str(root)]) == 0
-    seen = capsys.readouterr().out
+    seen = re.sub(r"\d+\.\d+ s", "<time>", capsys.readouterr().out)
     patterns.write_text(with_block[:-len(block)].rstrip() + "\n")
     assert main(["check", str(root)]) == 0
-    assert capsys.readouterr().out == seen
+    assert re.sub(r"\d+\.\d+ s", "<time>", capsys.readouterr().out) == seen
     uncommented = "\n".join(
         line[2:] if line.startswith(("# deploy:", "#   ", "#     ")) else line
         for line in block.splitlines()) + "\n"
