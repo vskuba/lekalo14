@@ -39,6 +39,14 @@ IMAGES = (
     "challenge-light.svg",
     "challenge-phone-dark.svg",
     "challenge-phone-light.svg",
+    "stopped-file-dark.svg",
+    "stopped-file-light.svg",
+    "stopped-file-phone-dark.svg",
+    "stopped-file-phone-light.svg",
+    "stopped-rule-dark.svg",
+    "stopped-rule-light.svg",
+    "stopped-rule-phone-dark.svg",
+    "stopped-rule-phone-light.svg",
 )
 
 
@@ -88,7 +96,7 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
     """The examples of check with faults and of map are what lekalo14 says about such a project."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     patterns = re.search(r"```yaml\n(python_file:\n.*?)```", readme, re.S).group(1)
-    shown = re.search(r"```text\n( *FAULTS.*?)\n *```", readme, re.S).group(1)
+    shown = re.search(r"```text\n( *ERRORS.*?)\n *```", readme, re.S).group(1)
     files = {
         ".lekalo14/project.yaml": "format: 1\n",
         ".lekalo14/patterns.yaml": patterns,

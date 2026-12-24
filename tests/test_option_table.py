@@ -57,7 +57,7 @@ def option_states():
         if isinstance(action, argparse._StoreTrueAction):
             states.append(([flag], True))
         else:
-            states.extend(([flag, value], value) for value in action.choices)
+            states.extend(([flag, value], value) for value in action.choices or ["true"])
         rows.append((action.dest, states))
     return rows
 

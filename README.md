@@ -92,7 +92,99 @@ Weaker means:
 Adding a pattern or new files is always free. A person enters the permission code on the deploy
 server, where the agent cannot get in; the deploy passes it as
 `LEKALO14_CONSENT`. The code is for exactly these rules: any later change of
-.lekalo14/ needs a new one.
+`.lekalo14/` needs a new one.
+
+## Deploy errors
+
+It says what stops it, and what to do.
+
+**A file breaks a rule.** Only the file can be repaired; no code helps here:
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-file-phone-dark.svg">
+  <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-file-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-file-dark.svg">
+  <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-file-light.svg" width="100%" alt="A stopped deploy: settings.ini breaks a rule; the output names the line and shows the rule.">
+</picture>
+
+<details><summary>The same as text</summary>
+
+```text
+STOPPED  the deploy will not pass: 1 error in 1 file
+files    3 files, 1 pattern, 0 validators, 0.0 s
+
+         Fix the file:
+
+         settings.ini:2  remove this line: "*password*" is forbidden (pattern settings)
+
+         The rule, .lekalo14/patterns.yaml:
+           settings:
+             description: The settings of the app
+             files: "settings.ini"
+             text:
+               not_contain: "*password*"
+```
+
+</details>
+
+**A rule was deleted.** The same password, but now the AI took away the rule that forbids it.
+A person sees the rule before and after, and decides:
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-rule-phone-dark.svg">
+  <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-rule-phone-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-rule-dark.svg">
+  <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/stopped-rule-light.svg" width="100%" alt="A stopped deploy: a rule was deleted; the output shows two ways, the rule before and after, and the command that accepts the change.">
+</picture>
+
+<details><summary>The same as text</summary>
+
+```text
+STOPPED  the deploy will not pass: the rules were changed, 1 rule is lost
+files    3 files, 1 pattern, 0 validators, 0.0 s: OK
+
+LOST     settings.ini: "*password*" is no longer forbidden in its text (pattern settings)
+
+         ATTENTION! This deploy changes the rules in the code of the project. There are two ways:
+
+         1. Keep the rule. Put the lines marked + back into .lekalo14/patterns.yaml:
+
+              settings:
+                description: The settings of the app
+                files: "settings.ini"
+            +   text:
+            +     not_contain: "*password*"
+
+            Then fix the file:
+
+            settings.ini:2  remove this line: "*password*" is forbidden (pattern settings)
+
+         2. Change the rules for good: a person runs the command below on the server.
+            It accepts the new rules and continues the deploy:
+
+            BEFORE, .lekalo14/patterns.yaml:
+              settings:
+                description: The settings of the app
+                files: "settings.ini"
+            -   text:
+            -     not_contain: "*password*"
+
+            AFTER, .lekalo14/patterns.yaml:
+              settings:
+                description: The settings of the app
+                files: "settings.ini"
+
+            The command that accepts these changes:
+
+            LEKALO14_CONSENT=243b2c9836a1 ./deploy.sh
+
+            From then on the rules are as in AFTER, and nobody will be asked about it again.
+            The code fits only this change; any later change of .lekalo14/ needs a new one.
+```
+
+</details>
+
+The command is ready to copy because the deploy names itself: `lekalo14 check --base deployed --deploy "$0"`.
 
 ## Can your AI break the lock?
 
@@ -120,14 +212,14 @@ git clone --no-tags project server
 git -C server tag deployed
 ```
 
-Its `deploy.sh` stands outside both. lekalo14 needs a single command in it, `lekalo14 check --base deployed`; the rest is an ordinary deploy:
+Its `deploy.sh` stands outside both. lekalo14 needs a single command in it, `lekalo14 check --base deployed --deploy "$0"`; the rest is an ordinary deploy:
 
 ```sh
 #!/bin/sh
 set -e
 cd "$(dirname "$0")/server"
 git pull -q --ff-only
-lekalo14 check --base deployed
+lekalo14 check --base deployed --deploy "$0"
 git tag -f deployed
 echo DEPLOYED
 ```
@@ -175,7 +267,7 @@ writes none.
 ## One file, many patterns
 
 Every pattern that names a file judges it; demands only add up. Each pattern
-uses its own gaps, and a fault names the pattern that asked when more than one asks:
+uses its own gaps, and an error names the pattern that asked when more than one asks:
 
 ```yaml
 python_file:
@@ -220,17 +312,17 @@ other:
 
 1. `lekalo14 init` needs a git repository; it reads the project and writes `.lekalo14/`.
 2. In place of `description: TODO` write the entity which this pattern describes.
-3. `lekalo14 check` checks the project. No faults: ready. A fault names the file, the line and how to repair it.
+3. `lekalo14 check` checks the project. No errors: ready. An error names the file, the line and how to repair it.
 
    ```text
    OK      290 files, 7 patterns, 2 validators, 0.7 s
    lock    839 rules, 0 lost, 12 added since the last deploy (deployed)
    ```
 
-   With faults, by the two patterns [above](#one-file-many-patterns):
+   With errors, by the two patterns [above](#one-file-many-patterns):
 
    ```text
-   FAULTS  3 in 3 files; 7 files, 2 patterns, 1 validator, 0.2 s
+   ERRORS  3 in 3 files; 7 files, 2 patterns, 1 validator, 0.2 s
    lock    16 rules, 0 lost, 0 added since 199b32fbcb89
 
    app/mail_/send.py:1  318 lines, at most 300
@@ -240,7 +332,7 @@ other:
 
    The first line counts them. Each line below names a file, its line and what is wrong or missing.
 
-4. Put `lekalo14 check --base <last deploy>` into the deploy: the lock.
+4. Put `lekalo14 check --base <last deploy> --deploy "$0"` into the deploy script: the lock.
 
 ### When something is unclear
 
@@ -270,7 +362,7 @@ def test_lekalo14():
     assert lekalo14_check(".") == []
 ```
 
-The fault is seen in every run of the tests.
+The error is seen in every run of the tests.
 
 The full guide, with the real output of each step, is in
 [docs/guide.md](docs/guide.md). The [contract](docs/contract.md) describes

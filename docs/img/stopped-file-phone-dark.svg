@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 378" width="360" height="378" role="img" aria-label="A stopped deploy: settings.ini breaks a rule; the output names the line and shows the rule.">
+<rect x="1" y="1" width="358" height="376" rx="10" style="fill:#161b22;stroke:#3d444d;stroke-width:1.5"/>
+<circle cx="20" cy="19" r="5" style="fill:#3d444d"/>
+<circle cx="36" cy="19" r="5" style="fill:#3d444d"/>
+<circle cx="52" cy="19" r="5" style="fill:#3d444d"/>
+<text x="16.0" y="54" xml:space="preserve" textLength="94.8" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e6edf3">$ ./deploy.sh</text>
+<text x="16.0" y="74" xml:space="preserve" textLength="51.0" style="font:700 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#ff7b72">STOPPED</text>
+<text x="74.3" y="74" xml:space="preserve" textLength="262.4" style="font:700 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#ffffff">the deploy will not pass: 1 error in</text>
+<text x="16.0" y="94" xml:space="preserve" textLength="43.7" style="font:700 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#ffffff">1 file</text>
+<text x="16.0" y="114" xml:space="preserve" textLength="328.0" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#9198a1">files 3 files, 1 pattern, 0 validators, 0.0 s</text>
+<text x="16.0" y="154" xml:space="preserve" textLength="94.8" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e6edf3">Fix the file:</text>
+<text x="16.0" y="194" xml:space="preserve" textLength="102.0" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#c297ff">settings.ini:2</text>
+<text x="132.6" y="194" xml:space="preserve" textLength="123.9" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e6edf3">remove this line:</text>
+<text x="16.0" y="214" xml:space="preserve" textLength="87.5" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e3b341">"*password*"</text>
+<text x="110.8" y="214" xml:space="preserve" textLength="153.1" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e6edf3">is forbidden (pattern</text>
+<text x="271.1" y="214" xml:space="preserve" textLength="58.3" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#6cb6ff">settings</text>
+<text x="329.4" y="214" xml:space="preserve" textLength="7.3" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e6edf3">)</text>
+<text x="16.0" y="254" xml:space="preserve" textLength="65.6" style="font:700 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#ffffff">The rule,</text>
+<text x="88.9" y="254" xml:space="preserve" textLength="167.6" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#6cb6ff">.lekalo14/patterns.yaml</text>
+<text x="256.5" y="254" xml:space="preserve" textLength="7.3" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e6edf3">:</text>
+<text x="30.6" y="274" xml:space="preserve" textLength="65.6" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#56d364">settings:</text>
+<text x="45.2" y="294" xml:space="preserve" textLength="262.4" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#56d364">description: The settings of the app</text>
+<text x="45.2" y="314" xml:space="preserve" textLength="153.1" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#56d364">files: "settings.ini"</text>
+<text x="45.2" y="334" xml:space="preserve" textLength="36.4" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#56d364">text:</text>
+<text x="59.7" y="354" xml:space="preserve" textLength="182.2" style="font:400 12.1px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#56d364">not_contain: "*password*"</text>
+</svg>

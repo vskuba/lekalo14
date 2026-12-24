@@ -17,6 +17,12 @@ test:
   code:
     contain: "def test_*(*"
   validators: [one_statement, public_docstrings]
+test_drawing:
+  description: The program that draws the pictures of the terminal
+  files: "tests/draw_terminal.py"
+  code:
+    contain: "def draw_terminal(*"
+  validators: [one_statement, public_docstrings]
 docs_page:
   description: A documentation page
   files: "docs/*.md"

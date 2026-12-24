@@ -1067,8 +1067,8 @@ def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Fault
         return config, errors
     for path, faults in value.items():
         if not isinstance(faults, YMap):
-            errors.append(Fault(file, _line_of(faults), str(path), "a mapping of faults",
-                                "write fault names with a reason or a value"))
+            errors.append(Fault(file, _line_of(faults), str(path), "a mapping of errors",
+                                "write error names with a reason or a value"))
             continue
         bucket: dict[str, tuple] = {}
         for fault_name, item in faults.items():
@@ -1076,7 +1076,7 @@ def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Fault
             if kind == "exceptions":
                 if not isinstance(item, str) or not str(item).strip():
                     errors.append(Fault(file, line, str(path), "a reason",
-                                        "write why the fault is allowed"))
+                                        "write why the error is allowed"))
                     continue
                 bucket[str(fault_name)] = (str(item), line)
             else:

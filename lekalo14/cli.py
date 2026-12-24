@@ -7,10 +7,11 @@ import sys
 import time
 from pathlib import Path
 
+from .colour import say
 from .config import Fault, config_read
 from .files import (Cache, WriteRefused, assign, files_file_remove,
                     files_file_write, git_run, list_files, matching_patterns)
-from .ratchet import _count, _short_ref
+from .ratchet import PUT_BACK, _count, _short_ref
 from .report import (Lock, Stats, _fault_entry, check_outcome,
                      check_system_config, fault_value, lekalo14_report)
 
@@ -46,6 +47,8 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("--only", choices=["files", "structure", "patterns"])
     check.add_argument("--changed", action="store_true")
     check.add_argument("--time", action="store_true")
+    check.add_argument("--deploy", metavar="COMMAND",
+                       help="the deploy command as it was typed, for the line a person copies: --deploy \"$0\"")
     check.add_argument("--base", metavar="REF")
     check.add_argument("--pay", action="store_true")
     init_parser = sub.add_parser("init")
@@ -74,63 +77,118 @@ def _check(root: Path, args) -> int:
     faults, soft, lock = outcome.faults, outcome.soft, outcome.lock
     if lock is not None:
         faults, lock = _ratchet_answer(lock.result, faults, args.base)
-    return _finish_check(faults, soft, outcome.profile, lock, args, stats, start, end,
+        lock.command = args.deploy
+    return _finish_check(faults, soft, outcome.profile, outcome.config, lock, args, stats, start, end,
                          cache, outcome.phase1_start, outcome.phase1_end)
 
 
-def _finish_check(faults: list[Fault], soft: list[Fault], profile: str, lock,
+def _finish_check(faults: list[Fault], soft: list[Fault], profile: str, config, lock,
                   args, stats: Stats, start: float, end: float, cache: Cache,
                   phase1_start: float, phase1_end: float) -> int:
     """Print statistics, faults and the lock, and return the check exit code."""
     if profile == "soft":
         soft.extend(f for f in faults if f.soft and f not in soft)
         faults = [f for f in faults if not f.soft]
-    head = _first_line(faults, stats, start, end)
-    if lock is not None:
-        head += "\n" + _lock_line(lock, args.base is not None)
-        for note in lock.result.notes:
-            head += f"\nnote      {note}"
-        for name, count, empty in lock.result.new_patterns:
-            tail = ", demands nothing" if empty else ""
-            head += f"\nnote      new pattern {name}: {_count(count, 'file')}{tail}"
+    lost = lock is not None and not lock.permitted and (lock.result.losses or lock.unreadable)
+    deploy = args.base is not None
+    if lost:
+        head = _lost_head(lock, faults, stats, start, end)
+    elif deploy and faults:
+        head = (f"{'STOPPED':<9}the deploy will not pass: {_faults_in(faults)}\n"
+                f"{'files':<9}{_counts(stats, start, end)}")
+    else:
+        head = _first_line(faults, stats, start, end)
+        if lock is not None:
+            head += "\n" + _lock_line(lock, args.base is not None)
     if getattr(args, "time", False):
         head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, end))
-    if lock is not None and lock.provided and not lock.result.losses and not lock.unreadable:
-        head += f"\nnote      {lock.provided} has no loss to consent to"
     parts = [head]
     if faults or soft:
-        lines = [str(fault) for fault in faults]
+        lines = _to_fix(faults, config, lock, bool(lost)) if deploy and faults \
+            else [str(fault) for fault in faults]
         lines += [f"warning: {fault}" for fault in soft]
         parts.append("\n".join(lines))
     block = _lock_block(lock) if lock is not None else ""
     if block:
         parts.append(block)
-    print("\n\n".join(parts))
-    if lock is not None and lock.stopped and (lock.result.losses or lock.unreadable) \
-            and not lock.permitted:
+    notes = _notes(lock, 9 if lost or deploy and faults else 8, faults) if lock is not None else []
+    if notes:
+        parts.append("\n".join(notes))
+    say("\n\n".join(parts))
+    if lost and lock.stopped:
         return 1
     return 1 if faults else 0
 
 
+def _to_fix(faults: list[Fault], config, lock: Lock | None, lost: bool) -> list[str]:
+    """What stops a deploy in the files, and what to do in each of them."""
+    from .change import rule_lines
+    from .ratchet import broken_patterns, repair
+    many = len({fault.file for fault in faults}) > 1
+    lines = [f"         Fix the {'files' if many else 'file'}:", "",
+             *(f"         {repair(fault, config)}" for fault in faults)]
+    lines += [f"         {line}".rstrip()
+              for line in rule_lines(config.root, broken_patterns(faults, config))]
+    if lock is not None and lock.provided and not lost:
+        lines += ["", f"         The code {lock.provided} does not help here: a code is for the rules, "
+                      "a file has to fit them."]
+    return lines
+
+
+def _lost_head(lock: Lock, faults: list[Fault], stats: Stats, start: float, end: float) -> str:
+    """What happens to the deploy comes first, the statistics of the files second."""
+    count = len(lock.result.losses)
+    if lock.unreadable:
+        why = "the earlier description cannot be read"
+    else:
+        why = "1 rule is lost" if count == 1 else f"{count} rules are lost"
+        if lock.result.change:
+            why = f"the rules were changed, {why}"
+    word = "STOPPED" if lock.stopped else "WARNING"
+    counts = _counts(stats, start, end)
+    files = f"{_faults_in(faults)}; {counts}" if faults else f"{counts}: OK"
+    return f"{word:<9}the deploy will not pass: {why}\n{'files':<9}{files}"
+
+
+def _notes(lock: Lock, width: int, faults: list[Fault]) -> list[str]:
+    """What is worth knowing and stops nothing: the last lines of the output."""
+    notes = list(lock.result.notes)
+    for name, count, empty in lock.result.new_patterns:
+        tail = ", demands nothing" if empty else ""
+        notes.append(f"new pattern {name}: {_count(count, 'file')}{tail}")
+    if lock.provided and not lock.result.losses and not lock.unreadable and not faults:
+        notes.append(f"{lock.provided} has no loss to consent to")
+    return [f"{'note':<{width}}{note}" for note in notes]
+
+
+def _counts(stats: Stats, start: float, end: float) -> str:
+    """What was judged and how long it took."""
+    return (f"{_count(stats.files, 'file')}, {_count(stats.patterns, 'pattern')}, "
+            f"{_count(stats.validators, 'validator')}, {end - start:.1f} s")
+
+
+def _faults_in(faults: list[Fault]) -> str:
+    """How many faults stand in how many files."""
+    return f"{_count(len(faults), 'error')} in {_count(len({fault.file for fault in faults}), 'file')}"
+
+
 def _first_line(faults: list[Fault], stats: Stats, start: float, end: float) -> str:
     """The statistics line: what was judged and how long it took."""
-    seconds = f"{end - start:.1f} s"
-    counts = (f"{_count(stats.files, 'file')}, {_count(stats.patterns, 'pattern')}, "
-              f"{_count(stats.validators, 'validator')}, {seconds}")
+    counts = _counts(stats, start, end)
     if not faults:
         return f"{'OK':<8}{counts}"
     files = len({fault.file for fault in faults})
     noun = "file" if files == 1 else "files"
-    return f"{'FAULTS':<8}{len(faults)} in {files} {noun}; {counts}"
+    return f"{'ERRORS':<8}{len(faults)} in {files} {noun}; {counts}"
 
 
 def _not_checked(faults: list[Fault], place: str, cache: Cache, phase1_start: float,
                  phase1_end: float, time_on: bool) -> None:
     """The files were not checked: one line, the time, then the faults."""
-    head = f"FAULTS  {len(faults)} in {place}; the files were not checked"
+    head = f"ERRORS  {len(faults)} in {place}; the files were not checked"
     if time_on:
         head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, phase1_end))
-    print("\n\n".join([head, "\n".join(str(fault) for fault in faults)]))
+    say("\n\n".join([head, "\n".join(str(fault) for fault in faults)]))
 
 
 def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
@@ -164,10 +222,6 @@ def _lock_line(lock: Lock, explicit: bool) -> str:
     rules = _count(result.after, "rule")
     if result.status in ("no-history", "first"):
         return f"{'lock':<8}{rules}, no earlier rules: nothing to compare with"
-    if (result.losses or lock.unreadable) and not lock.permitted:
-        count = len(result.losses) if result.losses else 1
-        word = "the deploy is stopped" if lock.stopped else "the deploy will not pass"
-        return f"{'lock':<8}{rules}, {count} LOST: {word}"
     if lock.permitted and result.losses:
         permitted = len(result.losses)
     elif lock.permitted and lock.unreadable:
@@ -201,29 +255,28 @@ def _lock_block(lock: Lock) -> str:
         lines.append(f"{'':>11}with the permission code {result.code}")
         return "\n".join(lines)
     if result.losses and not lock.permitted:
-        lines = [f"LOST    {loss.detail}" for loss in result.losses]
-        lines.extend(_lock_ways(lock, "Put it back."))
+        lines = [f"{'LOST':<9}{loss.detail}" for loss in result.losses]
+        lines.extend(_lock_ways(lock, PUT_BACK))
         return "\n".join(lines)
     if lock.unreadable and not lock.permitted:
         reason = result.faults[0].expected if result.faults else "the description is missing"
-        lines = [f"LOST    the earlier description at {_short_ref(result.ref)} cannot be read: {reason}"]
+        lines = [f"{'LOST':<9}the earlier description at {_short_ref(result.ref)} cannot be read: {reason}"]
         lines.extend(_lock_ways(lock, "Fix the earlier description on the base branch."))
         return "\n".join(lines)
     return ""
 
 
 def _lock_ways(lock: Lock, first_way: str) -> list[str]:
-    """The two ways out of the LOST block, the given code, and the sentence that stays."""
-    lines = []
+    """The given code and the two ways out of the LOST block."""
+    from .ratchet import ways
+    lines = [""]
     if lock.provided:
-        lines.append(f"        You gave {lock.provided}; this change needs {lock.result.code}.")
-    lines.append(f"        1. {first_way}")
-    lines.append(f"        2. Or ask a person for the permission code {lock.result.code}.")
+        lines += [f"         You gave {lock.provided}; this change needs {lock.result.code}.", ""]
+    lines += [f"         {line}".rstrip() for line in ways(first_way, lock.result.code, lock.command,
+                                                     lock.result.change, lock.result.broken)]
     if not lock.stopped:
-        lines.append(f"        This check compared with {_short_ref(lock.result.ref)}; "
-                     "the deploy decides by its own base.")
-    lines.append("        The code is for exactly these rules: any later change of "
-                 ".lekalo14/ needs a new one.")
+        lines += ["", f"         This check compared with {_short_ref(lock.result.ref)}; "
+                      "the deploy decides by its own base."]
     return lines
 
 
@@ -383,7 +436,7 @@ def _init_summary(config, infos, written: list[str], debt: dict) -> None:
                   if info.owner and not config.patterns[info.owner].get("builtin"))
     print(f"wrote: {', '.join(written) if written else 'nothing'}")
     print(f"patterns: {patterns}, files: {covered}")
-    print(f"debt: {sum(len(entries) for entries in debt.values())} old fault(s)")
+    print(f"debt: {sum(len(entries) for entries in debt.values())} old error(s)")
     print(f"TODO: {len(config.todo_faults)} wait for a person")
     print("next: answer the TODO descriptions, then run lekalo14 check")
 

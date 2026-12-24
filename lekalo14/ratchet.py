@@ -60,6 +60,8 @@ class RatchetResult:
     notes: list[str] = field(default_factory=list)
     summary: str = ""
     code: str | None = None
+    change: list[str] = field(default_factory=list)
+    broken: list[str] = field(default_factory=list)
 
 
 def ratchet_checks_list(config: Config, names: Iterable[str],
@@ -144,6 +146,9 @@ def ratchet_result(root: Path, base: str | None = None, config: Config | None = 
         _compare(root, ref, base_root, base_names, tree, result, base is not None,
                  config=config, names=names, cache=cache,
                  base_contentless=base_contentless)
+    if result.losses:
+        from .change import rules_change
+        result.change = rules_change(configs, root, [loss.detail for loss in result.losses])
     return result
 
 
@@ -535,6 +540,52 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
     now_snapshot = Snapshot(now, present, hashes, checks, demands, rules, owners)
     losses, affected, weak = _losses(base, now_snapshot, cache)
     _fill_result(result, base, now_snapshot, losses, root, affected, weak)
+    if losses:
+        touched = {file for file, _owner, _line in base_checks - checks}
+        touched |= set(present) - set(base_names)
+        result.broken = _broken_now(root, sorted(touched & set(present)), old, now)
+
+
+def _broken_now(root: Path, names: list[str], old: Config, now: Config) -> list[str]:
+    """The lines that broke only the earlier rules: what to fix when a rule comes back."""
+    from .files import Cache, assign
+    from .judge import _parallel_place_checks
+    answers = []
+    for config in (old, now):
+        infos, _faults = assign(root, names, config)
+        answers.append(_parallel_place_checks(root, infos, config, Cache())[0])
+    known = {str(fault) for fault in answers[1]}
+    known_debt = {(file, name) for book in (old.debt, old.exceptions)
+                  for file, entries in book.items() for name in entries}
+    return [repair(fault, old) for fault in answers[0]
+            if str(fault) not in known and (fault.file, fault.name) not in known_debt]
+
+
+def broken_patterns(faults: list[Fault], config: Config) -> list[str]:
+    """The names of the patterns whose lines these faults break, each once."""
+    names: list[str] = []
+    for fault in faults:
+        for name, pattern, _captures in matching_patterns(fault.file, config):
+            raws = [req["gap"].raw for req in pattern.get("requirements", [])]
+            if name not in names and (fault.name == name or fault.line_rule and fault.name in raws):
+                names.append(name)
+    return names
+
+
+def repair(fault: Fault, config: Config) -> str:
+    """What to do in one file. Its line is not printed: it may hold a secret, and a deploy has a log."""
+    for name, pattern, _captures in matching_patterns(fault.file, config):
+        for req in pattern.get("requirements", []):
+            if not fault.line_rule or req["gap"].raw != fault.name:
+                continue
+            if req["never"]:
+                return (f'{fault.file}:{fault.line}  remove this line: '
+                        f'"{fault.name}" is forbidden (pattern {name})')
+            place = {"comment": " to a comment", "code": " to the code",
+                     "text": " to the text"}.get(req["place"], "")
+            sample = fault.name.replace("*", "...")
+            return f"{fault.file}  add a line{place}, for example: {sample} (pattern {name})"
+    return str(fault)
 
 
 def _same_description(old: Config, now: Config) -> bool:
@@ -1097,7 +1148,7 @@ def _debt_losses(old: Config, now: Config) -> list[Loss]:
             if before.get(name, (None,))[0] != value:
                 losses.append(Loss(file, line, f"debt {file}: {name}: {value} grew",
                                    f"the new debt {value!r} on {file}",
-                                   "repair the fault, or ask a person to consent"))
+                                   "repair the error, or ask a person to consent"))
     return losses
 
 
@@ -1179,6 +1230,56 @@ def summary(root: Path, base: str | None = None) -> str:
     return ratchet_result(root, base).summary
 
 
+PUT_BACK = "Keep the rule: put it back into .lekalo14/ and fix the files that break it."
+MOST_BROKEN = 10
+
+
+def _keep(change: list[str], broken: list[str]) -> tuple[str, list[str]]:
+    """The first way with its example: the lines to put back and what to do in the files."""
+    gone = [line[2:] for line in change if line.startswith("- ")]
+    files = [line[len("BEFORE, "):-1] for line in change if line.startswith("BEFORE, ")]
+    if len(files) == 1 and 0 < len(gone) <= MOST_BROKEN:
+        end = change.index("") if "" in change else len(change)
+        first = f"Keep the rule. Put the lines marked + back into {files[0]}:"
+        fix = ["", *(f"   {'+' + line[1:] if line.startswith('- ') else line}"
+                     for line in change[1:end]), ""]
+    else:
+        first, fix = "Keep the rules: put them back as in BEFORE below.", []
+    if broken:
+        fix += ["   Then fix the files:" if len(broken) > 1 else "   Then fix the file:", "",
+                *(f"   {line}" for line in broken[:MOST_BROKEN])]
+        if len(broken) > MOST_BROKEN:
+            fix.append(f"   and {len(broken) - MOST_BROKEN} more")
+        fix.append("")
+    return first, fix
+
+
+def ways(first: str, code: str, command: str | None = None,
+         change: list[str] | None = None, broken: list[str] | None = None) -> list[str]:
+    """The two ways out of a lost rule; the line with the code can be copied as it is."""
+    run = f"LEKALO14_CONSENT={code} {command}" if command else f"export LEKALO14_CONSENT={code}"
+    then = "continues the deploy:" if command else "lets the next start of the deploy pass:"
+    fix: list[str] = []
+    if change:
+        if first == PUT_BACK:
+            first, fix = _keep(change, broken or [])
+        head = "ATTENTION! This deploy changes the rules in the code of the project. There are two ways:"
+        second = ["2. Change the rules for good: a person runs the command below on the server.",
+                  f"   It accepts the new rules and {then}", "",
+                  *(f"   {line}".rstrip() for line in change), "",
+                  "   The command that accepts these changes:"]
+        after = ["   From then on the rules are as in AFTER, and nobody will be asked about it again."]
+    else:
+        head = "ATTENTION! This deploy loses a check for good. There are two ways:"
+        if first == PUT_BACK:  # the rules are the same: a file is gone or moved
+            first = "Keep the check: put back the file that was deleted or moved."
+        second = ["2. Agree to lose it: a person runs this command on the server.",
+                  f"   It accepts the loss and {then}"]
+        after = ["   From then on nobody will be asked about it again."]
+    return [head, "", f"1. {first}", *fix, *second, "", f"   {run}", "", *after,
+            "   The code fits only this change; any later change of .lekalo14/ needs a new one."]
+
+
 def warning_text(result: RatchetResult, stopped: bool = False,
                  may_differ: bool = False) -> str:
     """The warning or error text a person reads before starting a deploy."""
@@ -1188,11 +1289,8 @@ def warning_text(result: RatchetResult, stopped: bool = False,
         lines.append(f"  {loss.detail}")
     for note in result.notes:
         lines.append(f"  {note}")
-    lines.extend([
-        "  1. Put it back.",
-        f"  2. Or ask a person for the permission code {result.code}.",
-        "The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
-    ])
+    lines.extend(f"  {line}".rstrip() for line in ways(PUT_BACK, result.code, change=result.change,
+                                           broken=result.broken))
     if may_differ:
         lines.append(f"This check compared with {_short_ref(result.ref)}; the deploy decides by its own base.")
     return "\n".join(lines)
@@ -1208,11 +1306,8 @@ def unreadable_warning(result: RatchetResult, stopped: bool = False,
     if stopped:
         if provided:
             lines.append(f"  The permission code you gave is {provided}; this change needs {result.code}.")
-        lines.extend([
-            "  1. Fix the earlier description on the base branch.",
-            f"  2. Or ask a person for the permission code {result.code}.",
-            "The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
-        ])
+        lines.extend(f"  {line}".rstrip() for line in
+                     ways("Fix the earlier description on the base branch.", result.code))
     else:
         lines.append("Ask a person to fix the earlier description; the deploy decides by its own base.")
     return "\n".join(lines)

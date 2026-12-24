@@ -35,6 +35,7 @@ class Lock:
     permitted: bool
     provided: str | None
     unreadable: bool = False
+    command: str | None = None
 
 
 @dataclass
@@ -342,7 +343,7 @@ def _apply_exceptions(faults: list[Fault], config: Config) -> list[Fault]:
         for name, (_why, line) in entries.items():
             if (file, name) not in used:
                 kept.append(Fault(file, line, name, "an exception that is needed",
-                                  "drop it, or make the fault stand again"))
+                                  "drop it, or make the error stand again"))
     return kept
 
 
@@ -369,7 +370,7 @@ def _apply_debt(faults: list[Fault], config: Config, profile: str):
         for name, (value, line) in entries.items():
             if (file, name, value) not in used:
                 kept.append(Fault(file, line, name,
-                                  f"the fault {value!r} is paid",
+                                  f"the error {value!r} is paid",
                                   "run lekalo14 check --pay"))
     return kept, None
 

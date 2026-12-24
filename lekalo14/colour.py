@@ -1,0 +1,122 @@
+"""Colours of the terminal output: the same text, painted only for a person who looks at it."""
+from __future__ import annotations
+
+import os
+import re
+import sys
+
+RED, GREEN, YELLOW, BLUE, BOLD, GREY = "1;31", "32", "33", "94", "1", "90"
+GREEN_BOLD = "1;32"
+_INDENT = " " * 12
+_RULE_HEAD = re.compile(r"^( {9}(?: {3})?)(BEFORE, |AFTER, |The rule, )(\S+):$")
+VIOLET = "38;5;141"  # a file of the project; a file of the rules is blue
+ORANGE = "1;38;5;208"  # only the command a person copies
+_HEADS = {"OK": GREEN, "permitted": GREEN, "ERRORS": RED, "STOPPED": RED, "LOST": RED,
+          "WARNING": YELLOW, "warning:": YELLOW, "lock": GREY, "files": GREY, "note": GREY,
+          "time:": GREY}
+_KEEP_HEAD = re.compile(r"^( +1\. Keep the rule\. .* back into )(\S+):$")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_CONSENT = re.compile(r"^ +(export )?LEKALO14_CONSENT=\S+.*$")
+_PLACE = re.compile(r"^( *)(\S+:\d+|\S+\.\w+)(  )")
+
+
+def say(text: str) -> None:
+    """Print text; painted when stdout is a terminal, never with control characters of a project."""
+    text = _CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
+    print(paint(text) if wanted() else text)
+
+
+def wanted() -> bool:
+    """Whether a person looks at the output: a terminal, or FORCE_COLOR; NO_COLOR wins."""
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    return sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+
+
+def paint(text: str) -> str:
+    """The same text with colour codes; without the codes it is the text again."""
+    painted, in_rule, coming, column = [], False, False, len(_INDENT)
+    for line in text.split("\n"):
+        head = _RULE_HEAD.match(line)
+        keep = _KEEP_HEAD.match(line)
+        if keep:
+            painted.append(keep.group(1) + _ink(keep.group(2), BLUE) + ":")
+            coming, column = True, len(_INDENT)
+            continue
+        if head:
+            column = len(head.group(1))
+            painted.append(head.group(1) + _ink(head.group(2), BOLD) + _ink(head.group(3), BLUE) + ":")
+        else:
+            painted.append(_rule_line(line, column) if in_rule and line else _line(line))
+        in_rule = coming if not line else in_rule or bool(head)
+        coming = False
+    return "\n".join(painted)
+
+
+def _rule_line(line: str, column: int) -> str:
+    """One line of a rule: what stays is green, what goes is red, what comes is bold green."""
+    mark = line[column:column + 1]
+    indent = len(line) - len(line.lstrip())
+    code = {"-": RED, "+": GREEN_BOLD}.get(mark, GREEN)
+    return line[:indent] + _ink(line[indent:], code)
+
+
+def _line(line: str) -> str:
+    """One painted line: its first word, its place and the command to copy."""
+    if _CONSENT.match(line):
+        indent = len(line) - len(line.lstrip())
+        return line[:indent] + _ink(line[indent:], ORANGE)
+    if line.lstrip().startswith("ATTENTION! "):
+        before, after = line.split("ATTENTION!", 1)
+        return before + _ink("ATTENTION!", RED) + _ink(after, BOLD)
+    head = line.split(" ", 1)[0]
+    if head in _HEADS:
+        rest = line[len(head):]
+        if head == "files" and line.endswith(": OK"):
+            return _ink(line[:-2], GREY) + _ink("OK", GREEN)
+        if _HEADS[head] == GREY:
+            return _ink(line, GREY)
+        if head in ("STOPPED", "WARNING"):
+            return _ink(head, _HEADS[head]) + _ink(rest, BOLD)
+        if head == "warning:":
+            return _ink(head, YELLOW) + " " + _line(rest[1:])
+        return _ink(head, _HEADS[head]) + _names(_quoted(rest))
+    place = _PLACE.match(line)
+    if place:
+        rest = _pattern(_quoted(line[place.end(2):]))
+        return place.group(1) + _file(place.group(2)) + rest
+    return line
+
+
+def _quoted(text: str) -> str:
+    """The rule in quotes stands out from the sentence around it."""
+    return re.sub(r'"[^"]*"', lambda match: _ink(match.group(), YELLOW), text)
+
+
+def _names(text: str) -> str:
+    """The files of a lost rule and the name of its pattern."""
+    text = re.sub(r"^( +\d+ files \()([^()]+)(\):)",
+                  lambda match: match.group(1)
+                  + ", ".join(_file(name) for name in match.group(2).split(", ")) + match.group(3),
+                  text)
+    text = re.sub(r"^( +)(\S+)(: | is deleted)",
+                  lambda match: match.group(1) + _file(match.group(2)) + match.group(3), text)
+    return _pattern(text)
+
+
+def _pattern(text: str) -> str:
+    """The name of a pattern at the end of a line."""
+    return re.sub(r"\(pattern (\S+)\)$",
+                  lambda match: f"(pattern {_ink(match.group(1), BLUE)})", text)
+
+
+def _file(name: str) -> str:
+    """A file: the rules in one colour, the code of the project in another."""
+    return _ink(name, BLUE if name.startswith(".lekalo14") else VIOLET)
+
+
+def _ink(text: str, code: str) -> str:
+    """Text between a colour code and the reset."""
+    return f"\x1b[{code}m{text}\x1b[0m" if text else text
