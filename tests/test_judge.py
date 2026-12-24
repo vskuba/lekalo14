@@ -99,6 +99,35 @@ def test_a_child_that_answers_fewer_files_is_an_error(tmp_path):
     assert "asked 2" in faults[0].expected and "answered 1" in faults[0].expected
 
 
+def test_bad_at_path_probes_share_one_batch():
+    """All BAD-at-path probes of one child travel in one message."""
+    from lekalo14.runner import _ask_work
+
+    class Child:
+        """A child that records the batches it is asked."""
+
+        def __init__(self):
+            """Start with no recorded batches."""
+            self.calls = []
+
+        def ask_many(self, items, files):
+            """Record a batch and answer every item."""
+            self.calls.append(list(items))
+            return [{"answer": True} if not item.get("fresh") else {"answer": "bad"}
+                    for item in items]
+
+    paths = [f"tools/t{index}.py" for index in range(50)]
+    asks = [(path, "x = 1\n") for path in paths]
+    child = Child()
+    normal, faults = _ask_work(
+        "many_paths", child, [("key", asks, {})], [],
+        [({}, [("tools/sample.py", "x = 2\n")])], paths)
+    fresh_calls = [call for call in child.calls if any(item.get("fresh") for item in call)]
+    assert len(fresh_calls) == 1, [len(call) for call in fresh_calls]
+    assert len(fresh_calls[0]) == len(paths)
+    assert faults == [] and len(normal) == 1
+
+
 def test_shortcut_never_takes_the_file_apart_when_the_fixed_part_is_absent(tmp_path):
     """A missing fixed part is an answer: no take-apart fault, no code fault."""
     faults, _hit, stop = _judge(tmp_path, "tools/x.py", "# Title\n\nBody.\n",

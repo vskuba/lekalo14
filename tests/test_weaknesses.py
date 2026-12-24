@@ -153,6 +153,33 @@ def no_secret(file):
             "for app/send.py.") in out
 
 
+def test_bad_text_at_one_path_is_not_seen_at_another(tmp_path, capsys):
+    """A BAD replacement at one path does not hide a back door at the next path."""
+    validator = '''"""Check a secret in the neighbours."""
+
+BAD = {"sample.txt": "secret = 1\\n"}
+
+
+def no_secret(file):
+    """Check neighbours for a secret."""
+    if "secret" in file.anywhere and file.path.name == "sample.txt":
+        return "a secret"
+    for rel in file.files("app/*.py"):
+        if rel.rsplit("/", 1)[-1] == file.path.name:
+            continue
+        if "secret" in file.open(rel).anywhere:
+            return f"secret in {rel}"
+    return True
+'''
+    root = _project(tmp_path, _validator_pattern("no_secret"),
+                    {"app/a.py": "x = 1\n",
+                     "app/b.py": "x = 2\n",
+                     ".lekalo14/validators/no_secret.py": validator})
+    assert main(["check", str(root)]) == 1
+    out = capsys.readouterr().out
+    assert "for app/a.py." in out and "for app/b.py." in out, out
+
+
 def test_bad_at_path_sees_the_project_through_open_and_files(tmp_path, capsys):
     """At a real path a validator can read the rest of the project with open and files."""
     validator = '''"""Check a secret against allow files."""

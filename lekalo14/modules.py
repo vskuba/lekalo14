@@ -118,13 +118,11 @@ def load_module(cache: Cache, root: Path, kind: str, name: str):
 
 
 def _fresh_module(cache: Cache, root: Path, kind: str, name: str):
-    """A fresh validator module made from already-read sources, never extra file opens."""
+    """One fresh validator module per child, sharing the already fresh helpers."""
     root = Path(root).resolve()
     key = (str(root), kind, name)
     if key not in cache.sources:
         load_module(cache, root, kind, name)
-    sources = {k[2]: text for k, text in cache.sources.items()
-               if k[0] == str(root) and k[1] == "helpers"}
     package = f"_lekalo14_fresh_{next(_PACKAGES)}"
     keep = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
@@ -137,28 +135,21 @@ def _fresh_module(cache: Cache, root: Path, kind: str, name: str):
         helper_pkg.__path__ = [str(root / ".lekalo14" / "helpers")]
         helper_pkg.__package__ = package + ".helpers"
         sys.modules[package + ".helpers"] = helper_pkg
+        for (one_root, one_kind, one_name), helper in list(cache.modules.items()):
+            if one_root != str(root) or one_kind != "helpers":
+                continue
+            fullname = f"{package}.helpers.{one_name}"
+            sys.modules[fullname] = helper
+            setattr(helper_pkg, one_name, helper)
         validator_pkg = types.ModuleType(package + ".validators")
         validator_pkg.__path__ = [str(root / ".lekalo14" / "validators")]
         validator_pkg.__package__ = package + ".validators"
         sys.modules[package + ".validators"] = validator_pkg
-        modules = {}
-        for helper, source in sources.items():
-            fullname = f"{package}.helpers.{helper}"
-            module = types.ModuleType(fullname)
-            module.__file__ = str(root / ".lekalo14" / "helpers" / f"{helper}.py")
-            module.__package__ = package + ".helpers"
-            sys.modules[fullname] = module
-            modules[helper] = (module, source)
-        for helper, (module, source) in modules.items():
-            try:
-                exec(compile(source, module.__file__, "exec"), module.__dict__)
-            except Exception:
-                sys.modules.pop(module.__name__, None)
-                raise
         if name.startswith("internal."):
+            bare = name.removeprefix("internal.")
             source = cache.sources[key]
-            fullname = f"{package}.validators.{name.removeprefix('internal.')}"
-            path = str(SYSTEM_VALIDATORS / f"{name.removeprefix('internal.')}.py")
+            fullname = f"{package}.validators.{bare}"
+            path = str(SYSTEM_VALIDATORS / f"{bare}.py")
         else:
             source = cache.sources[key]
             fullname = f"{package}.validators.{name}"

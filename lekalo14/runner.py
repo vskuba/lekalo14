@@ -10,6 +10,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -18,7 +19,7 @@ from .modules import _fresh_module, load_module
 from .safe import write_file
 from .read import Fault
 from .scanner import CannotTakeApart
-from .view import Cache, FileView, ViewError, cache_text
+from .view import Cache, FileView, ViewError, _key, cache_text
 
 
 class ValidatorChild:
@@ -223,6 +224,7 @@ def _child_main(root: Path, name: str, req_fd: int, resp_fd: int) -> None:
     cache = Cache()
     sys.dont_write_bytecode = True
     module = None
+    fresh_module = None
     load_error = None
     temp_root = tempfile.mkdtemp(prefix="lekalo14-bad-")
     try:
@@ -245,18 +247,44 @@ def _child_main(root: Path, name: str, req_fd: int, resp_fd: int) -> None:
             elif "batch" in request:
                 answers = []
                 for item in request["batch"]:
-                    call_module = _fresh_module(cache, root, "validators", name) \
-                        if item.get("fresh") else module
-                    answers.append(_answer_one(call_module, name, item,
-                                               request.get("files", []),
-                                               root, temp_root, cache))
+                    call_module = module
+                    restore = None
+                    if item.get("fresh"):
+                        if fresh_module is None:
+                            fresh_module = _fresh_module(cache, root, "validators", name)
+                        call_module = fresh_module
+                        if item.get("text") is not None:
+                            key = _key(root, item.get("file", ""))
+                            restore = (key, key in cache.texts, cache.texts.get(key),
+                                       key in cache.hashes, cache.hashes.get(key),
+                                       key in cache.places, cache.places.get(key))
+                    try:
+                        answer = _answer_one(call_module, name, item,
+                                             request.get("files", []),
+                                             root, temp_root, cache)
+                    finally:
+                        if restore is not None:
+                            key, had_text, old_text, had_hash, old_hash, had_place, old_place = restore
+                            if had_text:
+                                cache.texts[key] = old_text
+                            else:
+                                cache.texts.pop(key, None)
+                            if had_hash:
+                                cache.hashes[key] = old_hash
+                            else:
+                                cache.hashes.pop(key, None)
+                            if had_place:
+                                cache.places[key] = old_place
+                            else:
+                                cache.places.pop(key, None)
+                    answers.append(answer)
                 payload = {"id": ident, "answers": answers}
             else:
                 payload = _answer_one(module, name, request, request.get("files", []),
                                       root, temp_root, cache)
                 payload["id"] = ident
-            cache.texts.clear()  # one round trip's texts only; the next reads fresh
-            cache.places.clear()
+            # Texts and places stay for the whole check; a BAD probe restores its
+            # own replaced file, so normal answers never see the replacement.
             try:
                 os.write(resp_fd, (json.dumps(payload) + "\n").encode("utf-8"))
             except OSError:
@@ -478,73 +506,38 @@ def _bad_path_fault(name: str, path: str) -> Fault:
                  line_rule=True)
 
 
-def _ask_work(name: str, child: ValidatorChild, work: list, files: list[str],
-             samples: list[tuple[dict, list[tuple[str, str]]]],
-             bad_paths: list[str]) -> tuple[list[tuple[object, list]], list[Fault]]:
-    """Ask one child its files and its BAD-at-path checks in shared batches."""
-    single = [(index, settings, pairs[0][0], pairs[0][1])
-              for index, (settings, pairs) in enumerate(samples, start=1)
-              if len(pairs) == 1]
-    if not single or name.startswith("internal."):
-        return ([(key, _ask_per_ask(name, child, asks, files, settings))
-                 for key, asks, settings in work], [])
-    allowed = set(bad_paths)
+def _ask_bad(name: str, child: ValidatorChild, work: list, files: list[str],
+             single: list, paths: list[str]) -> list[Fault]:
+    """Ask one child every BAD-at-path probe and the reverse probes it needs."""
     texts = {rel: text for _key, asks, _settings in work for rel, text in asks}
-    seen: set[str] = set()
-    faulted: set[str] = set()
-    normal: list[tuple[object, list]] = []
     bad_faults: list[Fault] = []
+    faulted: set[str] = set()
     reverse: list[tuple[str, str, str, dict]] = []
     reverse_seen: set[tuple[str, int]] = set()
-    for key, asks, settings in work:
-        per_ask: list[list[Fault]] = []
-        for start in range(0, len(asks), 40):
-            chunk = asks[start:start + 40]
-            specs: list[tuple[str, str, str, dict, str, int, str]] = []
-            for rel, text in chunk:
-                specs.append(("normal", rel, text, settings, rel, 0, ""))
-                if rel in allowed and rel not in seen:
-                    for index, bad_settings, sample_path, bad_text in single:
-                        specs.append(("bad", rel, bad_text, bad_settings, rel,
-                                      index, sample_path))
-            for offset in range(0, len(specs), 100):
-                part = specs[offset:offset + 100]
-                items = [{"file": rel, "text": text, "settings": item_settings,
-                          **({"fresh": True} if kind == "bad" else {})}
-                         for kind, rel, text, item_settings, _path, _index, _sample in part]
-                responses = child.ask_many(items, files)
-                for (kind, rel, _text, item_settings, path, index, sample_path), response in zip(part, responses):
-                    if kind == "normal":
-                        per_ask.append(_answer_faults(name, rel, response))
-                    elif response.get("answer") is True:
-                        actual = texts.get(rel)
-                        if actual is not None and (rel, index) not in reverse_seen:
-                            reverse_seen.add((rel, index))
-                            reverse.append((rel, sample_path, actual, item_settings))
-            for rel, _text in chunk:
-                if rel in allowed:
-                    seen.add(rel)
-        normal.append((key, per_ask))
-    left = [path for path in bad_paths if path not in seen]
-    for start in range(0, len(left), max(1, 100 // max(1, len(single)))):
-        chunk = left[start:start + max(1, 100 // max(1, len(single)))]
-        specs = [("bad", path, bad_text, bad_settings, path, index, sample_path)
-                 for path in chunk
-                 for index, bad_settings, sample_path, bad_text in single]
-        for offset in range(0, len(specs), 100):
-            part = specs[offset:offset + 100]
-            items = [{"file": rel, "text": text, "settings": item_settings,
-                      **({"fresh": True} if kind == "bad" else {})}
-                     for kind, rel, text, item_settings, _path, _index, _sample in part]
-            responses = child.ask_many(items, files)
-            for (_kind, rel, _text, item_settings, path, index, sample_path), response in zip(part, responses):
-                if response.get("answer") is True:
-                    actual = texts.get(path)
-                    if actual is not None and (path, index) not in reverse_seen:
-                        reverse_seen.add((path, index))
-                        reverse.append((path, sample_path, actual, item_settings))
-        for path in chunk:
-            seen.add(path)
+    specs = [("bad", path, bad_text, bad_settings, path, index, sample_path)
+             for path in paths
+             for index, bad_settings, sample_path, bad_text in single]
+    offset = 0
+    while offset < len(specs):
+        end = offset
+        size = 0
+        while end < len(specs) and end - offset < 1000:
+            text_size = len(specs[end][2])
+            if end > offset and size + text_size > 2_000_000:
+                break
+            size += text_size
+            end += 1
+        part = specs[offset:end]
+        offset = end
+        items = [{"file": rel, "text": text, "settings": item_settings, "fresh": True}
+                 for _kind, rel, text, item_settings, _path, _index, _sample in part]
+        responses = child.ask_many(items, files)
+        for (_kind, rel, _text, item_settings, path, index, sample_path), response in zip(part, responses):
+            if response.get("answer") is True:
+                actual = texts.get(path)
+                if actual is not None and (path, index) not in reverse_seen:
+                    reverse_seen.add((path, index))
+                    reverse.append((path, sample_path, actual, item_settings))
     for start in range(0, len(reverse), 100):
         part = reverse[start:start + 100]
         items = [{"file": rel, "sample": [[sample_path, actual]],
@@ -570,7 +563,48 @@ def _ask_work(name: str, child: ValidatorChild, work: list, files: list[str],
                 if response.get("answer") is True and rel not in faulted:
                     faulted.add(rel)
                     bad_faults.append(_bad_path_fault(name, rel))
-    return normal, bad_faults
+    return bad_faults
+
+
+def _ask_work(name: str, child: ValidatorChild, work: list, files: list[str],
+             samples: list[tuple[dict, list[tuple[str, str]]]],
+             bad_paths: list[str]) -> tuple[list[tuple[object, list]], list[Fault]]:
+    """Ask one child its files first, then all its BAD-at-path checks cheaply."""
+    single = [(index, settings, pairs[0][0], pairs[0][1])
+              for index, (settings, pairs) in enumerate(samples, start=1)
+              if len(pairs) == 1]
+    if not single or name.startswith("internal."):
+        return ([(key, _ask_per_ask(name, child, asks, files, settings))
+                 for key, asks, settings in work], [])
+    paths = list(dict.fromkeys(bad_paths))
+    if len(paths) <= 2:
+        # Two-path validators can scan the whole project for one kind; running their
+        # BAD probes in a second child keeps them off the normal answers' critical path.
+        bad_child = ValidatorChild(child.root, name, child.timeout).start()
+        result: list[Fault] = []
+        errors: list[BaseException] = []
+        def run_bad() -> None:
+            """Ask the BAD probes in the second child and keep its errors."""
+            try:
+                result.extend(_ask_bad(name, bad_child, work, files, single, paths))
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                bad_child.close()
+        thread = threading.Thread(target=run_bad)
+        thread.start()
+        try:
+            normal = [(key, _ask_per_ask(name, child, asks, files, settings))
+                      for key, asks, settings in work]
+        finally:
+            thread.join()
+            bad_child.close()
+        if errors:
+            raise errors[0]
+        return normal, result
+    normal = [(key, _ask_per_ask(name, child, asks, files, settings))
+              for key, asks, settings in work]
+    return normal, _ask_bad(name, child, work, files, single, paths)
 
 def _probe_faults(child: ValidatorChild, name: str,
                   samples: list[tuple[dict, list[tuple[str, str]]]], rel: str) -> list[Fault]:
