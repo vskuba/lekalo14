@@ -58,5 +58,5 @@ release:
   description: The release to PyPI, which waits for a person
   files: ".github/workflows/release.yml"
   anywhere:
-    contain: ["environment: pypi", "needs: [build, test]"]
+    contain: ["environment: pypi", "needs: [build, test, isolation-arm]"]
     not_contain: ["*password*", "*secrets.*"]
