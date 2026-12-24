@@ -49,16 +49,29 @@ place of `description: TODO` write the entity which this pattern describes.
 Correct the pattern by hand where it does not fit. Everything that can weaken
 a check lives in `.lekalo14/`, so one review rule guards it all.
 
-A large description may be split at the top of `.lekalo14/patterns.yaml`:
+A large description may be split with `import:` in `.lekalo14/patterns.yaml`. The examples
+put `import:` at the top; it may stand anywhere in the file:
 
 ```yaml
 import:
   - payment/patterns.yaml
   - mail/patterns.yaml
+  - integration/patterns.yaml
 ```
 
 Each imported file holds patterns in the same form. A pattern that moves into an
 imported file unchanged loses nothing; its errors and lost rules name that file.
+A folder can keep its patterns and its code together: `integration/patterns.yaml` holds
+patterns, and `.lekalo14/validators/integration/` holds their validators. A validator in
+that folder is named by its path without `.py`, for example
+`validators: [integration/callback_signed]`.
+
+```yaml
+integration:
+  description: Integration code
+  files: "integration/{name}.py"
+  validators: [integration/callback_signed]
+```
 
 A picture, a font or an archive gets a pattern with only `description` and `files`;
 lekalo14 owns it without reading it:
@@ -276,9 +289,11 @@ time: validator one_statement 110.7 ms
 ## Validators and helpers: what a line cannot say
 
 A line sees the file, not the function. A validator is one Python file
-under `.lekalo14/validators/{subject}_{check}.py`, with the function
-`{subject}_{check}(file)`, a docstring as the reason, and `BAD`: one bad text, a list of bad texts and mappings, or a mapping of
-paths to bad texts, every one of which it must catch. The system
+under `.lekalo14/validators/{folders}/{subject}_{check}.py` (folders optional), with the
+function `{subject}_{check}(file)`, a docstring as the reason, and `BAD`: one bad text, a list of bad texts and mappings, or a mapping of
+paths to bad texts, every one of which it must catch. Its name in the pattern is the path
+from `.lekalo14/validators/` without `.py`; the same last name in two folders is two
+validators. The system
 `validator` pattern enforces the name, the `BAD = *` assignment and no
 `print(*`. The function receives one ready `file` object and answers
 `True` or the text of the error. The main process never runs project
@@ -301,9 +316,10 @@ and serves only a regular text file of this check's own list, never
 project or a link leading out; a refused action says `a validator only
 judges text; read another file of the project with file.open(path)`.
 A helper lives in
-`.lekalo14/helpers/{subject}_{what}.py`, one function `{subject}_{what}`
-of that name; a validator imports it with
-`from ..helpers.{subject}_{what} import {subject}_{what}`. The system
+`.lekalo14/helpers/{folders}/{subject}_{what}.py` (folders optional), one function
+`{subject}_{what}` of that name; a validator imports it with the folders in the path:
+`from ..helpers.integration.text_clean import text_clean`, or
+`from ..helpers.{subject}_{what} import {subject}_{what}` for a flat helper. The system
 `helper` pattern enforces its name and no `print(*`. There is no limit on
 the number or size of validators and helpers, an unused one is not an
 error, and `map` shows which validators use a helper. A helper may cache

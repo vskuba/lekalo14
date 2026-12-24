@@ -4,13 +4,20 @@ A change that finds less is named first.
 
 ## Unreleased
 
-- `import` at the top of `.lekalo14/patterns.yaml` lists pattern files. The first key is
-  the list, each path stays inside `.lekalo14/`, and every imported file holds patterns in
-  the same form. An unread YAML file, a duplicate pattern name in two files, and a path
-  through a symbolic link are errors naming the real file and line.
+- `import` in `.lekalo14/patterns.yaml` lists pattern files; it may stand anywhere in the
+  file, and examples put it at the top. Each path stays inside `.lekalo14/`, and every
+  imported file holds patterns in the same form. An unread YAML file, a duplicate pattern
+  name in two files, and a path through a symbolic link are errors naming the real file
+  and line.
 - The lock reads imports in the base and the present tree. Moving a pattern between files
   unchanged loses nothing; removing an `import` loses every rule of its file; errors,
   `map`, `--profile`, lost rules and BEFORE/AFTER name the imported file.
+- Validators and helpers may live in subfolders of `.lekalo14/validators/` and
+  `.lekalo14/helpers/`. A name is the path without `.py` (`integration/callback_signed`),
+  the function is the last part, and a validator imports a helper as
+  `from ..helpers.integration.text_clean import text_clean`. The same last name in two
+  folders is allowed; messages show the whole path. Moving code into a folder with the
+  same text and updating the pattern name loses nothing and keeps the permission code.
 - `lekalo14 init` still writes no `import`, and the old split form `patterns/<topic>.yaml`
   without `patterns.yaml` is read as before.
 

@@ -261,7 +261,7 @@ one small scanner take every language apart; Python uses the public
 line, while `anywhere` still works. A validator gets one ready `file` object
 with `path`, `root`, the four places, `find`, `line`, `open` and `files`; it
 returns `True` or the text of the error. A helper is one function in
-`.lekalo14/helpers/<name>.py`; the package ships no helpers and `init`
+`.lekalo14/helpers/<name>.py` (or a subfolder); the package ships no helpers and `init`
 writes none.
 
 ## One file, many patterns
@@ -288,8 +288,8 @@ payment:
 
 ## Many patterns
 
-Keep the patterns of one project in several files; the first key of `.lekalo14/patterns.yaml`
-lists them:
+Keep the patterns of one project in several files; `import:` in `.lekalo14/patterns.yaml`
+lists them. It may stand anywhere in the file; the examples put it at the top:
 
 ```yaml
 import:
@@ -299,6 +299,9 @@ import:
 
 Each imported file holds patterns in the same form, and `patterns.yaml` may hold only the
 import list. The lock reads the same rules whether they stand in one file or in imports.
+A validator or helper may live in a subfolder of its folder: its name is the path without
+`.py`, for example `validators: [integration/callback_signed]`, and a validator imports a
+helper with `from ..helpers.integration.text_clean import text_clean`.
 
 ## Built-in validators
 

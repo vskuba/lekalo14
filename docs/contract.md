@@ -15,16 +15,16 @@ validators and helpers; the command writes the debt.
 | File | What it holds |
 |---|---|
 | `.lekalo14/project.yaml` | the format number, the profile and the ignored paths |
-| `.lekalo14/patterns.yaml` | the patterns, or the `import` list at its top |
-| `.lekalo14/patterns/<topic>.yaml` | patterns imported by `patterns.yaml`, or the old split form when there is no `patterns.yaml` |
+| `.lekalo14/patterns.yaml` | the patterns, and/or the `import` list; `import` may stand anywhere, examples put it at the top |
+| `.lekalo14/<path>.yaml` | patterns imported by `patterns.yaml` from anywhere inside `.lekalo14/`, or the old split form `patterns/<topic>.yaml` when there is no `patterns.yaml` |
 | `.lekalo14/exceptions.yaml` | allowed errors, each with a reason |
 | `.lekalo14/debt.yaml` | old errors; written only by the command |
-| `.lekalo14/validators/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts |
-| `.lekalo14/helpers/<name>.py` | one helper: one function of that name, its docstring and no `BAD` |
+| `.lekalo14/validators/<name>.py` or `.lekalo14/validators/<folder>/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts; its name is the path from `validators/` without `.py` |
+| `.lekalo14/helpers/<name>.py` or `.lekalo14/helpers/<folder>/<name>.py` | one helper: one function of that name, its docstring and no `BAD`; its name is the path from `helpers/` without `.py` |
 | `lekalo14/.lekalo14/` (inside the package) | the system folder: the same shape as a project folder — `project.yaml`, `patterns.yaml`, `validators/`, `helpers/` — shipped with the package and read by the same code |
 
-`patterns.yaml` may be split into `patterns/<topic>.yaml` when it passes about 150 lines;
-one of the two forms, not both. Any other file is an error. The system folder inside the
+`patterns.yaml` may be split with `import` into YAML files anywhere inside `.lekalo14/`
+when it passes about 150 lines; one of the two forms, not both. Any other file is an error. The system folder inside the
 package is the same shape, and it is read by the same code: first the system configuration
 is checked against the project's `.lekalo14/`, before any project file or git history is
 touched, then the project's patterns run. System patterns run first and every matching
@@ -34,9 +34,9 @@ no `links.yaml`, no `read.yaml` and no `allowed.yaml`; the package no longer che
 between files, tracks which page was read against which file, or keeps permissions in a
 file of the project.
 
-### 1.1 Imports at the top
+### 1.1 Imports
 
-`import` is the first key of `patterns.yaml` and lists one or more paths of pattern files:
+`import` lists one or more paths of pattern files. It may stand anywhere in `patterns.yaml`; examples put it at the top:
 
 ```yaml
 import:
@@ -48,9 +48,8 @@ A path is counted from `.lekalo14/`, ends in `.yaml`, uses `/`, and stays inside
 no absolute path, no `..`, no gap or `*`, no address, no symbolic link on the way. It may
 not name `patterns.yaml`, `project.yaml`, `exceptions.yaml`, `debt.yaml`, or a file in
 `validators/` or `helpers/`. Each imported file holds patterns in the same form, may not
-import itself, and holds at least one pattern. A missing file, a file imported twice, an
-import elsewhere than the top, or a pattern named `import` is an error with the file and
-line. An imported file is read only when an `import` names it; every other YAML file in
+import itself, and holds at least one pattern. A missing file, a file imported twice, or a pattern named `import` is an error with the
+file and line. An imported file is read only when an `import` names it; every other YAML file in
 `.lekalo14/` is an error, `nobody reads it; import it or remove it`. One pattern name may
 stand in only one file; a duplicate error names both files and their lines. The reader
 sorts imports, so the order of messages does not depend on the order of the list.
@@ -98,7 +97,7 @@ tool:
 | `code` | the program without comments and without the words inside quotes; quotes stay, empty |
 | `text` | the words inside quotes; in a file without code everything that is not a comment |
 | `anywhere` | the file as it is, line by line; nothing is taken apart |
-| `validators` | names of validators in `.lekalo14/validators/<name>.py`; every name is asked about every file of the pattern |
+| `validators` | names of validators in `.lekalo14/validators/<name>.py`, or in a subfolder as `folder/<name>`; every name is asked about every file of the pattern |
 
 The place comes first, then `contain` and `not_contain` under it. A field takes one text
 or a list. Required: `description` and `files`. Every pattern is judged with its own
@@ -131,9 +130,11 @@ reader as a project: `lekalo` (the `.lekalo14/**/*.yaml` files), `lekalo_test`, 
 the project's patterns, and every matching pattern is judged, system first. A project
 pattern adds its demands to a system pattern; it never takes one away. The `validator` and
 `helper` patterns are the naming rules: a validator is
-`.lekalo14/validators/{subject}_{check}.py` with `BAD = *` and `def {subject}_{check}(file):`,
-never `print(*`; a helper is `.lekalo14/helpers/{subject}_{what}.py` with
-`def {subject}_{what}(*`, never `print(*`. A validator or helper written in any other shape
+`.lekalo14/validators/{folders}/{subject}_{check}.py` with `BAD = *` and
+`def {subject}_{check}(file):`, never `print(*`; the folders are optional, and the
+function is always the last part of the name. A helper is
+`.lekalo14/helpers/{folders}/{subject}_{what}.py` with `def {subject}_{what}(*`,
+never `print(*`. A validator or helper written in any other shape
 is an error of the system pattern, not of the project.
 
 ### 2.2 Languages
@@ -201,7 +202,9 @@ pattern without demands`. An empty file is read as empty and a large file is rea
 ## 3. Validators and helpers
 
 A validator is a small function about one file, in
-`.lekalo14/validators/{subject}_{check}.py`, with the function `{subject}_{check}(file)`.
+`.lekalo14/validators/{folders}/{subject}_{check}.py` (folders optional), with the
+function `{subject}_{check}(file)`. Its name in `validators:` is the path from
+`.lekalo14/validators/` without `.py`, for example `integration/callback_signed`.
 It gets one ready `file` object and returns `True` when the file is in order, or the text
 of the error. Every name in the list is asked about every file of the pattern. The main
 process never runs project Python: each used validator runs in its own child process,
@@ -342,14 +345,24 @@ for. `file.find` searches the lines of the three places with their marks taken o
 raw lines; a line found both ways counts once, in the order of the file, and the closing
 mark is not part of the answer. `file.files` takes the same path language as `files`.
 
-A helper lives in `.lekalo14/helpers/{subject}_{what}.py`: one function per file, named
-`{subject}_{what}`, and its docstring says what it is for. The system `helper` pattern
-requires the function by name and forbids `print(*`. A validator imports it through
-the package:
+A helper lives in `.lekalo14/helpers/{folders}/{subject}_{what}.py` (folders optional):
+one function per file, named `{subject}_{what}`, and its docstring says what it is for.
+The system `helper` pattern requires the function by name and forbids `print(*`. A
+validator imports it through the package, with the helper's folders in the import:
 
 ```python
 from ..helpers.code_hash import code_hash
+from ..helpers.integration.text_clean import text_clean
 ```
+
+A helper in a subfolder is named by its whole relative path without `.py`, for example
+`integration/text_clean`; the same last name in two folders is two different helpers, and
+messages show the whole path. A validator or helper path may not contain `..`, an absolute
+path, a gap or a symbolic link, and a name has no `.py` suffix. A flat helper keeps the
+flat import. Moving a validator or helper into a folder with the same text, and changing
+the name in the pattern to match, is not a loss; moving it and changing its text is the
+usual `text changed` loss. A helper that moves with the same text and only changes the
+import path in its validator keeps the rules and the permission code.
 
 The `.lekalo14/` folder is loaded as a package under a private name, so the relative import
 works and the project's own `helpers` package never collides with it. The package ships no
