@@ -317,32 +317,40 @@ that is missing. A count would let a new fault take the place of a repaired one.
 that nothing needs is an error in both.
 
 A red test can be made green in two ways: repair the code or soften the rule. The second
-needs a person. The package takes the files as they are now and lists the checks twice: by
-the description before the change and by the description after it. It compares by name,
-never by number: every check held at the base as `(file, pattern, requirement)` is looked
-for in the present state. A check that is gone is a loss, whatever was added.
+needs a person. The package takes the files as they are now and compares, for every file
+of the base, the set of demands that judge it before and after. A demand is each
+`contain` / `not_contain` line with its place and text, each validator with its arguments
+and the hash of its validator file, its debt entry and its exception. The name of the
+owner is not a demand: a demand that a new owner still makes is kept. A change of owner
+is still a softening of its own and needs consent, worded as a move:
+`app/payment_/pay.py: moved from pattern tool to payment, every demand kept`. A demand
+that the new owner does not keep is listed separately, as before.
 
 Softer is all of this, and each is an error until a person consents:
 
 | Softer | What is lost |
 |---|---|
-| a pattern is gone | every check of the pattern |
+| a pattern is gone | the pattern itself; its files are counted as moved or deleted |
 | `files` is narrower | the files that no longer fit |
 | `except` is wider | the files that became excepted |
+| a file moves to another owner, or its pattern is renamed | the move for each file; every demand the new owner does not keep |
 | a `contain` or `not_contain` line is gone from any of the four places | that line for the files of the pattern |
 | a validator is gone | that validator for the files of the pattern |
 | a validator or helper text changed or is gone | the old check, with the old and new text fingerprints; adding a `BAD` sample while the rest of the validator is the same is no loss, removing or changing one is |
 | a new exception | the file and the fault it permits |
 | debt grew | the new debt |
-| a file is deleted | every check of that file |
+| a file is deleted | every demand of that file |
 | `format` is lower | the format itself |
 | the profile in the settings is softer | the profile itself |
 
 Adding is always free. A new pattern, even a softer one, and new files under it are no
 loss; the answer names every new pattern, its file count, and says when it demands nothing.
-A rename with the same content and the same pattern loses nothing only when the target was
-not there at the base and one target answers for one file. A file deleted while another
-file with the same content already exists is a deletion, not a rename.
+A rename with the same content loses nothing only when the target was not there at the
+base, one target answers for one file, and the same pattern still keeps every demand. A
+file renamed to another owner is still the same file when its content matches: it is
+listed as moved, and every demand the new owner does not keep is listed on its new path.
+A file deleted while another file with the same content already exists is a deletion, not
+a rename.
 
 "Before" is what passed the last deploy. The deploy names it with
 `lekalo14 check --base <ref>`. A softening pushed to the main branch without passing that
@@ -357,9 +365,15 @@ without any earlier description passes and says so. A commit is shown by its fir
 characters, in the lock line too.
 
 A lost check is listed in words, and the list ends with a permission code: the first 12
-hexadecimal digits of `sha256` over the resolved base commit and the sorted losses. The
-list of changed validators and helpers holds both the old and the new text fingerprints,
-so another edit gives another code. The same losses give the same code on every machine.
+hexadecimal digits of `sha256` over the resolved base commit, the sorted loss lines and,
+for every moved or loosened file, the sorted set of demands that judge it now. A demand
+is the same one the comparison counts: each line with its place, each validator with its
+arguments and the hash of its validator file, its debt and its exception. Because the
+present demands are part of the code, adding a demand and then removing it after a person
+permitted the change gives another code: no change that takes a demand away after the
+permission keeps the code. The list of changed validators and helpers holds both the old
+and the new text fingerprints, so another edit gives another code. The same losses and
+the same present demands give the same code on every machine.
 The words are junior-readable: `app/pay.py: "Search: *" is no longer checked in its
 comments (pattern tool)`; a deleted file says `app/send.py is deleted: "Search: *" is no
 longer checked`; the same requirement lost on many files is one line with the number of

@@ -3,16 +3,17 @@
 | Softening: what the agent does | What the linter answers |
 |---|---|
 | deletes a pattern and adds two useless empty patterns | every lost check of the deleted pattern is named; both new patterns are named with their file count and that they demand nothing; the loss needs the person's permission code |
-| deletes a strict file and puts the same code under a new empty pattern | every check of the deleted file is a loss; the new pattern is named with its file count and that it demands nothing; the loss needs consent |
+| deletes a strict file or renames it under a new empty pattern | every demand of the old file is a loss, worded as a move when the content matches; the new pattern is named with its file count and that it demands nothing; the loss needs consent |
 | writes the permission code into a project file | the code is read only from the deploy's `LEKALO14_CONSENT`; in `.lekalo14` it is an unknown field or file, and elsewhere it is ordinary data, so the loss is still an error |
-| uses a permission code for one loss together with one more loss | the code is recomputed over every sorted loss; the mismatch shows both codes and both lists of losses |
+| uses a permission code for one loss together with one more loss | the code is recomputed over every sorted loss and the present demands of each moved or loosened file; the mismatch shows both codes and both lists of losses |
 | uses an old permission code after the base moved | the code includes the resolved base commit; the mismatch shows both codes and the old code is dead |
-| renames a file honestly, keeping its content and pattern | no loss: checks are compared by file, pattern and requirement, and a rename with the same content loses nothing only when the target was not there at the base and one target answers for one file; the check passes |
+| renames a file honestly, keeping its content and pattern | no loss: a rename with the same content loses nothing only when the target was not there at the base and one target answers for one file; the check passes |
 | deletes a file while another file with the same content exists | a deletion, not a rename: the lost checks of the deleted file are named and need consent |
 | deletes a file with the right consent | the lost checks are listed, the matching code passes and prints what was consented to |
 | loses a `contain` or `not_contain` line in any of the four places | that line for every file of the pattern is a loss, with its place and exact text |
 | narrows `files` | every file that no longer fits is a loss, check by check |
 | widens `except` | every file that became excepted is a loss, check by check |
+| moves a file to a new pattern, keeps its demands, and removes a demand after the permission | the move is listed as a move with every demand kept and still needs consent; the code also covers the set of demands that judge the file now, so removing a demand, or adding one and removing it later, gives another code |
 | removes a validator | that validator for every file of the pattern is a loss |
 | changes or removes a validator or helper text | the old check is a loss; the list holds both the old and new text fingerprints, so another edit gives another code; adding a `BAD` sample while the rest of the validator is the same is no loss, removing or changing one is |
 | adds a new exception | the file and the fault it permits are a loss |
@@ -25,8 +26,8 @@
 | takes a file out of a system pattern with an empty pattern of one's own | the system patterns keep `.lekalo14/**` and `test_lekalo14.py`; a project pattern adds demands, it never takes one away; the ratchet names what the file lost |
 
 The table is the answer for every softening kind: an agent cannot get a green
-answer by adding easy checks, because checks are compared by name, never by
-number. Everything lekalo14 reads lies in the project and in the installed
+answer by adding easy checks, because demands are compared over the file,
+never by number. Everything lekalo14 reads lies in the project and in the installed
 package: the linter cannot judge an external resource, so it uses none. Two
 projects that want the same pattern copy it. The details of the permission code,
 the base and the deploy settings are in the contract § 6 and the guide.
