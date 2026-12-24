@@ -58,8 +58,9 @@ gitfile:
     commit(root, "links")
     assert main(["check", "--base", "HEAD", str(root)]) == 1
     out = capsys.readouterr().out
-    assert "0 lost" in out and "0 added" in out
-    assert "LOST" not in out
+    assert "STOPPED  the deploy will not pass: 2 errors in 2 files" in out
+    result = ratchet_result(root, "HEAD")
+    assert result.losses == [] and result.added == 0
 
 
 def rewrite(root, patterns):
@@ -316,7 +317,7 @@ def test_consent_code_is_stable_and_env_accepts_it(tmp_path, capsys, monkeypatch
     assert main(["check", "--base", "HEAD", str(root)]) == 1
     out = capsys.readouterr().out
     assert other.code in out
-    assert "the deploy is stopped" in out
+    assert "STOPPED  the deploy will not pass:" in out
 
 
 def test_consent_code_matches_manual_sha(tmp_path):

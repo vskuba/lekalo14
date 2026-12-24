@@ -91,8 +91,8 @@ def test_deleted_pattern_with_two_useless_patterns(tmp_path, capsys):
         assert "pattern tool is gone" in out
         assert "empty1: 0 files, demands nothing" in out
         assert "empty2: 0 files, demands nothing" in out
-        assert "the deploy is stopped" in out
-        assert "ask a person" in out
+        assert "STOPPED  the deploy will not pass:" in out
+        assert "Change the rules for good" in out
 
 
 def test_strict_file_deleted_and_same_code_under_empty_pattern(tmp_path, capsys):
@@ -133,8 +133,8 @@ def test_consent_code_written_in_project_file_is_not_read(tmp_path, capsys):
             commit(root, "soften")
         assert run_check(root, base) == 1
         out = capsys.readouterr().out
-        assert "the deploy is stopped" in out
-        assert "ask a person" in out
+        assert "STOPPED  the deploy will not pass:" in out
+        assert "a person runs" in out
 
 
 def test_one_consent_code_with_one_more_loss(tmp_path, capsys):
@@ -159,7 +159,7 @@ def test_one_consent_code_with_one_more_loss(tmp_path, capsys):
         assert run_check(root, base, old_code) == 1
         out = capsys.readouterr().out
         assert ratchet_result(root, base).code in out
-        assert "the deploy is stopped" in out
+        assert "STOPPED  the deploy will not pass:" in out
 
 
 def test_old_consent_after_base_moved(tmp_path, capsys):
@@ -180,7 +180,7 @@ def test_old_consent_after_base_moved(tmp_path, capsys):
         assert run_check(root, moved, old_code) == 1
         out = capsys.readouterr().out
         assert ratchet_result(root, moved).code in out
-        assert "the deploy is stopped" in out
+        assert "STOPPED  the deploy will not pass:" in out
 
 
 def test_honest_rename_passes(tmp_path, capsys):

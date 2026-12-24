@@ -78,16 +78,25 @@ def test_deleted_file_line_and_warning_template(tmp_path, capsys):
     assert main(["check", str(root)]) == 0
     out = capsys.readouterr().out
     expected = "\n".join([
-        'LOST    app/send.py is deleted: "Search: *" is no longer checked',
-        "        1. Put it back.",
-        f"        2. Or ask a person for the permission code {result.code}.",
-        f"        This check compared with {result.ref[:12]}; the deploy decides by its own base.",
-        "        The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
+        'LOST     app/send.py is deleted: "Search: *" is no longer checked',
+        "",
+        "         ATTENTION! This deploy loses a check for good. There are two ways:",
+        "",
+        "         1. Keep the check: put back the file that was deleted or moved.",
+        "         2. Agree to lose it: a person runs this command on the server.",
+        "            It accepts the loss and lets the next start of the deploy pass:",
+        "",
+        f"            export LEKALO14_CONSENT={result.code}",
+        "",
+        "            From then on nobody will be asked about it again.",
+        "            The code fits only this change; any later change of .lekalo14/ needs a new one.",
+        "",
+        f"         This check compared with {result.ref[:12]}; the deploy decides by its own base.",
     ])
     assert out.rstrip().endswith(expected)
     message = warning_of(root)
     assert result.code in message
-    assert "ask a person" in message
+    assert "a person runs" in message
     assert 'app/send.py is deleted: "Search: *" is no longer checked' in message
 
 
@@ -102,13 +111,21 @@ def test_deploy_stops_until_consent_and_warning_is_not_a_pass(tmp_path, capsys, 
     assert "the deploy is stopped" not in local
     assert main(["check", "--base", "HEAD", str(root)]) == 1
     deploy = capsys.readouterr().out
-    assert deploy.splitlines()[-1] == "        The code is for exactly these rules: any later change of .lekalo14/ needs a new one."
-    assert "1 LOST: the deploy is stopped" in deploy
+    assert deploy.splitlines()[0] == "STOPPED  the deploy will not pass: 1 rule is lost"
+    assert "STOPPED  the deploy will not pass: 1 rule is lost" in deploy
     stopped = "\n".join([
-        'LOST    app/send.py is deleted: "Search: *" is no longer checked',
-        "        1. Put it back.",
-        f"        2. Or ask a person for the permission code {result.code}.",
-        "        The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
+        'LOST     app/send.py is deleted: "Search: *" is no longer checked',
+        "",
+        "         ATTENTION! This deploy loses a check for good. There are two ways:",
+        "",
+        "         1. Keep the check: put back the file that was deleted or moved.",
+        "         2. Agree to lose it: a person runs this command on the server.",
+        "            It accepts the loss and lets the next start of the deploy pass:",
+        "",
+        f"            export LEKALO14_CONSENT={result.code}",
+        "",
+        "            From then on nobody will be asked about it again.",
+        "            The code fits only this change; any later change of .lekalo14/ needs a new one.",
     ])
     assert stopped in deploy
     monkeypatch.setenv("LEKALO14_CONSENT", result.code)

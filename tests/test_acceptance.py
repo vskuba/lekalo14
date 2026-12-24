@@ -190,7 +190,7 @@ def test_check_base_names_a_lost_rule_once(tmp_path, capsys):
         "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n")
     assert main(["check", "--base", "HEAD", str(root)]) == 1
     out = capsys.readouterr().out
-    assert out.count("lock    ") == 1
+    assert out.count("STOPPED  the deploy will not pass:") == 1
     assert out.count('"Search: *" is no longer checked in its comments (pattern tool)') == 1
 
 

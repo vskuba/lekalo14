@@ -7,6 +7,7 @@ from lekalo14 import lekalo14_check, lekalo14_report
 from lekalo14.cli import main
 from lekalo14.config import config_read
 from lekalo14.files import assign, list_files
+from lekalo14.ratchet import ratchet_result
 from lekalo14.report import Stats
 
 
@@ -257,7 +258,9 @@ def test_a_folder_link_under_a_demanding_pattern_has_no_content_to_check(tmp_pat
     out = capsys.readouterr().out
     assert ("app/send.py:1  a link to a folder has no content to check: "
             "put the file here, or give the link its own pattern without demands") in out
-    assert "lock    4 rules, 3 LOST" in out
+    assert "STOPPED  the deploy will not pass: 3 rules are lost" in out
+    result = ratchet_result(root, "HEAD~1")
+    assert result.after == 4 and len(result.losses) == 3
 
 
 def test_a_submodule_under_a_demanding_pattern_has_no_content_to_check(tmp_path, capsys):
@@ -269,7 +272,9 @@ def test_a_submodule_under_a_demanding_pattern_has_no_content_to_check(tmp_path,
     out = capsys.readouterr().out
     assert ("app/send.py:1  a submodule is not checked: check it in its own repository, "
             "and give it its own pattern without demands") in out
-    assert "lock    4 rules, 3 LOST" in out
+    assert "STOPPED  the deploy will not pass: 3 rules are lost" in out
+    result = ratchet_result(root, "HEAD~1")
+    assert result.after == 4 and len(result.losses) == 3
 
 
 def test_a_new_submodule_under_a_demanding_pattern_adds_no_rules(tmp_path, capsys):
@@ -281,8 +286,10 @@ def test_a_new_submodule_under_a_demanding_pattern_adds_no_rules(tmp_path, capsy
     out = capsys.readouterr().out
     assert ("app/new:1  a submodule is not checked: check it in its own repository, "
             "and give it its own pattern without demands") in out
-    assert "lock    7 rules, 0 lost, 0 added" in out
+    assert "STOPPED  the deploy will not pass: 2 errors in 2 files" in out
     assert "9 rules" not in out and "2 added" not in out
+    result = ratchet_result(root, "HEAD~1")
+    assert result.after == 7 and result.added == 0 and result.losses == []
 
 
 def test_an_unchecked_out_submodule_under_demands_still_faults(tmp_path, capsys):
@@ -295,7 +302,9 @@ def test_an_unchecked_out_submodule_under_demands_still_faults(tmp_path, capsys)
     out = capsys.readouterr().out
     assert ("app/new:1  a submodule is not checked: check it in its own repository, "
             "and give it its own pattern without demands") in out
-    assert "lock    7 rules, 0 lost, 0 added" in out
+    assert "STOPPED  the deploy will not pass: 2 errors in 2 files" in out
+    result = ratchet_result(root, "HEAD~1")
+    assert result.after == 7 and result.added == 0 and result.losses == []
 
 
 def test_moving_a_folder_link_to_a_demand_free_pattern_is_lost(tmp_path, capsys):
@@ -382,7 +391,9 @@ def test_a_picture_with_demands_says_not_a_text_file(tmp_path, capsys):
     out = capsys.readouterr().out
     assert ("logo.png:1  not a text file, so its content cannot be checked: "
             "give it its own pattern without demands") in out
-    assert "lock    2 rules, 0 lost, 0 added" in out
+    assert "STOPPED  the deploy will not pass: 1 error in 1 file" in out
+    result = ratchet_result(root, "HEAD")
+    assert result.after == 2 and result.added == 0 and result.losses == []
 
 
 def test_a_font_without_demands_is_not_read(tmp_path, capsys):

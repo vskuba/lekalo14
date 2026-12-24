@@ -188,7 +188,7 @@ def test_singular_words_in_statistics_and_new_pattern_note(tmp_path, capsys):
     root.joinpath("extra/e.py").write_text("x = 1\n")
     assert main(["check", "--base", "HEAD", str(root)]) == 0
     out = capsys.readouterr().out
-    assert "note      new pattern extra: 1 file" in out
+    assert "note    new pattern extra: 1 file, demands nothing" in out
     assert "file(s)" not in out
 
 
@@ -255,7 +255,7 @@ def test_an_unreadable_base_shows_the_commit_by_twelve_chars(tmp_path, capsys):
     assert main(["check", "--base", full, str(root)]) == 1
     out = capsys.readouterr().out
     assert full not in out
-    assert f"LOST    the earlier description at {full[:12]} cannot be read:" in out
+    assert f"LOST     the earlier description at {full[:12]} cannot be read:" in out
 
 
 def _commit_all(root):

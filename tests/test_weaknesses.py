@@ -442,7 +442,7 @@ deploy_script:
     base = _head(root)
     assert main(["check", "--base", base, str(root)]) == 0
     out = capsys.readouterr().out
-    assert ("note      no pattern watches the file that starts lekalo14; "
+    assert ("note    no pattern watches the file that starts lekalo14; "
             "an example stands at the end of .lekalo14/patterns.yaml") in out
     root.joinpath(".lekalo14/patterns.yaml").write_text(
         '''deploy:
