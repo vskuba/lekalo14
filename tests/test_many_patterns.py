@@ -177,37 +177,37 @@ extra:
 
 def test_a_wide_empty_pattern_is_named_as_a_note_with_its_files(tmp_path, capsys):
     """A new empty catch-all note names the old unowned files it now covers."""
-    root = _repo(tmp_path, {"stray.py": "x = 1\n", "app/a.py": "x = 1\n"}, """tool:
+    root = _repo(tmp_path, {"app/stray.txt": "x = 1\n", "app/a.py": "x = 1\n"}, """tool:
   description: Tools.
   files: "app/*.py"
 """)
     _commit(root, "base")
     root.joinpath(".lekalo14/patterns.yaml").write_text(
         root.joinpath(".lekalo14/patterns.yaml").read_text()
-        + 'wide:\n  description: Every file.\n  files: "**"\n')
+        + 'wide:\n  description: Every file.\n  files: "app/**"\n')
     result = ratchet_result(root, "HEAD")
     assert result.losses == []
     note = "pattern wide now covers files that had no pattern and demands nothing"
-    assert any(line.endswith(": stray.py") for line in result.notes)
-    assert any(note in line and "stray.py" in line for line in result.notes)
+    assert any(line.endswith(": app/stray.txt") for line in result.notes)
+    assert any(note in line and "app/stray.txt" in line for line in result.notes)
     assert not any("app/a.py" in line for line in result.notes)
     assert main(["check", "--base", "HEAD", str(root)]) == 0
     out = capsys.readouterr().out
-    assert note in out and "stray.py" in out
+    assert note in out and "app/stray.txt" in out
 
 
 def test_widened_empty_pattern_also_gets_the_note(tmp_path):
     """An old empty pattern widened over unowned files is named as a note too."""
-    root = _repo(tmp_path, {"stray.py": "x = 1\n"}, """tool:
+    root = _repo(tmp_path, {"app/stray.txt": "x = 1\n"}, """tool:
   description: Tools.
   files: "app/*.py"
 """)
     _commit(root, "base")
     root.joinpath(".lekalo14/patterns.yaml").write_text(
-        "tool:\n  description: Tools.\n  files: '**'\n")
+        "tool:\n  description: Tools.\n  files: 'app/**'\n")
     result = ratchet_result(root, "HEAD")
     assert any("pattern tool now covers files that had no pattern" in line
-               and "stray.py" in line for line in result.notes)
+               and "app/stray.txt" in line for line in result.notes)
 
 
 def test_map_shows_all_patterns_and_the_sum_of_their_demands(tmp_path, capsys, monkeypatch):

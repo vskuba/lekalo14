@@ -83,7 +83,7 @@ def _gaps_compile(raw: str, name: str, star: str) -> Gaps:
     ends = [gap.start() for gap in found[1:]] + [len(raw)]
     after = [raw[gap.end():end] for gap, end in zip(found, ends)]
     head = raw[:found[0].start()] if found else raw
-    if raw != '**' and not FIXED.search(head + ''.join(after)):
+    if not FIXED.search(head + ''.join(after)):
         raise GapError(f'{raw!r}: needs some fixed text besides the gaps')
     names: list[str] = []
     out, opened = re.escape(head), 0

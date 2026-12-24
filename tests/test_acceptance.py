@@ -162,13 +162,12 @@ def test_path_gap_needs_fixed_text_and_two_gaps_never_touch():
     """A path of gaps only, or two gaps touching, is refused at once."""
     from lekalo14.gaps import GapError
 
-    for raw in ("*.*", "{name}", "{a}{b}"):
+    for raw in ("**", "{name}", "{a}{b}"):
         try:
             gaps_path(raw)
         except GapError:
             continue
         raise AssertionError(raw)
-    assert gaps_path("**").match("a/b.py") == {}
 
 
 def test_debt_for_a_forbidden_line_records_the_line(tmp_path):

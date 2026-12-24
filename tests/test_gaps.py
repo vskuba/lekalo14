@@ -37,12 +37,6 @@ def test_stars_keep_to_their_folders(raw, path, fits):
     assert (gaps_path(raw).match(path) is not None) is fits
 
 
-def test_one_double_star_names_every_file():
-    """The one path without fixed text is `**`, which names every file."""
-    assert gaps_path('**').match('a/b.py') == {}
-    assert gaps_path('**').match('root.py') == {}
-
-
 def test_line_ignores_indentation_and_gives_every_place():
     """Each fitting line is found with its number; a word with nothing after it does not fit."""
     text = 'port("billing.port")\n    port("mail-1.port")  \nport()\n'
@@ -59,7 +53,7 @@ def test_fill_needs_every_name():
 
 
 @pytest.mark.parametrize('compile_it, raw', [
-    (gaps_path, '*/{name}'), (gaps_path, '*.*'), (gaps_path, '/etc/x'),
+    (gaps_path, '**'), (gaps_path, '*/{name}'), (gaps_path, '*.*'), (gaps_path, '/etc/x'),
     (gaps_path, '../x'), (gaps_path, 'a//b'), (gaps_path, 'a**/b'), (gaps_path, 'a/{Name}.py'),
     (gaps_path, 'a/{}.py'), (gaps_line, '*'), (gaps_line, ' Search: *'), (gaps_line, 'a **'),
     (gaps_line, 'a*a*a*a*a*a'), (gaps_line, 'a {x}{y}'), (gaps_line, 'a {x}*'),

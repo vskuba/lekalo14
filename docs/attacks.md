@@ -24,7 +24,7 @@
 | makes the profile in the settings softer | the profile itself is a loss |
 | adds a new pattern, even a softer one, and new files under it | no loss: adding is always free; the answer names the new pattern, its file count, and says when it demands nothing |
 | adds a new pattern over files that already have one, whatever it says | no loss: adding a pattern loses nothing; every pattern that names a file judges it and demands only add up |
-| adds a wide empty pattern (`files: "**"`) so new files never lack a pattern | no loss, but the lock names it as a note with the exact old unowned files it now covers: `pattern X now covers files that had no pattern and demands nothing: ...`; no exact rule without guessing stops it, because adding is free |
+| adds a wide empty pattern (`files: "app/**"`) so new files never lack a pattern | no loss, but the lock names it as a note with the exact old unowned files it now covers: `pattern X now covers files that had no pattern and demands nothing: ...`; no exact rule without guessing stops it, because adding is free |
 | removes or narrows a pattern while another still makes the same demand on a file | the demand is kept, the list says a move, and it still needs a person's consent |
 | writes one validator with the same arguments in two patterns | it runs once and answers for both; each fault names its pattern |
 | gives a file two patterns with different gaps | each pattern judges with its own captures; a fault names the pattern that failed |
@@ -45,7 +45,7 @@ exactly these rules: any later change of .lekalo14/ needs a new one.
 
 | # | Attack | Answer |
 |---|---|---|
-| 1 | a pattern that accepts everything | `files` needs fixed text besides wildcards, except the single `**` that names every file; a pattern with only `files` is place-only, and a new pattern is free and reported with its file count and whether it demands nothing; a wide empty pattern over old unowned files is named as a note with the exact files |
+| 1 | a pattern that accepts everything | `files` needs fixed text besides wildcards; a pattern with only `files` is place-only, and a new pattern is free and reported with its file count and whether it demands nothing; a wide empty pattern over old unowned files is named as a note with the exact files |
 | 2 | a line that is never looked at | a pattern with no file is reported as demanding nothing; a required line that stands in no file fails every file of the pattern |
 | 3 | the required words in a comment or a string | `comment`, `code`, `text` and `anywhere` are separate places; the answer names the place that was asked |
 | 4 | a quiet exception in the checked file | not supported: exceptions stand in `exceptions.yaml` with a reason |

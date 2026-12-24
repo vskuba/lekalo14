@@ -144,9 +144,8 @@ written as the thing itself with gaps:
 | `**` | any folders (paths only) |
 
 The name of the gap itself is in small letters. A path or a line needs fixed text besides
-the gaps, and two gaps never touch. The single path `**` names every file and is the one
-path without fixed text. A gap takes the shortest text up to what follows it. A line is
-judged like any other, however long: the match is linear in its length. Paths are
+the gaps, and two gaps never touch. A gap takes the shortest text up to what follows it. A
+line is judged like any other, however long: the match is linear in its length. Paths are
 compared letter for letter.
 
 ### 2.4 Links and submodules
@@ -355,7 +354,7 @@ Softer is all of this, and each is an error until a person consents:
 Adding is always free. A new pattern, even a softer one, and new files under it are no
 loss; the answer names every new pattern, its file count, and says when it demands nothing.
 A new pattern over files that already had a pattern loses nothing whatever it says. A wide
-empty pattern (`files: "**"`) that first covers files which had no pattern weakens the
+empty pattern (`files: "app/**"`) that first covers files which had no pattern weakens the
 first principle; the lock names it as a note,
 `pattern X now covers files that had no pattern and demands nothing: a.py, b.py`, with the
 exact newly covered files that were an error before. No exact rule without guessing stops

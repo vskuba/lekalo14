@@ -167,9 +167,6 @@ payment:
 `app/payment_/pay.py` passes both: it has at most 300 lines and a comment with
 `writes_log`. An exception or debt names the file and the pattern, for example
 `"Search: * (pattern python_file)"`, so one pattern never silences another.
-The shortest path that names every file is `files: "**"`; a new empty pattern
-over old unowned files is named as a note with those files. No exact rule
-without guessing stops it, because adding a pattern is always free.
 
 ## Built-in validators
 

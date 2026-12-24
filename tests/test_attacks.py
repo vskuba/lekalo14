@@ -35,12 +35,8 @@ def project(tmp_path, patterns, files, extra=None):
 
 
 def test_attack_01_pattern_accepts_everything(tmp_path):
-    """Attack 1: only the single `**` path is allowed, and it is place-only."""
-    root = project(tmp_path, "tool:\n  description: Tools.\n  files: '**'\n",
-                   {"stray.py": "x = 1\n"})
-    assert lekalo14_check(root) == []
-    root.joinpath(".lekalo14/patterns.yaml").write_text(
-        "tool:\n  description: Tools.\n  files: '*.*'\n")
+    """Attack 1: files needs fixed text."""
+    root = project(tmp_path, "tool:\n  description: Tools.\n  files: '**'\n", {})
     assert any("fixed text" in e for e in lekalo14_check(root))
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import os
 import re
 import sys
@@ -43,6 +44,7 @@ class Config:
     pattern_list: list[dict] = field(default_factory=list)
     todo_faults: list[Fault] = field(default_factory=list)
     errors: list[Fault] = field(default_factory=list)
+    code_hashes: dict[str, str] = field(default_factory=dict)
 
 
 FIELDS: dict[str, tuple[Field, ...]] = {
@@ -176,7 +178,8 @@ def _merge_configs(system: Config, project: Config, root: Path, folder: Path) ->
                     profile=project.profile, timeout=project.timeout,
                     ignore=project.ignore, exceptions=project.exceptions,
                     debt=project.debt, system_folder=SYSTEM_DIR,
-                    todo_faults=system.todo_faults + project.todo_faults)
+                    todo_faults=system.todo_faults + project.todo_faults,
+                    code_hashes=project.code_hashes)
     config.system_names = set(system.patterns)
     config.pattern_list = list(system.patterns.values()) + list(project.patterns.values())
     for pattern in config.pattern_list:
@@ -717,6 +720,10 @@ def _check_validators(config: Config, root: Path, errors: list[Fault], cache: Ca
         _check_validator_file(path, rel, name, errors, root, cache,
                               probe=(origin == "system"),
                               timeout=config.timeout)
+        text, _fault = cache_text(cache, root, rel)
+        if text is not None:
+            config.code_hashes[f"validators/{path.name}"] = hashlib.sha256(
+                text.encode("utf-8")).hexdigest()
 
 
 def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Fault],
@@ -813,6 +820,10 @@ def _check_helpers(config: Config, root: Path, errors: list[Fault], cache: Cache
                                 "remove it or rename it"))
         else:
             _check_helper_file(entry, rel, entry.stem, errors, root, cache)
+            text, _fault = cache_text(cache, root, rel)
+            if text is not None:
+                config.code_hashes[f"helpers/{entry.name}"] = hashlib.sha256(
+                    text.encode("utf-8")).hexdigest()
 
 
 def _check_validator_file(path: Path, rel: str, name: str, errors: list[Fault],

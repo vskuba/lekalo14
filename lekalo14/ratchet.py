@@ -258,11 +258,14 @@ def _ask_string(ask: dict) -> str:
 
 def _validator_hash(config: Config, name: str) -> str:
     """The sha256 of the validator file a demand asks about."""
-    if name.startswith("internal."):
+    if not name.startswith("internal."):
+        digest = config.code_hashes.get(f"validators/{name}.py")
+        if digest is not None:
+            return digest
+        path = config.folder / "validators" / f"{name}.py"
+    else:
         path = (Path(__file__).resolve().parent / ".lekalo14" / "validators"
                 / f"{name[len('internal.'):]}.py")
-    else:
-        path = config.folder / "validators" / f"{name}.py"
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
@@ -304,15 +307,10 @@ def _rules_content(config: Config) -> str:
         for name, value in entries.items())
     code = []
     for folder in ("validators", "helpers"):
-        base = config.folder / folder
-        files = []
-        if base.is_dir():
-            for path in sorted(base.rglob("*")):
-                if path.is_file():
-                    rel = path.relative_to(base).as_posix()
-                    files.append([f"{folder}/{rel}",
-                                  hashlib.sha256(path.read_bytes()).hexdigest()])
-        code.extend(files)
+        prefix = f"{folder}/"
+        code.extend([rel, config.code_hashes[rel]]
+                    for rel in sorted(config.code_hashes)
+                    if rel.startswith(prefix))
     body = {
         "format": config.format,
         "profile": config.profile,

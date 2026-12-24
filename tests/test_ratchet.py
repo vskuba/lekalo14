@@ -120,6 +120,46 @@ def test_ratchet_names_narrowed_files_and_widened_except(tmp_path):
     assert "except" in warning_of(root)
 
 
+
+def test_validator_and_helper_are_opened_once_per_check(tmp_path, monkeypatch):
+    """The permission code hashes the text the config already read, without opening again."""
+    from pathlib import Path
+    patterns = BASE + "  validators: [spot_check]\n"
+    validator = '''"""Spot."""
+
+from ..helpers.code_hash import code_hash
+
+BAD = "bad"
+
+
+def spot_check(file):
+    """Spot."""
+    return "bad" if code_hash(file.anywhere) == "bad" else True
+'''
+    helper = '''"""Hash."""
+
+
+def code_hash(text):
+    """Hash."""
+    return "bad" if "bad" in text else "other"
+'''
+    root = project(tmp_path, patterns, {"tools/x.py": '"""Search: x\n"""\n',
+                                        ".lekalo14/validators/spot_check.py": validator,
+                                        ".lekalo14/helpers/code_hash.py": helper})
+    opened = {str(root / ".lekalo14/validators/spot_check.py"): 0,
+              str(root / ".lekalo14/helpers/code_hash.py"): 0}
+    original = Path.open
+
+    def counting_open(self, *args, **kwargs):
+        if str(self) in opened:
+            opened[str(self)] += 1
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", counting_open)
+    assert main(["check", "--base", "HEAD", str(root)]) == 0
+    assert opened == {name: 1 for name in opened}
+
+
 def test_ratchet_names_a_changed_validator(tmp_path):
     """A validator whose text changed is lost until a person allows it."""
     patterns = BASE + "  validators: [spot]\n"
