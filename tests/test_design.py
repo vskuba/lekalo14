@@ -1,6 +1,7 @@
 """Design patterns: the files that stand together, their copies and the lock."""
 import re
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -121,6 +122,31 @@ def test_the_example_of_init_is_right(tmp_path):
     (root / ".lekalo14/design_patterns.yaml").write_text(example)
     config, errors = config_read(root)
     assert errors == [] and set(config.designs) == {"channel", "messenger"}
+
+
+def test_every_file_is_compared_once_and_not_once_for_each_copy(tmp_path):
+    """Ten times more copies are ten times more work, not a hundred."""
+    from lekalo14 import design
+    config = config_read(_project(tmp_path))[0]
+    reads = []
+
+    class Captures(dict):
+        """The gaps of one file; it counts how often it is asked."""
+
+        def __getitem__(self, key):
+            reads.append(key)
+            return super().__getitem__(key)
+
+    def work(copies):
+        reads.clear()
+        infos = [SimpleNamespace(path=f"pay/P{number}/{file}", matches=[(name, Captures(provider=f"P{number}", name="x"))])
+                 for number in range(copies)
+                 for name, file in (("manager", "Api/Manager.php"), ("builder", "Api/xBuilder.php"),
+                                    ("callback", "Callback.php"), ("errors", "Errors.php"))]
+        assert design.design_errors(infos, config) == []
+        return len(reads)
+
+    assert work(300) == 10 * work(30)
 
 
 def test_the_code_of_consent_fits_one_change_only(tmp_path):

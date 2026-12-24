@@ -118,17 +118,25 @@ def _copies(design: Design, files, designs) -> set[tuple[str, ...]]:
             for leaf in _leaves(design.name, designs) for _path, captures in files.get(leaf, ())}
 
 
+def _by_copy(name: str, key, files, designs) -> dict[tuple[str, ...], list[str]]:
+    """The files of a pattern, or the copies of a design pattern inside, by the copy they stand in."""
+    rows = files.get(name, ())
+    if name in designs:
+        inner = designs[name]
+        rows = [(str(values), dict(zip(inner.key, values)))
+                for values in sorted(_copies(inner, files, designs))]
+    found: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for path, captures in rows:
+        found[tuple(captures[one] for one in key)].append(path)
+    return found
+
+
 def _count_errors(design: Design, files, config) -> list[Error]:
     """The roles that are missing or stand too often in the copies of one design pattern."""
     designs, errors = config.designs, []
 
-    def found(name: str, copy: dict) -> list[str]:
-        if name not in designs:
-            return [path for path, captures in files.get(name, ())
-                    if all(captures[one] == value for one, value in copy.items())]
-        inner = designs[name]
-        return [str(values) for values in sorted(_copies(inner, files, designs))
-                if copy.items() <= dict(zip(inner.key, values)).items()]
+    found = {name: _by_copy(name, design.key, files, designs)
+             for role in design.roles for name in role.names}
 
     def missing(owner: str, role: Role, name: str, copy: dict) -> None:
         if name in designs:
@@ -150,7 +158,7 @@ def _count_errors(design: Design, files, config) -> list[Error]:
     for values in sorted(_copies(design, files, designs)):
         copy = dict(zip(design.key, values))
         for role in design.roles:
-            there = {name: found(name, copy) for name in role.names}
+            there = {name: found[name].get(values, []) for name in role.names}
             if role.mark in ("", "+", "|") and not any(there.values()):
                 missing(design.name, role, role.names[0], copy)
             for name, paths in there.items():

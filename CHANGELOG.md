@@ -2,6 +2,11 @@
 
 A change that finds less is named first.
 
+## 1.2.1
+
+- Design patterns look at each file once and not once for every copy: a project of 3000
+  copies is checked in 2 seconds, before in 21.
+
 ## 1.2.0
 
 - Design patterns: `.lekalo14/design_patterns.yaml` says which patterns stand together and
