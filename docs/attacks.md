@@ -71,6 +71,13 @@ exactly these rules: any later change of .lekalo14/ needs a new one.
 | 22 | a file named like a standard module in the project root | the command does not put the project folder on the path of imports, and the children inherit that path; the parent reads `yaml` from the installed libraries, not from the project |
 | 23 | `.gitattributes` with `export-ignore` or `export-subst` on `.lekalo14/` | the base is read from its objects, not from an archive, so attributes never apply; a base without `.lekalo14` is an error, not a first run |
 | 24 | `git replace`, a `git` alias or `core.*` of the repository config | `git replace` is off (`--no-replace-objects`); aliases do not override the built-in names the check calls; `core.fsmonitor` and `core.untrackedCache` are off, and no read command runs a hook |
+| 25 | hiding a weaker rule by moving it into an imported file | the lock compares patterns by name and content, not by file; an unchanged move loses nothing, and a move with a weakened rule is a loss whose BEFORE and AFTER name both files |
+| 26 | two imported files with the same pattern name | an error names both files and both lines; the check stops before judging files |
+| 27 | pattern names differing only by case or Unicode form | names compare letter for letter; look-alike names are distinct patterns, both judge their files, and neither shadows the other |
+| 28 | importing a file through a symbolic link | a symlink on any component of the import path is an error at the import line, and the target is not read; a symlink anywhere in `.lekalo14/` is also an error |
+| 29 | changing a file between reading and judging | a checked file that changes or vanishes during the check is an error naming the file; an imported pattern file is read once into the snapshot, and a missing or unreadable one stops the check |
+| 30 | a huge or deeply nested YAML file | values stay text, and nesting beyond a fixed depth is an error with the file and line; the check does not crash or recurse without bound |
+| 31 | YAML anchors, aliases or tags across imported files | each file is read safely on its own; an anchor, alias or tag is an error with that file and line, and no reference crosses from one imported file to another |
 
 The phase-one error of row 21 cannot run when the false folder already
 runs in its place; it catches the folder on the developer's machine, in the

@@ -286,6 +286,20 @@ payment:
 `writes_log`. An exception or debt names the file and the pattern, for example
 `"Search: * (pattern python_file)"`, so one pattern never silences another.
 
+## Many patterns
+
+Keep the patterns of one project in several files; the first key of `.lekalo14/patterns.yaml`
+lists them:
+
+```yaml
+import:
+  - payment/patterns.yaml
+  - mail/patterns.yaml
+```
+
+Each imported file holds patterns in the same form, and `patterns.yaml` may hold only the
+import list. The lock reads the same rules whether they stand in one file or in imports.
+
 ## Built-in validators
 
 Three validators ship inside the package; a pattern asks them by the

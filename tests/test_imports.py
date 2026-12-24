@@ -1,10 +1,12 @@
 """Import at the top of patterns.yaml: paths, files, names, order and the lock."""
 import subprocess
+from pathlib import Path
 
 from lekalo14 import lekalo14_check
 from lekalo14.change import rules_change
 from lekalo14.cli import main
 from lekalo14.config import config_read, resolve_imports
+from lekalo14.files import assign, list_files
 from lekalo14.ratchet import ratchet_result
 
 TOOL = '''tool:
@@ -19,41 +21,6 @@ PAY = '''payment:
   comment:
     contain: "Pay: *"
 '''
-
-
-def _project(tmp_path, patterns, files=None, extra=None, commit=False):
-    """A project with a .lekalo14 folder, optional extra files and a base commit."""
-    root = tmp_path / "proj"
-    root.mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
-    for name, text in (files or {}).items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    folder = root / ".lekalo14"
-    folder.mkdir()
-    (folder / "project.yaml").write_text("format: 1\n")
-    (folder / "patterns.yaml").write_text(patterns)
-    for name, text in (extra or {}).items():
-        path = folder / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-    if commit:
-        _commit(root, "base")
-    return root
-
-
-def _commit(root, message):
-    """Stage everything and commit it."""
-    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
-                    "commit", "-qm", message], cwd=root, check=True)
-
-
-def _errors(root):
-    """The errors of the project reader, as text."""
-    _config, errors = config_read(root)
-    return [str(error) for error in errors]
 
 
 def test_import_is_first_a_list_of_texts_and_a_reserved_word(tmp_path):
@@ -74,6 +41,13 @@ def test_import_is_first_a_list_of_texts_and_a_reserved_word(tmp_path):
                         extra={"payment/patterns.yaml": "import:\n  description: Bad.\n"
                                                          "  files: 'x/*.py'\n"})
     assert any("reserved" in error or "may not import" in error for error in _errors(reserved)), _errors(reserved)
+
+
+def test_top_patterns_may_be_empty_without_import(tmp_path):
+    """An empty top patterns.yaml stays valid; only an imported file must hold a pattern."""
+    root = _project(tmp_path, "{}\n")
+    config, errors = config_read(root)
+    assert errors == [] and config is not None and "tool" not in config.patterns
 
 
 def test_import_path_is_counted_from_the_folder_and_says_why(tmp_path):
@@ -205,11 +179,35 @@ def test_lock_move_between_files_keeps_rules_and_the_code(tmp_path):
     (root / ".lekalo14/payment/patterns.yaml").write_text(TOOL)
     result = ratchet_result(root, "HEAD")
     assert result.losses == [] and result.errors == [], (result.losses, result.errors)
+    assert result.added == 0 and result.before == result.after
     assert main(["check", "--base", "HEAD", str(root)]) == 0
     # The permission code is the same for the same rules.
     old = {".lekalo14/project.yaml": b"format: 1\n",
            ".lekalo14/patterns.yaml": TOOL.encode()}
     assert rules_change(old, root, []) == []
+
+
+def test_lock_splitting_one_file_into_three_imports_adds_nothing(tmp_path):
+    """Splitting patterns.yaml into three imported files keeps every rule and adds none."""
+    third = '''other:
+  description: Others.
+  files: "other/{name}.py"
+  comment:
+    contain: "Other: *"
+'''
+    root = _project(tmp_path, TOOL + PAY + third,
+                    files={"tools/x.py": '"""Search: x\n"""\n',
+                           "pay/a.py": '"""Pay: x\n"""\n',
+                           "other/z.py": '"""Other: z\n"""\n'}, commit=True)
+    (root / ".lekalo14/parts").mkdir()
+    (root / ".lekalo14/parts/tool.yaml").write_text(TOOL)
+    (root / ".lekalo14/parts/pay.yaml").write_text(PAY)
+    (root / ".lekalo14/parts/other.yaml").write_text(third)
+    (root / ".lekalo14/patterns.yaml").write_text(
+        "import:\n  - parts/tool.yaml\n  - parts/pay.yaml\n  - parts/other.yaml\n")
+    result = ratchet_result(root, "HEAD")
+    assert result.losses == [] and result.errors == [], (result.losses, result.errors)
+    assert result.added == 0 and result.before == result.after
 
 
 def test_lock_removing_an_import_loses_every_rule_of_that_file(tmp_path):
@@ -252,6 +250,7 @@ def test_lock_old_form_and_new_imports_compare_equal(tmp_path):
     (root / ".lekalo14/patterns.yaml").write_text("import:\n  - payment/patterns.yaml\n")
     result = ratchet_result(root, "HEAD")
     assert result.losses == [] and result.errors == [], (result.losses, result.errors)
+    assert result.added == 0 and result.before == result.after
     assert main(["check", "--base", "HEAD", str(root)]) == 0
 
 
@@ -407,3 +406,56 @@ def test_a_file_fault_shows_the_rule_from_the_imported_file(tmp_path, capsys):
     assert main(["check", "--base", "HEAD", str(root)]) == 1
     out = capsys.readouterr().out
     assert "The rule, .lekalo14/payment/patterns.yaml:" in out, out
+
+
+def test_package_own_imported_patterns_are_owned_by_lekalo():
+    """The system lekalo pattern owns imported files as it owns patterns.yaml."""
+    root = Path(__file__).resolve().parents[1]
+    config, errors = config_read(root)
+    assert errors == []
+    imported = sorted(pattern["file"] for pattern in config.patterns.values()
+                      if pattern["file"].startswith(".lekalo14/patterns/"))
+    assert imported, "the package should use its own import feature"
+    names, _expected, error = list_files(root)
+    assert error is None
+    infos, errors = assign(root, names, config)
+    assert errors == []
+    owners = {info.path: info.owner for info in infos}
+    assert owners[".lekalo14/patterns.yaml"] == "lekalo"
+    for rel in imported:
+        assert owners[rel] == "lekalo", (rel, owners.get(rel))
+
+
+def _project(tmp_path, patterns, files=None, extra=None, commit=False):
+    """A project with a .lekalo14 folder, optional extra files and a base commit."""
+    root = tmp_path / "proj"
+    root.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    for name, text in (files or {}).items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    folder = root / ".lekalo14"
+    folder.mkdir()
+    (folder / "project.yaml").write_text("format: 1\n")
+    (folder / "patterns.yaml").write_text(patterns)
+    for name, text in (extra or {}).items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    if commit:
+        _commit(root, "base")
+    return root
+
+
+def _commit(root, message):
+    """Stage everything and commit it."""
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", message], cwd=root, check=True)
+
+
+def _errors(root):
+    """The errors of the project reader, as text."""
+    _config, errors = config_read(root)
+    return [str(error) for error in errors]

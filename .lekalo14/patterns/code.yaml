@@ -1,0 +1,37 @@
+# Format 1 patterns for the package code.
+module:
+  description: A module
+  files: "lekalo14/{name}.py"
+  except:
+    - "lekalo14/__init__.py"
+  code:
+    contain: "def *(*"
+  validators: [one_statement, public_docstrings]
+package_init:
+  description: A package marker
+  files: "lekalo14/__init__.py"
+test:
+  description: A test file
+  files: "tests/test_*.py"
+  except: "tests/test_lekalo14.py"
+  code:
+    contain: "def test_*(*"
+  validators: [one_statement, public_docstrings]
+test_drawing:
+  description: The program that draws the pictures of the terminal
+  files: "tests/draw_terminal.py"
+  code:
+    contain: "def draw_terminal(*"
+  validators: [one_statement, public_docstrings]
+system_validator:
+  description: A system validator
+  files: "lekalo14/.lekalo14/validators/{subject}_{check}.py"
+  code:
+    contain: ["BAD = *", "def {subject}_{check}(*"]
+    not_contain: "*print(*"
+system_helper:
+  description: A system helper
+  files: "lekalo14/.lekalo14/helpers/{subject}_{what}.py"
+  code:
+    contain: "def {subject}_{what}(*"
+    not_contain: "*print(*"

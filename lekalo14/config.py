@@ -118,7 +118,10 @@ def config_read(folder: Path, cache: Cache | None = None) -> tuple[Config | None
 
 def resolve_imports(top: Path, root: Path, folder: Path, errors: list[Error],
                     imported: set[str] | None = None) -> list[tuple[str, object, str, int]]:
-    """Read one top pattern file and its imports as (name, body, file, line)."""
+    """Read one top pattern file and its imports as (name, body, file, line).
+
+    Search: resolve imports, import patterns, top pattern file.
+    """
     if imported is None:
         imported = set()
     rel_top = _rel_raw(root, top)
@@ -225,10 +228,10 @@ def _read_folder(root: Path, folder: Path, origin: str = "project",
                  validate: bool = True, cache: Cache | None = None) -> tuple[Config | None, list[Error]]:
     errors: list[Error] = _symlink_errors(root, folder)
     raw: dict[str, object] = {}
-    pattern_sources, read_files = _read_sources(root, folder, errors, raw)
+    pattern_sources, read_files, top_ok = _read_sources(root, folder, errors, raw)
     _check_entries(root, folder, errors)
     _check_unread(root, folder, errors, read_files)
-    if not pattern_sources:
+    if not pattern_sources and not top_ok:
         if not errors:
             errors.append(Error(_rel(root, folder / "patterns.yaml"), 1, "patterns",
                                 "at least one pattern", "add patterns.yaml or patterns/<topic>.yaml"))
@@ -250,7 +253,7 @@ def _read_pattern_yaml(path: Path, root: Path, errors: list[Error]):
 
 
 def _read_sources(root: Path, folder: Path, errors: list[Error],
-                  raw: dict[str, object]) -> tuple[list[tuple[str, object, str, int]], set[str]]:
+                  raw: dict[str, object]) -> tuple[list[tuple[str, object, str, int]], set[str], bool]:
     """Read project, exceptions, debt and patterns into raw values and real places."""
     for name in ("project.yaml", "exceptions.yaml", "debt.yaml"):
         path = folder / name
@@ -262,10 +265,13 @@ def _read_sources(root: Path, folder: Path, errors: list[Error],
     read_files: set[str] = set()
     top = folder / "patterns.yaml"
     top_exists = top.exists() or top.is_symlink()
+    top_ok = False
     if top.is_file() and not top.is_symlink():
         read_files.add(".lekalo14/patterns.yaml")
         imported: set[str] = set()
+        before = len(errors)
         pattern_sources.extend(resolve_imports(top, root, folder, errors, imported))
+        top_ok = len(errors) == before
         read_files.update(f".lekalo14/{rel}" for rel in imported)
     patterns_dir = folder / "patterns"
     if patterns_dir.is_dir() and not patterns_dir.is_symlink() and not top_exists:
@@ -282,7 +288,7 @@ def _read_sources(root: Path, folder: Path, errors: list[Error],
                                     "write one pattern per key"))
                 continue
             pattern_sources.extend(_pattern_entries(value, rel, errors))
-    return pattern_sources, read_files
+    return pattern_sources, read_files, top_ok
 
 
 def _pattern_entries(value: YMap, file: str, errors: list[Error]) -> list[tuple[str, object, str, int]]:

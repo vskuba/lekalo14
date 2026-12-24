@@ -49,6 +49,17 @@ place of `description: TODO` write the entity which this pattern describes.
 Correct the pattern by hand where it does not fit. Everything that can weaken
 a check lives in `.lekalo14/`, so one review rule guards it all.
 
+A large description may be split at the top of `.lekalo14/patterns.yaml`:
+
+```yaml
+import:
+  - payment/patterns.yaml
+  - mail/patterns.yaml
+```
+
+Each imported file holds patterns in the same form. A pattern that moves into an
+imported file unchanged loses nothing; its errors and lost rules name that file.
+
 A picture, a font or an archive gets a pattern with only `description` and `files`;
 lekalo14 owns it without reading it:
 

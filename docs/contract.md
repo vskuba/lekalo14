@@ -15,7 +15,8 @@ validators and helpers; the command writes the debt.
 | File | What it holds |
 |---|---|
 | `.lekalo14/project.yaml` | the format number, the profile and the ignored paths |
-| `.lekalo14/patterns.yaml` | the patterns |
+| `.lekalo14/patterns.yaml` | the patterns, or the `import` list at its top |
+| `.lekalo14/patterns/<topic>.yaml` | patterns imported by `patterns.yaml`, or the old split form when there is no `patterns.yaml` |
 | `.lekalo14/exceptions.yaml` | allowed errors, each with a reason |
 | `.lekalo14/debt.yaml` | old errors; written only by the command |
 | `.lekalo14/validators/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts |
@@ -32,6 +33,32 @@ pattern is judged; a project `ignore` or `except` never takes a system error awa
 no `links.yaml`, no `read.yaml` and no `allowed.yaml`; the package no longer checks links
 between files, tracks which page was read against which file, or keeps permissions in a
 file of the project.
+
+### 1.1 Imports at the top
+
+`import` is the first key of `patterns.yaml` and lists one or more paths of pattern files:
+
+```yaml
+import:
+  - payment/patterns.yaml
+  - mail/patterns.yaml
+```
+
+A path is counted from `.lekalo14/`, ends in `.yaml`, uses `/`, and stays inside `.lekalo14/`:
+no absolute path, no `..`, no gap or `*`, no address, no symbolic link on the way. It may
+not name `patterns.yaml`, `project.yaml`, `exceptions.yaml`, `debt.yaml`, or a file in
+`validators/` or `helpers/`. Each imported file holds patterns in the same form, may not
+import itself, and holds at least one pattern. A missing file, a file imported twice, an
+import elsewhere than the top, or a pattern named `import` is an error with the file and
+line. An imported file is read only when an `import` names it; every other YAML file in
+`.lekalo14/` is an error, `nobody reads it; import it or remove it`. One pattern name may
+stand in only one file; a duplicate error names both files and their lines. The reader
+sorts imports, so the order of messages does not depend on the order of the list.
+`patterns.yaml` may hold only the `import` list. When there is no `patterns.yaml`, the old
+split form `patterns/<topic>.yaml` is still read as before. A pattern that moves between
+files unchanged loses nothing; removing an `import` loses every rule of its file. The
+reader returns each pattern with its real file and line, so errors, `map`, `--profile`,
+lost rules and BEFORE/AFTER all name the imported file.
 
 The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An
 unknown or repeated key, an empty value, an anchor or a tag is an error with file and line.

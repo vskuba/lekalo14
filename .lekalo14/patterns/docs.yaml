@@ -1,0 +1,26 @@
+# Format 1 patterns for the documentation and release.
+docs_page:
+  description: A documentation page
+  files: "docs/*.md"
+changelog:
+  description: The changelog of the package
+  files: "CHANGELOG.md"
+system_yaml:
+  description: A system pattern file
+  files:
+    - "lekalo14/.lekalo14/*.yaml"
+    - "lekalo14/.lekalo14/patterns/*.yaml"
+format_sample:
+  description: A frozen format sample
+  files: "tests/formats/**"
+picture:
+  description: A README drawing
+  files: "docs/img/{name}.svg"
+  anywhere:
+    not_contain: ["*<script*", "*<foreignObject*", "*href=*", "*@import*"]
+release:
+  description: The release to PyPI, which waits for a person
+  files: ".github/workflows/release.yml"
+  anywhere:
+    contain: ["environment: pypi", "needs: [build, test, isolation-arm]"]
+    not_contain: ["*password*", "*secrets.*"]

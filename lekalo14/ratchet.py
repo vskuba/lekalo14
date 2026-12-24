@@ -214,6 +214,8 @@ def _list_state(config: Config, names: Iterable[str],
     for rel in names:
         if rel in records or rel in empty:
             continue
+        if _pattern_file(rel) and rel != ".lekalo14/patterns.yaml":
+            continue
         demands.setdefault(rel, set())
         rules.setdefault(rel, set())
         owners.setdefault(rel, [])
@@ -247,10 +249,21 @@ def _list_state(config: Config, names: Iterable[str],
             demands[rel].add(f"debt {name}={value}")
         for name in config.exceptions.get(rel, {}):
             demands[rel].add(f"exception {name}")
+    if any(rel.startswith(".lekalo14/patterns/") and rel.endswith(".yaml") for rel in names) \
+            and not any(check[0] == ".lekalo14/patterns.yaml" for check in checks):
+        for owner, _pattern, _captures in matching_patterns(".lekalo14/patterns.yaml", config):
+            checks.add((".lekalo14/patterns.yaml", owner, "owner"))
     return (checks,
             {rel: frozenset(items) for rel, items in demands.items()},
             {rel: frozenset(items) for rel, items in rules.items()},
             {rel: tuple(items) for rel, items in owners.items()})
+
+
+def _pattern_file(rel: str) -> bool:
+    """Whether a path is a pattern file rather than a checked project file."""
+    return (rel.startswith(".lekalo14/") and rel.endswith(".yaml")
+            and rel not in {".lekalo14/project.yaml", ".lekalo14/exceptions.yaml",
+                            ".lekalo14/debt.yaml"})
 
 
 def _ask_string(ask: dict) -> str:
@@ -687,6 +700,8 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
         owner_lost: dict[str, list[str]] = {}
         moves: list[tuple[str, str, str, bool]] = []
         for file in sorted(base.names):
+            if _pattern_file(file):
+                continue
             base_rules = base.rule_demands.get(file, frozenset())
             base_full = base.demands.get(file, frozenset())
             base_owners = base.owners.get(file, ())
@@ -735,13 +750,13 @@ def _content_targets(base: Snapshot, now: Snapshot) -> dict[str, str]:
     now_names = set(now.names)
     by_hash: dict[str, list[str]] = {}
     for candidate in sorted(now.names):
-        if candidate in base.hashes:
+        if candidate in base.hashes or _pattern_file(candidate):
             continue
         blob = now.hashes.get(candidate)
         if blob:
             by_hash.setdefault(blob, []).append(candidate)
     for file in sorted(base.names):
-        if file in now_names:
+        if file in now_names or _pattern_file(file):
             continue
         blob = base.hashes.get(file)
         if not blob:

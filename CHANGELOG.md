@@ -2,6 +2,18 @@
 
 A change that finds less is named first.
 
+## Unreleased
+
+- `import` at the top of `.lekalo14/patterns.yaml` lists pattern files. The first key is
+  the list, each path stays inside `.lekalo14/`, and every imported file holds patterns in
+  the same form. An unread YAML file, a duplicate pattern name in two files, and a path
+  through a symbolic link are errors naming the real file and line.
+- The lock reads imports in the base and the present tree. Moving a pattern between files
+  unchanged loses nothing; removing an `import` loses every rule of its file; errors,
+  `map`, `--profile`, lost rules and BEFORE/AFTER name the imported file.
+- `lekalo14 init` still writes no `import`, and the old split form `patterns/<topic>.yaml`
+  without `patterns.yaml` is read as before.
+
 ## 1.0.0
 
 The first release.
