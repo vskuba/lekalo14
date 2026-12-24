@@ -62,6 +62,8 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
                   gitlinks: list[str] | None = None,
                   changed: bool = False) -> Outcome:
     """The one order: config and phase one, files, requirements, ratchet, filters."""
+    if only and base is not None:
+        raise ValueError("--only cannot be combined with --base: --only would hide the lock")
     root = Path(root)
     cache = cache or Cache()
     stats = stats if stats is not None else Stats()
@@ -94,38 +96,37 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
     result = None
     lock = None
     warnings_out: list[str] = []
-    if not only:
-        from .ratchet import (consent_matches, consent_value, ratchet_result,
-                              unreadable_warning, warning_text)
-        result = ratchet_result(root, base, config=config, names=names, cache=cache)
-        if result.after == 0:
-            from .ratchet import list_checks
-            result.after = len(list_checks(
-                config, names, without_content=_contentless_paths(root, names, cache)))
-        if result.ref is None and base is not None:
-            result.ref = base
-        if base is None and result.status == "lost":
-            warnings_out.append(warning_text(result, may_differ=True))
-        elif base is None and result.status == "unreadable-base":
-            warnings_out.append(unreadable_warning(result))
-        if base is None and result.status in ("lost", "unreadable-base"):
-            result.faults = []
-        for fault in result.faults:
-            fault.category = "patterns"
-        faults.extend(result.faults)
-        provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
-        stopped = base is not None
-        if result.losses:
-            lock = Lock(result, stopped, consent_matches(result, provided), provided)
-        elif result.status == "unreadable-base":
-            lock = Lock(result, stopped, stopped and consent_matches(result, provided),
-                        provided, unreadable=True)
-        else:
-            lock = Lock(result, stopped, False, provided)
-        if base is not None and config is not None:
-            note = _deploy_watch_note(config)
-            if note and note not in result.notes:
-                result.notes.append(note)
+    from .ratchet import (consent_matches, consent_value, ratchet_result,
+                          unreadable_warning, warning_text)
+    result = ratchet_result(root, base, config=config, names=names, cache=cache)
+    if result.after == 0:
+        from .ratchet import list_checks
+        result.after = len(list_checks(
+            config, names, without_content=_contentless_paths(root, names, cache)))
+    if result.ref is None and base is not None:
+        result.ref = base
+    if base is None and result.status == "lost":
+        warnings_out.append(warning_text(result, may_differ=True))
+    elif base is None and result.status == "unreadable-base":
+        warnings_out.append(unreadable_warning(result))
+    if base is None and result.status in ("lost", "unreadable-base"):
+        result.faults = []
+    for fault in result.faults:
+        fault.category = "patterns"
+    faults.extend(result.faults)
+    provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
+    stopped = base is not None
+    if result.losses:
+        lock = Lock(result, stopped, consent_matches(result, provided), provided)
+    elif result.status == "unreadable-base":
+        lock = Lock(result, stopped, stopped and consent_matches(result, provided),
+                    provided, unreadable=True)
+    else:
+        lock = Lock(result, stopped, False, provided)
+    if base is not None and config is not None:
+        note = _deploy_watch_note(config)
+        if note and note not in result.notes:
+            result.notes.append(note)
     if changed:
         faults = _changed_only(root, faults)
     if profile == "soft":
@@ -174,6 +175,8 @@ def lekalo14_report(root, config: Config | None = None, profile: str | None = No
                     expected: list[str] | None = None,
                     gitlinks: list[str] | None = None) -> list[Fault]:
     """Report every fault of a project, in a fresh child when called plain."""
+    if only and base is not None:
+        raise ValueError("--only cannot be combined with --base: --only would hide the lock")
     if config is None and cache is None and names is None and stats is None \
             and expected is None and gitlinks is None:
         faults, _warnings = _report_child(root, profile, only, base)

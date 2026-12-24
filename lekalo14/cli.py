@@ -16,6 +16,24 @@ from .report import (Lock, Stats, _fault_entry, check_outcome,
 
 def main(argv=None) -> int:
     """Run one command and return its exit code."""
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command == "check" and args.only and args.base is not None:
+        print("lekalo14 check: --only cannot be combined with --base: "
+              "--only would hide the lock", file=sys.stderr)
+        return 2
+    if args.command == "map":
+        if args.path and Path(args.path).is_dir():
+            return _map(Path(args.path), None)
+        return _map(Path("."), args.path)
+    root = Path(args.root)
+    if args.command == "init":
+        return _init(root, upgrade=args.upgrade)
+    return _check(root, args)
+
+
+def _parser() -> argparse.ArgumentParser:
+    """The command line of the package: one place, so tests can read every option."""
     parser = argparse.ArgumentParser(prog="lekalo14")
     sub = parser.add_subparsers(dest="command")
     check = sub.add_parser("check")
@@ -31,15 +49,7 @@ def main(argv=None) -> int:
     init_parser.add_argument("--upgrade", action="store_true")
     map_parser = sub.add_parser("map")
     map_parser.add_argument("path", nargs="?")
-    args = parser.parse_args(argv)
-    if args.command == "map":
-        if args.path and Path(args.path).is_dir():
-            return _map(Path(args.path), None)
-        return _map(Path("."), args.path)
-    root = Path(args.root)
-    if args.command == "init":
-        return _init(root, upgrade=args.upgrade)
-    return _check(root, args)
+    return parser
 
 
 def _check(root: Path, args) -> int:
