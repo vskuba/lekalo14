@@ -72,7 +72,7 @@ def _check(root: Path, args) -> int:
     if not outcome.checked:
         _not_checked(outcome.faults, outcome.stop_place, cache,
                      outcome.phase1_start, outcome.phase1_end,
-                     bool(getattr(args, "time", False)))
+                     bool(getattr(args, "time", False)), args.base is not None)
         return 1
     faults, soft, lock = outcome.faults, outcome.soft, outcome.lock
     if lock is not None:
@@ -183,9 +183,13 @@ def _first_line(faults: list[Fault], stats: Stats, start: float, end: float) -> 
 
 
 def _not_checked(faults: list[Fault], place: str, cache: Cache, phase1_start: float,
-                 phase1_end: float, time_on: bool) -> None:
+                 phase1_end: float, time_on: bool, deploy: bool = False) -> None:
     """The files were not checked: one line, the time, then the faults."""
-    head = f"ERRORS  {len(faults)} in {place}; the files were not checked"
+    if deploy:
+        head = (f"{'STOPPED':<9}the deploy will not pass: {len(faults)} in {place}; "
+                "the files were not checked")
+    else:
+        head = f"ERRORS  {len(faults)} in {place}; the files were not checked"
     if time_on:
         head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, phase1_end))
     say("\n\n".join([head, "\n".join(str(fault) for fault in faults)]))
