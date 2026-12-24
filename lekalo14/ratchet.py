@@ -12,7 +12,7 @@ from .colour import _one_line
 from .config import Config, bad_literal, bad_rest, config_read
 from .files import (_contentless_paths, _owner, files_file_write, git_env,
                     git_run, list_files, matching_patterns)
-from .read import Fault, _text_of_bytes
+from .read import Error, _text_of_bytes
 from .view import cache_hash, cache_text
 
 
@@ -27,8 +27,8 @@ class Loss:
     fix: str
     kind: str = ""
 
-    def fault(self) -> Fault:
-        return Fault(self.file, self.line, "ratchet", self.detail, self.fix,
+    def error(self) -> Error:
+        return Error(self.file, self.line, "ratchet", self.detail, self.fix,
                      detail=self.detail, category="patterns")
 
 
@@ -56,7 +56,7 @@ class RatchetResult:
     after: int = 0
     added: int = 0
     losses: list[Loss] = field(default_factory=list)
-    faults: list[Fault] = field(default_factory=list)
+    errors: list[Error] = field(default_factory=list)
     new_patterns: list[tuple[str, int, bool]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     summary: str = ""
@@ -95,12 +95,12 @@ def consent_matches(result: RatchetResult, provided: str | None) -> bool:
     return bool(result.code and value and value == result.code.lower())
 
 
-def ratchet(root: Path, base: str | None = None) -> list[Fault] | None:
+def ratchet(root: Path, base: str | None = None) -> list[Error] | None:
     """Lost checks between base and now; None when the present description cannot be read."""
     result = ratchet_result(root, base)
     if result.status == "unreadable-now":
         return None
-    return result.faults
+    return result.errors
 
 
 def ratchet_result(root: Path, base: str | None = None, config: Config | None = None,
@@ -113,7 +113,7 @@ def ratchet_result(root: Path, base: str | None = None, config: Config | None = 
         ref = _base_ref(root)
         if ref is None:
             result.status = "no-history"
-            result.faults = [Fault(".lekalo14", 1, "ratchet",
+            result.errors = [Error(".lekalo14", 1, "ratchet",
                                    "a git history to compare against",
                                    "commit something, then check again", soft=True)]
             result.summary = "checks: no base"
@@ -122,7 +122,7 @@ def ratchet_result(root: Path, base: str | None = None, config: Config | None = 
     if archive is None:
         if base is not None:
             result.status = "error"
-            result.faults = [Fault(".lekalo14", 1, "ratchet",
+            result.errors = [Error(".lekalo14", 1, "ratchet",
                                    f"a commit at --base {base!r}",
                                    "fetch it, or pass a commit that exists")]
             result.summary = f"checks: no base at {base}"
@@ -489,7 +489,7 @@ def _resolve(root: Path, ref: str) -> str:
 def _base_error(result: RatchetResult, ref: str, reason: str) -> None:
     """A base that cannot be read is always an error with --base."""
     result.status = "error"
-    result.faults = [_unreadable(ref, reason)]
+    result.errors = [_unreadable(ref, reason)]
     result.summary = f"checks: no base at {ref}"
 
 
@@ -512,10 +512,10 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
             return
     present = names
     if present is None:
-        present, _expected, git_fault = list_files(root)
-        if git_fault is not None:
+        present, _expected, git_error = list_files(root)
+        if git_error is not None:
             result.status = "error"
-            result.faults = [git_fault]
+            result.errors = [git_error]
             result.summary = f"checks: no base at {ref}"
             return
     present_empty = _contentless_paths(root, present, cache)
@@ -553,41 +553,41 @@ def _broken_now(root: Path, names: list[str], old: Config, now: Config) -> list[
     from .judge import _parallel_place_checks
     checks = []
     for config in (old, now):
-        infos, faults = assign(root, names, config)
-        checks.append((*_parallel_place_checks(root, infos, config, Cache())[:1], faults))
-    known = {str(fault) for fault in (*checks[1][0], *checks[1][1])}
+        infos, errors = assign(root, names, config)
+        checks.append((*_parallel_place_checks(root, infos, config, Cache())[:1], errors))
+    known = {str(error) for error in (*checks[1][0], *checks[1][1])}
     known_debt = {(file, name) for book in (old.debt, old.exceptions)
                   for file, entries in book.items() for name in entries}
-    earlier = sorted((*checks[0][0], *checks[0][1]), key=lambda fault: (fault.file, fault.line))
-    return [repair(fault, old) for fault in earlier
-            if str(fault) not in known and (fault.file, fault.name) not in known_debt]
+    earlier = sorted((*checks[0][0], *checks[0][1]), key=lambda error: (error.file, error.line))
+    return [repair(error, old) for error in earlier
+            if str(error) not in known and (error.file, error.name) not in known_debt]
 
 
-def broken_patterns(faults: list[Fault], config: Config) -> list[str]:
-    """The names of the patterns whose lines these faults break, each once."""
+def broken_patterns(errors: list[Error], config: Config) -> list[str]:
+    """The names of the patterns whose lines these errors break, each once."""
     names: list[str] = []
-    for fault in faults:
-        for name, pattern, _captures in matching_patterns(fault.file, config):
+    for error in errors:
+        for name, pattern, _captures in matching_patterns(error.file, config):
             raws = [req["gap"].raw for req in pattern.get("requirements", [])]
-            if name not in names and (fault.name == name or fault.line_rule and fault.name in raws):
+            if name not in names and (error.name == name or error.line_rule and error.name in raws):
                 names.append(name)
     return names
 
 
-def repair(fault: Fault, config: Config) -> str:
+def repair(error: Error, config: Config) -> str:
     """What to do in one file. Its line is not printed: it may hold a secret, and a deploy has a log."""
-    for name, pattern, _captures in matching_patterns(fault.file, config):
+    for name, pattern, _captures in matching_patterns(error.file, config):
         for req in pattern.get("requirements", []):
-            if not fault.line_rule or req["gap"].raw != fault.name:
+            if not error.line_rule or req["gap"].raw != error.name:
                 continue
             if req["never"]:
-                return (f'{fault.file}:{fault.line}  remove this line: '
-                        f'"{fault.name}" is forbidden (pattern {name})')
+                return (f'{error.file}:{error.line}  remove this line: '
+                        f'"{error.name}" is forbidden (pattern {name})')
             place = {"comment": " to a comment", "code": " to the code",
                      "text": " to the text"}.get(req["place"], "")
-            sample = fault.name.replace("*", "...")
-            return f"{fault.file}  add a line{place}, for example: {sample} (pattern {name})"
-    return str(fault)
+            sample = error.name.replace("*", "...")
+            return f"{error.file}  add a line{place}, for example: {sample} (pattern {name})"
+    return str(error)
 
 
 def _same_description(old: Config, now: Config) -> bool:
@@ -604,19 +604,19 @@ def _base_unreadable(result: RatchetResult, ref: str, errors, explicit: bool,
     """An unreadable earlier description is consensable with --base and a warning without."""
     prefix = str(base_root) + "/" if base_root is not None else ""
     cleaned = []
-    for fault in errors[:2]:
-        file = fault.file
+    for error in errors[:2]:
+        file = error.file
         if prefix and file.startswith(prefix):
             file = file[len(prefix):]
-        cleaned.append(f"{file}:{fault.line}: {fault.expected}")
+        cleaned.append(f"{file}:{error.line}: {error.expected}")
     reason = "; ".join(cleaned)
-    fault = _unreadable(ref, reason or "the description is missing")
+    error = _unreadable(ref, reason or "the description is missing")
     if not result.resolved:
         result.resolved = _resolve(root, ref)
     result.status = "unreadable-base"
     if not explicit:
-        fault.soft = True
-    result.faults = [fault]
+        error.soft = True
+    result.errors = [error]
     details = [f"unreadable base: {reason or 'the description is missing'}"]
     if now is None and root is not None:
         now, _ = config_read(root)
@@ -629,7 +629,7 @@ def _base_unreadable(result: RatchetResult, ref: str, errors, explicit: bool,
 def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
                  losses: list[Loss], root: Path,
                  affected: Iterable[str] = (),
-                 weak: Iterable[Fault] = ()) -> None:
+                 weak: Iterable[Error] = ()) -> None:
     """Sort the losses, count the checks and compute the permission code."""
     if losses and not result.resolved:
         result.resolved = _resolve(root, result.ref or "")
@@ -647,10 +647,10 @@ def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
         details.append(f"demands of {path}: " + " ; ".join(sorted(present)))
     details.append(_rules_detail(now.config))
     result.code = consent_code(result.resolved or result.ref or "", details)
-    result.faults = [loss.fault() for loss in result.losses]
-    result.faults.extend(weak)
+    result.errors = [loss.error() for loss in result.losses]
+    result.errors.extend(weak)
     if result.losses:
-        result.faults.append(Fault(
+        result.errors.append(Error(
             ".lekalo14", 1, "permission",
             f"the permission code {result.code} for {_count(len(result.losses), 'lost check')}",
             "ask a person: put LEKALO14_CONSENT=<code> in the deploy settings",
@@ -675,7 +675,7 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
     """Every demand a file had at the base and no longer has, plus moved files."""
     affected: set[str] = set()
     losses: list[Loss] = []
-    weak: list[Fault] = []
+    weak: list[Error] = []
     targets: dict[str, str] = {}
     if not (base.names == now.names
             and base.rule_demands == now.rule_demands
@@ -1028,11 +1028,11 @@ def _extra_losses(old: Config, now: Config, cache=None):
     weak.extend(helper_weak)
     unique = []
     seen = set()
-    for fault in weak:
-        key = (fault.file, fault.line, fault.name, fault.expected)
+    for error in weak:
+        key = (error.file, error.line, error.name, error.expected)
         if key not in seen:
             seen.add(key)
-            unique.append(fault)
+            unique.append(error)
     weak = unique
     losses.extend(_exception_losses(old, now))
     losses.extend(_debt_losses(old, now))
@@ -1045,7 +1045,7 @@ def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
                       label: str, cache=None, timeout: int = 60):
     """Validators and helpers use one block: gone or changed text is a loss."""
     losses: list[Loss] = []
-    weak: list[Fault] = []
+    weak: list[Error] = []
     old_dir = old_folder / kind
     new_dir = now_root / ".lekalo14" / kind
     for path in sorted(old_dir.glob("*.py")):
@@ -1060,14 +1060,14 @@ def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
                                kind=label))
             continue
         if cache is not None:
-            new_text, _fault = cache_text(cache, now_root, f".lekalo14/{kind}/{name}.py")
+            new_text, _error = cache_text(cache, now_root, f".lekalo14/{kind}/{name}.py")
         else:
             new_text = now_path.read_text(encoding="utf-8")
         if new_text is None:
             new_text = ""
         if old_text != new_text:
             caught = None
-            weak_here: list[Fault] = []
+            weak_here: list[Error] = []
             if kind == "validators":
                 old_samples, old_error, _line = bad_literal(old_text)
                 if old_error is None and old_samples:
@@ -1132,7 +1132,7 @@ def _samples_added_only(old_text: str, new_text: str) -> bool:
 
 
 def _exception_losses(old: Config, now: Config) -> list[Loss]:
-    """A new exception permits a fault that was not permitted before."""
+    """A new exception permits an error that was not permitted before."""
     losses: list[Loss] = []
     for file, entries in now.exceptions.items():
         before = old.exceptions.get(file, {})
@@ -1224,8 +1224,8 @@ def _new_pattern_notes(base: Snapshot, now: Snapshot) -> list[str]:
     return notes
 
 
-def _unreadable(ref: str, reason: str) -> Fault:
-    return Fault(".lekalo14", 1, "ratchet",
+def _unreadable(ref: str, reason: str) -> Error:
+    return Error(".lekalo14", 1, "ratchet",
                  f"a readable description on {_short_ref(ref)} ({reason})",
                  "fix the description on the main branch")
 
@@ -1320,7 +1320,7 @@ def warning_text(result: RatchetResult, stopped: bool = False,
 def unreadable_warning(result: RatchetResult, stopped: bool = False,
                        provided: str | None = None) -> str:
     """The warning when the earlier description cannot be read; with --base it stops."""
-    reason = result.faults[0].expected if result.faults else "the description is missing"
+    reason = result.errors[0].expected if result.errors else "the description is missing"
     first = "the deploy is stopped" if stopped else "the deploy will not pass"
     lines = [f"{first}: the earlier description at {_short_ref(result.ref)} cannot be read.",
              f"  {reason}"]

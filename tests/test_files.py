@@ -37,12 +37,12 @@ def config_of(root, patterns):
 def test_git_listing_includes_new_files_with_new_lines(tmp_path):
     """Tracked, unstaged and new files come back, NUL-separated."""
     root = repo(tmp_path, {"a.py": "x = 1\n", "weird\nname.py": "y = 2\n"})
-    names, _expected, fault = list_files(root)
-    assert fault is None and "a.py" in names and "weird\nname.py" in names
+    names, _expected, error = list_files(root)
+    assert error is None and "a.py" in names and "weird\nname.py" in names
 
 
 def test_exactly_one_pattern_and_nearest(tmp_path):
-    """Two matches and none both error; the none error names the nearest pattern."""
+    """Two matches and none both report an error; the none error names the nearest pattern."""
     patterns = """tool:
   description: Tools.
   files: "tools/{topic}_/{topic}_{matter?}.py"
@@ -53,10 +53,10 @@ other:
     root = repo(tmp_path, {"tools/db_/db_read.py": "", "tools/db_/db_read.py.bak": "",
                            "elsewhere/deep.py": "x = 1\n"})
     config = config_of(root, patterns)
-    infos, faults = assign(root, list_files(root)[0], config)
+    infos, errors = assign(root, list_files(root)[0], config)
     by_path = {info.path: info for info in infos}
     assert by_path["tools/db_/db_read.py"].owner == "tool"
-    assert any("nearest is 'other'" in f.expected for f in faults
+    assert any("nearest is 'other'" in f.expected for f in errors
                if f.file == "elsewhere/deep.py")
 
 
@@ -70,7 +70,7 @@ def test_symlink_out_of_root_is_an_error_and_not_read(tmp_path):
   files: "tools/{topic}_/{topic}_{matter?}.py"
 """
     config = config_of(root, patterns)
-    infos, _faults = assign(root, list_files(root)[0], config)
+    infos, _errors = assign(root, list_files(root)[0], config)
     info = next(i for i in infos if i.path == "tools/db_/link.py")
     assert info.symlink_out and info.text is None
 
@@ -87,11 +87,11 @@ folders:
   files: "link{name}"
 """
     config = config_of(root, patterns)
-    infos, faults = assign(root, list_files(root)[0], config)
+    infos, errors = assign(root, list_files(root)[0], config)
     by_path = {info.path: info for info in infos}
-    assert faults == []
+    assert errors == []
     assert by_path["linkdir"].owner == "folders"
-    assert by_path["linkdir"].text is None and by_path["linkdir"].read_fault is None
+    assert by_path["linkdir"].text is None and by_path["linkdir"].read_error is None
     assert by_path["real/a.py"].owner == "tool"
     assert lekalo14_check(root) == []
     stats = Stats()
@@ -99,16 +99,16 @@ folders:
     assert stats.files == 4 and stats.patterns == 2
 
 
-def test_a_link_to_a_folder_without_a_pattern_is_a_no_owner_fault(tmp_path):
-    """An unowned link to a folder gets the ordinary no-owner fault."""
+def test_a_link_to_a_folder_without_a_pattern_is_a_no_owner_error(tmp_path):
+    """An unowned link to a folder gets the ordinary no-owner error."""
     root = repo(tmp_path, {"real/a.py": "x = 1\n"})
     (root / "linkdir").symlink_to("real", target_is_directory=True)
     config = config_of(root, """tool:
   description: Real files.
   files: "real/*.py"
 """)
-    _infos, faults = assign(root, list_files(root)[0], config)
-    assert any(f.file == "linkdir" and "a pattern" in f.expected for f in faults)
+    _infos, errors = assign(root, list_files(root)[0], config)
+    assert any(f.file == "linkdir" and "a pattern" in f.expected for f in errors)
 
 
 def test_a_link_to_a_file_inside_is_read_through(tmp_path):
@@ -124,13 +124,13 @@ links:
   anywhere:
     contain: "Search: *"
 """)
-    infos, faults = assign(root, list_files(root)[0], config)
+    infos, errors = assign(root, list_files(root)[0], config)
     info = next(i for i in infos if i.path == "link.py")
-    assert faults == [] and info.text == '"""Search: a\n"""\n'
+    assert errors == [] and info.text == '"""Search: a\n"""\n'
 
 
-def test_a_dead_link_is_a_fault_and_is_not_read(tmp_path):
-    """A link that leads nowhere is one fault in the given words, and nothing is read."""
+def test_a_dead_link_is_an_error_and_is_not_read(tmp_path):
+    """A link that leads nowhere is one error in the given words, and nothing is read."""
     root = repo(tmp_path, {"real/a.py": "x = 1\n"})
     (root / "dead.py").symlink_to("nowhere")
     config = config_of(root, """tool:
@@ -140,15 +140,15 @@ links:
   description: Root files.
   files: "{name}.py"
 """)
-    infos, faults = assign(root, list_files(root)[0], config)
+    infos, errors = assign(root, list_files(root)[0], config)
     info = next(i for i in infos if i.path == "dead.py")
-    assert info.text is None and info.read_fault is None and info.owner == "links"
-    assert [str(f) for f in faults] == [
+    assert info.text is None and info.read_error is None and info.owner == "links"
+    assert [str(f) for f in errors] == [
         "dead.py:1  the link leads nowhere: remove it or correct its target"]
 
 
 def test_a_link_outside_is_named_in_the_given_words(tmp_path):
-    """A link whose target is outside the project gets the given outside fault."""
+    """A link whose target is outside the project gets the given outside error."""
     root = repo(tmp_path, {"real/a.py": "x = 1\n"})
     outside = tmp_path / "outside.txt"
     outside.write_text("secret\n")
@@ -160,10 +160,10 @@ links:
   description: Root files.
   files: "{name}.py"
 """)
-    infos, faults = assign(root, list_files(root)[0], config)
+    infos, errors = assign(root, list_files(root)[0], config)
     info = next(i for i in infos if i.path == "out.py")
     assert info.symlink_out and info.text is None
-    assert [str(f) for f in faults] == [
+    assert [str(f) for f in errors] == [
         "out.py:1  the link leads outside the project: replace it with a regular file or remove it"]
 
 
@@ -182,12 +182,12 @@ python:
   files: "{name}.py"
 """
     config = config_of(root, patterns)
-    names, _expected, fault = list_files(root)
-    assert fault is None and "sub" in names
-    infos, faults = assign(root, names, config)
+    names, _expected, error = list_files(root)
+    assert error is None and "sub" in names
+    infos, errors = assign(root, names, config)
     info = next(i for i in infos if i.path == "sub")
-    assert faults == [] and info.owner == "mod"
-    assert info.text is None and info.read_fault is None
+    assert errors == [] and info.owner == "mod"
+    assert info.text is None and info.read_error is None
     assert lekalo14_check(root) == []
 
 
@@ -199,7 +199,7 @@ def test_project_pattern_wins_over_builtin(tmp_path):
   files: "**/__init__.py"
 """
     config = config_of(root, patterns)
-    infos, _faults = assign(root, list_files(root)[0], config)
+    infos, _errors = assign(root, list_files(root)[0], config)
     assert next(i for i in infos if i.path == "pkg/__init__.py").owner == "pkginit"
 
 
@@ -214,7 +214,7 @@ config:
   files: ".lekalo14/**"
 """
     config = config_of(root, patterns)
-    infos, _faults = assign(root, list_files(root)[0], config)
+    infos, _errors = assign(root, list_files(root)[0], config)
     owners = {info.path: info.owner for info in infos}
     assert owners["tests/test_lekalo14.py"] == "lekalo_test"
     assert owners[".lekalo14/project.yaml"] == "lekalo"
@@ -228,8 +228,8 @@ def test_a_tracked_file_gone_from_disk_is_not_listed(tmp_path):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
                     "commit", "-qm", "base"], cwd=root, check=True)
     (root / "app/a.py").unlink()
-    names, _expected, fault = list_files(root)
-    assert fault is None
+    names, _expected, error = list_files(root)
+    assert error is None
     assert "app/a.py" not in names
 
 
@@ -242,15 +242,15 @@ def test_a_directory_named_like_a_file_hides_it(tmp_path):
                     "commit", "-qm", "base"], cwd=root, check=True)
     (root / "app/a.py").unlink()
     (root / "app/a.py").mkdir()
-    names, expected, fault = list_files(root)
-    assert fault is None and "app/a.py" not in names and "app/a.py" not in expected
+    names, expected, error = list_files(root)
+    assert error is None and "app/a.py" not in names and "app/a.py" not in expected
     errors = [str(error) for error in lekalo14_report(root, base="HEAD")]
     assert any("app/a.py is deleted" in error for error in errors)
     assert not any("every file git knows judged" in error for error in errors)
 
 
 def test_a_folder_link_under_a_demanding_pattern_has_no_content_to_check(tmp_path, capsys):
-    """A link to a folder under demands faults exactly as the contract says and loses its checks."""
+    """A link to a folder under demands reports an error exactly as the contract says and loses its checks."""
     root = _links_repo(tmp_path)
     _replace_send_with_folder_link(root)
     _commit_all(root, "attack")
@@ -264,7 +264,7 @@ def test_a_folder_link_under_a_demanding_pattern_has_no_content_to_check(tmp_pat
 
 
 def test_a_submodule_under_a_demanding_pattern_has_no_content_to_check(tmp_path, capsys):
-    """A submodule under demands faults exactly as the contract says and loses its checks."""
+    """A submodule under demands reports an error exactly as the contract says and loses its checks."""
     root = _links_repo(tmp_path)
     _replace_with_submodule(root, tmp_path, "app/send.py")
     _commit_all(root, "attack")
@@ -278,7 +278,7 @@ def test_a_submodule_under_a_demanding_pattern_has_no_content_to_check(tmp_path,
 
 
 def test_a_new_submodule_under_a_demanding_pattern_adds_no_rules(tmp_path, capsys):
-    """A new submodule under demands faults and is not counted as added rules."""
+    """A new submodule under demands reports an error and is not counted as added rules."""
     root = _links_repo(tmp_path)
     _add_submodule(root, tmp_path, "app/new", "b.py", "eval(1)\n")
     _commit_all(root, "attack")
@@ -292,8 +292,8 @@ def test_a_new_submodule_under_a_demanding_pattern_adds_no_rules(tmp_path, capsy
     assert result.after == 7 and result.added == 0 and result.losses == []
 
 
-def test_an_unchecked_out_submodule_under_demands_still_faults(tmp_path, capsys):
-    """A submodule whose folder is missing faults like a checked-out submodule."""
+def test_an_unchecked_out_submodule_under_demands_still_reports_an_error(tmp_path, capsys):
+    """A submodule whose folder is missing reports an error like a checked-out submodule."""
     root = _links_repo(tmp_path)
     _add_submodule(root, tmp_path, "app/new", "b.py", "eval(1)\n")
     _commit_all(root, "attack")
@@ -333,8 +333,8 @@ def test_moving_a_submodule_to_a_demand_free_pattern_is_lost(tmp_path, capsys):
     assert "a submodule is not checked" not in out
 
 
-def test_an_unreadable_file_is_a_read_fault(tmp_path):
-    """A file with no read permission gets a read fault, never a silent pass."""
+def test_an_unreadable_file_is_a_read_error(tmp_path):
+    """A file with no read permission gets a read error, never a silent pass."""
     root = repo(tmp_path, {"app/x.py": "Magic\n"})
     config_of(root, 'app:\n  description: App.\n  files: "app/{name}.py"\n  anywhere:\n    contain: "Magic"\n')
     _commit_all(root, "base")
@@ -349,7 +349,7 @@ def test_an_unreadable_file_is_a_read_fault(tmp_path):
 
 
 def test_a_binary_file_is_not_read_as_text(tmp_path):
-    """A file with a NUL byte gets a read fault even when the bytes would contain the demand."""
+    """A file with a NUL byte gets a read error even when the bytes would contain the demand."""
     root = repo(tmp_path, {"app/x.py": "Magic\n"})
     (root / "app/x.py").write_bytes(b"Magic\x00\n")
     config_of(root, 'app:\n  description: App.\n  files: "app/{name}.py"\n  anywhere:\n    contain: "Magic"\n')
@@ -359,8 +359,8 @@ def test_a_binary_file_is_not_read_as_text(tmp_path):
                "give it its own pattern without demands" in error for error in errors)
 
 
-def test_wrong_encoding_is_a_read_fault(tmp_path):
-    """A UTF-16 file is not read as UTF-8 text; it gets the encoding fault."""
+def test_wrong_encoding_is_a_read_error(tmp_path):
+    """A UTF-16 file is not read as UTF-8 text; it gets the encoding error."""
     root = repo(tmp_path, {"app/x.py": "Magic\n"})
     (root / "app/x.py").write_bytes("Magic\n".encode("utf-16"))
     config_of(root, 'app:\n  description: App.\n  files: "app/{name}.py"\n  anywhere:\n    contain: "Magic"\n')
@@ -371,7 +371,7 @@ def test_wrong_encoding_is_a_read_fault(tmp_path):
 
 
 def test_a_picture_without_demands_is_not_read(tmp_path, capsys):
-    """A picture under a description-only pattern is no fault and is not read."""
+    """A picture under a description-only pattern is no error and is not read."""
     root = repo(tmp_path, {})
     (root / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
     config_of(root, 'pic:\n  description: A picture\n  files: "*.png"\n')
@@ -381,7 +381,7 @@ def test_a_picture_without_demands_is_not_read(tmp_path, capsys):
 
 
 def test_a_picture_with_demands_says_not_a_text_file(tmp_path, capsys):
-    """A picture under a demanding pattern faults with the not-a-text-file text."""
+    """A picture under a demanding pattern reports an error with the not-a-text-file text."""
     root = repo(tmp_path, {})
     (root / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
     config_of(root, 'pic:\n  description: A picture\n  files: "*.png"\n'
@@ -397,7 +397,7 @@ def test_a_picture_with_demands_says_not_a_text_file(tmp_path, capsys):
 
 
 def test_a_font_without_demands_is_not_read(tmp_path, capsys):
-    """A font under a description-only pattern is no fault and is not read."""
+    """A font under a description-only pattern is no error and is not read."""
     root = repo(tmp_path, {})
     (root / "font.ttf").write_bytes(b"\x00\x01\x00\x00\x00\x10\x00\x00TTF data")
     config_of(root, 'font:\n  description: A font\n  files: "*.ttf"\n')
@@ -407,7 +407,7 @@ def test_a_font_without_demands_is_not_read(tmp_path, capsys):
 
 
 def test_a_font_with_demands_says_not_a_text_file(tmp_path, capsys):
-    """A font under a demanding pattern faults with the not-a-text-file text."""
+    """A font under a demanding pattern reports an error with the not-a-text-file text."""
     root = repo(tmp_path, {})
     (root / "font.ttf").write_bytes(b"\x00\x01\x00\x00\x00\x10\x00\x00TTF data")
     config_of(root, 'font:\n  description: A font\n  files: "*.ttf"\n'
@@ -420,7 +420,7 @@ def test_a_font_with_demands_says_not_a_text_file(tmp_path, capsys):
 
 
 def test_a_utf16_file_without_demands_is_not_read(tmp_path, capsys):
-    """A UTF-16 file under a description-only pattern is no fault and is not read."""
+    """A UTF-16 file under a description-only pattern is no error and is not read."""
     root = repo(tmp_path, {})
     (root / "doc.txt").write_bytes("Magic\n".encode("utf-16"))
     config_of(root, 'plain:\n  description: Plain text, nothing checked\n  files: "*.txt"\n')
@@ -430,7 +430,7 @@ def test_a_utf16_file_without_demands_is_not_read(tmp_path, capsys):
 
 
 def test_a_utf16_file_with_demands_says_not_a_text_file(tmp_path, capsys):
-    """A UTF-16 file under a demanding pattern faults with the not-a-text-file text."""
+    """A UTF-16 file under a demanding pattern reports an error with the not-a-text-file text."""
     root = repo(tmp_path, {})
     (root / "doc.txt").write_bytes("Magic\n".encode("utf-16"))
     config_of(root, 'plain:\n  description: Plain text\n  files: "*.txt"\n'
@@ -477,7 +477,7 @@ def test_an_empty_file_is_read_and_fails_a_demand(tmp_path, capsys):
 
 
 def test_a_too_large_file_is_read_in_full(tmp_path, capsys):
-    """A large file is read whole, so a forbidden text at its end still faults."""
+    """A large file is read whole, so a forbidden text at its end still reports an error."""
     root = repo(tmp_path, {"app/x.py": "x" * 300_000 + "\nBAD\n"})
     config_of(root, 'app:\n  description: App.\n  files: "app/{name}.py"\n  anywhere:\n    not_contain: "BAD"\n')
     assert main(["check", str(root)]) == 1
@@ -486,7 +486,7 @@ def test_a_too_large_file_is_read_in_full(tmp_path, capsys):
 
 
 def test_a_tracked_named_pipe_replacement_loses_its_checks(tmp_path, capsys):
-    """A tracked file replaced by a named pipe faults and its checks become lost."""
+    """A tracked file replaced by a named pipe reports an error and its checks become lost."""
     root = repo(tmp_path, {"app/x.py": "Magic\n"})
     config_of(root, 'app:\n  description: App.\n  files: "app/{name}.py"\n  anywhere:\n    contain: "Magic"\n')
     _commit_all(root, "base")
@@ -498,11 +498,11 @@ def test_a_tracked_named_pipe_replacement_loses_its_checks(tmp_path, capsys):
     assert "LOST" in out
 
 
-def test_a_file_that_vanishes_during_the_check_is_a_fault(tmp_path):
-    """A path listed before it vanished gets a fault instead of a silent pass."""
+def test_a_file_that_vanishes_during_the_check_is_an_error(tmp_path):
+    """A path listed before it vanished gets an error instead of a silent pass."""
     root = repo(tmp_path, {"app/x.py": "Magic\n"})
     config_of(root, 'app:\n  description: App.\n  files: "app/{name}.py"\n  anywhere:\n    contain: "Magic"\n')
-    names, _expected, _fault = list_files(root)
+    names, _expected, _error = list_files(root)
     (root / "app/x.py").unlink()
     errors = [str(error) for error in lekalo14_report(root, names=names)]
     assert any("app/x.py:1  read: expected a file that stays while the check runs. "

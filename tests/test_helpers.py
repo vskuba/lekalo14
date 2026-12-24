@@ -97,7 +97,7 @@ def test_missing_helper_is_an_error_at_the_validator(tmp_path):
 
 
 def test_one_word_helper_name_says_what_it_must_be(tmp_path):
-    """The fault names the helper shape and an example, not only the system pattern."""
+    """The error names the helper shape and an example, not only the system pattern."""
     patterns = """tool:
   description: Tools.
   files: "tools/{name}.py"
@@ -216,7 +216,7 @@ def test_code_requirement_on_a_file_without_code_names_text(tmp_path):
 
 
 def test_requirements_run_before_validators(tmp_path):
-    """A missing line stops the validator, so one fault gives one error."""
+    """A missing line stops the validator, so one error gives one error."""
     patterns = """tool:
   description: Tools.
   files: "tools/{name}.py"

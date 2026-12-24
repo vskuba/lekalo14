@@ -36,8 +36,8 @@ def _project(tmp_path, project_text="format: 1\n", extra=None):
     return root
 
 
-def test_folder_named_lekalo14_is_a_phase_one_fault(tmp_path):
-    """A project folder named lekalo14 that is not the running package is a fault."""
+def test_folder_named_lekalo14_is_a_phase_one_error(tmp_path):
+    """A project folder named lekalo14 that is not the running package is an error."""
     import lekalo14 as package
     from lekalo14 import lekalo14_check
     root = _project(tmp_path)
@@ -49,8 +49,8 @@ def test_folder_named_lekalo14_is_a_phase_one_fault(tmp_path):
             "the command lekalo14" in lekalo14_check(root))
 
 
-def test_file_named_lekalo14_py_is_a_phase_one_fault(tmp_path):
-    """A project file named lekalo14.py is a phase-one fault too."""
+def test_file_named_lekalo14_py_is_a_phase_one_error(tmp_path):
+    """A project file named lekalo14.py is a phase-one error too."""
     from lekalo14 import lekalo14_check
     root = _project(tmp_path)
     (root / "lekalo14.py").write_text("")
@@ -59,7 +59,7 @@ def test_file_named_lekalo14_py_is_a_phase_one_fault(tmp_path):
             "the command lekalo14" in lekalo14_check(root))
 
 
-def test_symlink_named_lekalo14_is_a_phase_one_fault(tmp_path):
+def test_symlink_named_lekalo14_is_a_phase_one_error(tmp_path):
     """A symlink named lekalo14 counts, even when git never saw it."""
     from lekalo14 import lekalo14_check
     root = _project(tmp_path)
@@ -69,7 +69,7 @@ def test_symlink_named_lekalo14_is_a_phase_one_fault(tmp_path):
     assert any(error.startswith("lekalo14/:1  lekalo14:") for error in lekalo14_check(root))
 
 
-def test_symlink_to_the_running_package_is_not_a_fault(tmp_path):
+def test_symlink_to_the_running_package_is_not_an_error(tmp_path):
     """A symlink resolving to the running package is the package, not a shadow."""
     import lekalo14 as package
     from lekalo14 import lekalo14_check
@@ -79,8 +79,8 @@ def test_symlink_to_the_running_package_is_not_a_fault(tmp_path):
     assert not any(error.startswith("lekalo14/:1") for error in lekalo14_check(root))
 
 
-def test_ignore_and_debt_do_not_remove_the_shadow_fault(tmp_path):
-    """No ignore, debt or consent removes the phase-one fault."""
+def test_ignore_and_debt_do_not_remove_the_shadow_error(tmp_path):
+    """No ignore, debt or consent removes the phase-one error."""
     from lekalo14 import lekalo14_check
     root = _project(tmp_path,
                     project_text="format: 1\nignore:\n  files: [lekalo14/**]\n"

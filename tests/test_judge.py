@@ -25,23 +25,23 @@ def test_shortcut_matches_scanning_for_all_places(tmp_path):
     """Absent fixed text: contain fails and not_contain passes, in every place."""
     text = '"""Search: rows\n"""\ndef real():\n    pass\n'
     for place in ("comment", "code", "text", "anywhere"):
-        faults, hit, stop = _judge(tmp_path, "tools/x.py", text, place, "TODO*", True)
-        assert faults == [] and not hit and not stop, place
-        faults, hit, stop = _judge(tmp_path, "tools/x.py", text, place, "ZZZ*", False)
-        assert len(faults) == 1 and "add the line" in faults[0].fix, place
+        errors, hit, stop = _judge(tmp_path, "tools/x.py", text, place, "TODO*", True)
+        assert errors == [] and not hit and not stop, place
+        errors, hit, stop = _judge(tmp_path, "tools/x.py", text, place, "ZZZ*", False)
+        assert len(errors) == 1 and "add the line" in errors[0].fix, place
     # present fixed text still finds the line
-    faults, _hit, _stop = _judge(tmp_path, "tools/x.py", text, "comment", "Search: *", False)
-    assert faults == []
-    faults, _hit, _stop = _judge(tmp_path, "tools/x.py", text, "code", "def *(*", False)
-    assert faults == []
+    errors, _hit, _stop = _judge(tmp_path, "tools/x.py", text, "comment", "Search: *", False)
+    assert errors == []
+    errors, _hit, _stop = _judge(tmp_path, "tools/x.py", text, "code", "def *(*", False)
+    assert errors == []
 
 
-def test_shortcut_keeps_the_take_apart_fault(tmp_path):
-    """A file that cannot be taken apart still gives its own fault."""
+def test_shortcut_keeps_the_take_apart_error(tmp_path):
+    """A file that cannot be taken apart still gives its own error."""
     text = 'def broken(:\n    pass\n'
-    faults, _hit, stop = _judge(tmp_path, "tools/x.py", text, "code", "def *(*", False)
-    assert faults and stop, faults
-    assert "syntax" in str(faults[0]).lower() or "loads" in str(faults[0]).lower()
+    errors, _hit, stop = _judge(tmp_path, "tools/x.py", text, "code", "def *(*", False)
+    assert errors and stop, errors
+    assert "syntax" in str(errors[0]).lower() or "loads" in str(errors[0]).lower()
 
 
 def test_fixed_segment_is_the_longest_fixed_run(tmp_path):
@@ -52,7 +52,7 @@ def test_fixed_segment_is_the_longest_fixed_run(tmp_path):
 
 
 def test_every_file_is_asked_not_only_the_first_hundred(tmp_path):
-    """Faults in the 5th, 150th and 349th of 350 files are all reported."""
+    """Errors in the 5th, 150th and 349th of 350 files are all reported."""
     import subprocess
     root = tmp_path / "proj"
     root.mkdir()
@@ -75,9 +75,9 @@ def test_every_file_is_asked_not_only_the_first_hundred(tmp_path):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
                     "commit", "-qm", "base"], cwd=root, check=True)
     from lekalo14 import lekalo14_check
-    faults = lekalo14_check(root)
-    named = sorted(f.split(":")[0] for f in faults)
-    assert named == ["tools/f004.py", "tools/f149.py", "tools/f348.py"], faults
+    errors = lekalo14_check(root)
+    named = sorted(f.split(":")[0] for f in errors)
+    assert named == ["tools/f004.py", "tools/f149.py", "tools/f348.py"], errors
 
 
 def test_a_child_that_answers_fewer_files_is_an_error(tmp_path):
@@ -94,9 +94,9 @@ def test_a_child_that_answers_fewer_files_is_an_error(tmp_path):
             return [{"answer": True} for _ in items[:1]]
 
     asks = [("tools/x.py", "x = 1\n"), ("tools/y.py", "y = 1\n")]
-    faults = ask_child("short_check", ShortChild(), asks, [])
-    assert len(faults) == 1
-    assert "asked 2" in faults[0].expected and "answered 1" in faults[0].expected
+    errors = ask_child("short_check", ShortChild(), asks, [])
+    assert len(errors) == 1
+    assert "asked 2" in errors[0].expected and "answered 1" in errors[0].expected
 
 
 def test_bad_at_path_probes_share_one_batch():
@@ -119,30 +119,30 @@ def test_bad_at_path_probes_share_one_batch():
     paths = [f"tools/t{index}.py" for index in range(50)]
     asks = [(path, "x = 1\n") for path in paths]
     child = Child()
-    normal, faults = _ask_work(
+    normal, errors = _ask_work(
         "many_paths", child, [("key", asks, {})], [],
         [({}, [("tools/sample.py", "x = 2\n")])], paths)
     fresh_calls = [call for call in child.calls if any(item.get("fresh") for item in call)]
     assert len(fresh_calls) == 1, [len(call) for call in fresh_calls]
     assert len(fresh_calls[0]) == len(paths)
-    assert faults == [] and len(normal) == 1
+    assert errors == [] and len(normal) == 1
 
 
 def test_shortcut_never_takes_the_file_apart_when_the_fixed_part_is_absent(tmp_path):
-    """A missing fixed part is an answer: no take-apart fault, no code fault."""
-    faults, _hit, stop = _judge(tmp_path, "tools/x.py", "# Title\n\nBody.\n",
+    """A missing fixed part is an answer: no take-apart error, no code error."""
+    errors, _hit, stop = _judge(tmp_path, "tools/x.py", "# Title\n\nBody.\n",
                                 "code", "def *(*")
-    assert len(faults) == 1 and "add the line" in faults[0].fix and not stop, faults
-    assert "a file with code" not in faults[0].expected
-    faults, _hit, stop = _judge(tmp_path, "docs/page.md", "# Title\n\nBody.\n",
+    assert len(errors) == 1 and "add the line" in errors[0].fix and not stop, errors
+    assert "a file with code" not in errors[0].expected
+    errors, _hit, stop = _judge(tmp_path, "docs/page.md", "# Title\n\nBody.\n",
                                 "code", "def *(*")
-    assert len(faults) == 1 and "a file with code" in faults[0].expected, faults
-    faults, _hit, stop = _judge(tmp_path, "tools/x.py", "def broken(:\n    pass\n",
+    assert len(errors) == 1 and "a file with code" in errors[0].expected, errors
+    errors, _hit, stop = _judge(tmp_path, "tools/x.py", "def broken(:\n    pass\n",
                                 "code", "ZZZ*", False)
-    assert len(faults) == 1 and "add the line" in faults[0].fix, faults
-    faults, _hit, stop = _judge(tmp_path, "tools/x.py", "def broken(:\n    pass\n",
+    assert len(errors) == 1 and "add the line" in errors[0].fix, errors
+    errors, _hit, stop = _judge(tmp_path, "tools/x.py", "def broken(:\n    pass\n",
                                 "code", "TODO*", True)
-    assert faults == [] and not stop
+    assert errors == [] and not stop
 
 
 def _padded_project(tmp_path):
@@ -170,7 +170,7 @@ def _padded_project(tmp_path):
 
 
 def test_parallel_place_checks_match_the_serial_answer(tmp_path, monkeypatch):
-    """The forked place workers give the same faults, hits and pending as one process."""
+    """The forked place workers give the same errors, hits and pending as one process."""
     import lekalo14.judge as judge
     from lekalo14.config import config_read
     from lekalo14.files import assign
@@ -178,13 +178,13 @@ def test_parallel_place_checks_match_the_serial_answer(tmp_path, monkeypatch):
     root = _padded_project(tmp_path)
     config, _errors = config_read(root)
     names = sorted((root / "tools").glob("t*.py"))
-    infos, _faults = assign(root, [name.relative_to(root).as_posix() for name in names],
+    infos, _errors = assign(root, [name.relative_to(root).as_posix() for name in names],
                             config, Cache())
     monkeypatch.setattr(judge, "_place_workers", lambda infos: 1)
     serial = judge._parallel_place_checks(root, infos, config, Cache())
     monkeypatch.undo()
     parallel = judge._parallel_place_checks(root, infos, config, Cache())
-    assert sorted(str(fault) for fault in parallel[0]) == sorted(str(fault) for fault in serial[0])
+    assert sorted(str(error) for error in parallel[0]) == sorted(str(error) for error in serial[0])
     assert parallel[1] == serial[1]
     assert [info.path for info in parallel[2]] == [info.path for info in serial[2]]
 
@@ -198,13 +198,13 @@ def test_a_place_worker_that_fails_is_an_error_not_a_pass(tmp_path, monkeypatch)
     root = _padded_project(tmp_path)
     config, _errors = config_read(root)
     names = sorted((root / "tools").glob("t*.py"))
-    infos, _faults = assign(root, [name.relative_to(root).as_posix() for name in names],
+    infos, _errors = assign(root, [name.relative_to(root).as_posix() for name in names],
                             config, Cache())
     def boom(_root, _chunk, _config, _cache):
         raise RuntimeError("lost")
     monkeypatch.setattr(judge, "_place_chunk", boom)
-    faults, _hits, _pending = judge._parallel_place_checks(root, infos, config, Cache())
-    assert len(faults) == 1 and faults[0].name == "check" and "lost place answers" in faults[0].fix
+    errors, _hits, _pending = judge._parallel_place_checks(root, infos, config, Cache())
+    assert len(errors) == 1 and errors[0].name == "check" and "lost place answers" in errors[0].fix
 
 
 def test_one_cache_per_child_for_the_whole_run(tmp_path):
@@ -233,17 +233,17 @@ def test_one_cache_per_child_for_the_whole_run(tmp_path):
     from lekalo14.runner import ValidatorChild, ask_child
     child = ValidatorChild(root, "shared_view", 60).start()
     try:
-        faults = ask_child("shared_view", child,
+        errors = ask_child("shared_view", child,
                            [("tools/b.py", "MARKER\n"), ("tools/a.py", "x = 1\n")],
                            ["tools/a.py", "tools/b.py"])
     finally:
         child.close()
-    assert {fault.file for fault in faults} == {"tools/a.py", "tools/b.py"}
-    assert all("cached" in fault.expected for fault in faults)
+    assert {error.file for error in errors} == {"tools/a.py", "tools/b.py"}
+    assert all("cached" in error.expected for error in errors)
 
 
 def test_many_files_use_several_children_with_the_same_answers(tmp_path, monkeypatch):
-    """One validator in several children answers the same faults, in the same order."""
+    """One validator in several children answers the same errors, in the same order."""
     import subprocess
     from lekalo14 import lekalo14_check
     from lekalo14 import judge

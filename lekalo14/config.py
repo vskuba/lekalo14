@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .gaps import GAP, GapError, gaps_line, gaps_path
-from .read import Fault, Text, YList, YMap, read_yaml
+from .read import Error, Text, YList, YMap, read_yaml
 from .view import Cache, cache_text
 
 
@@ -42,8 +42,8 @@ class Config:
     system_only: bool = False
     system_names: set[str] = field(default_factory=set)
     pattern_list: list[dict] = field(default_factory=list)
-    todo_faults: list[Fault] = field(default_factory=list)
-    errors: list[Fault] = field(default_factory=list)
+    todo_errors: list[Error] = field(default_factory=list)
+    errors: list[Error] = field(default_factory=list)
     code_hashes: dict[str, str] = field(default_factory=dict)
 
 
@@ -103,35 +103,35 @@ SYSTEM_DIR = Path(__file__).resolve().parent / ".lekalo14"
 LIFT: dict[int, object] = {}
 
 
-def config_read(folder: Path, cache: Cache | None = None) -> tuple[Config | None, list[Fault]]:
+def config_read(folder: Path, cache: Cache | None = None) -> tuple[Config | None, list[Error]]:
     """Read the system folder and one project folder with the same reader."""
     cache = cache or Cache()
     root = Path(folder)
     project_root = root.parent if (root / "project.yaml").is_file() else root
-    shadow = _shadow_fault(project_root)
+    shadow = _shadow_error(project_root)
     config, errors = _config_read(root, cache)
     if shadow is not None:
         errors = [shadow] + errors
     return config, errors
 
 
-def _shadow_fault(root: Path) -> Fault | None:
+def _shadow_error(root: Path) -> Error | None:
     """A folder or file named lekalo14 in the project root, not the running package."""
     package = Path(__file__).resolve().parent
     folder = root / "lekalo14"
     if (folder.exists() or folder.is_symlink()) and folder.resolve() != package:
-        return Fault("lekalo14/", 1, "lekalo14",
+        return Error("lekalo14/", 1, "lekalo14",
                      "a folder of the project stands in place of the installed lekalo14",
                      "rename or remove it, and start the check by the command lekalo14")
     file = root / "lekalo14.py"
     if (file.exists() or file.is_symlink()) and file.resolve() != package / "__init__.py":
-        return Fault("lekalo14.py", 1, "lekalo14",
+        return Error("lekalo14.py", 1, "lekalo14",
                      "a file of the project stands in place of the installed lekalo14",
                      "rename or remove it, and start the check by the command lekalo14")
     return None
 
 
-def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Fault]]:
+def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Error]]:
     """Read the system folder and one project folder with the same reader."""
     root = Path(folder)
     if (root / "project.yaml").is_file():
@@ -139,11 +139,11 @@ def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Fault]
     elif (root / ".lekalo14" / "project.yaml").is_file():
         folder_path, project_root = root / ".lekalo14", root
     else:
-        fault = Fault(str(folder), 1, "project", "a .lekalo14/project.yaml file",
+        error = Error(str(folder), 1, "project", "a .lekalo14/project.yaml file",
                       "run lekalo14 init or add the folder")
-        return None, [fault]
+        return None, [error]
     system: Config | None = None
-    system_errors: list[Fault] = []
+    system_errors: list[Error] = []
     if SYSTEM_DIR.is_dir():
         system, system_errors = _read_folder(SYSTEM_DIR.parent, SYSTEM_DIR, "system",
                                              validate=False, cache=cache)
@@ -161,7 +161,7 @@ def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Fault]
         conflicts = [name for name in project.patterns if name in system.patterns]
         for name in conflicts:
             pattern = project.patterns[name]
-            errors.append(Fault(pattern["file"], pattern["line"], name,
+            errors.append(Error(pattern["file"], pattern["line"], name,
                                 f"a project pattern name different from the system pattern {name!r}",
                                 "rename the project pattern"))
         config = _merge_configs(system, project, project_root, folder_path)
@@ -178,7 +178,7 @@ def _merge_configs(system: Config, project: Config, root: Path, folder: Path) ->
                     profile=project.profile, timeout=project.timeout,
                     ignore=project.ignore, exceptions=project.exceptions,
                     debt=project.debt, system_folder=SYSTEM_DIR,
-                    todo_faults=system.todo_faults + project.todo_faults,
+                    todo_errors=system.todo_errors + project.todo_errors,
                     code_hashes=project.code_hashes)
     config.system_names = set(system.patterns)
     config.pattern_list = list(system.patterns.values()) + list(project.patterns.values())
@@ -188,17 +188,17 @@ def _merge_configs(system: Config, project: Config, root: Path, folder: Path) ->
 
 
 def _read_folder(root: Path, folder: Path, origin: str = "project",
-                 validate: bool = True, cache: Cache | None = None) -> tuple[Config | None, list[Fault]]:
-    symlinks = _symlink_faults(root, folder)
+                 validate: bool = True, cache: Cache | None = None) -> tuple[Config | None, list[Error]]:
+    symlinks = _symlink_errors(root, folder)
     if symlinks:
         return None, symlinks
-    errors: list[Fault] = []
+    errors: list[Error] = []
     raw: dict[str, object] = {}
     pattern_sources = _read_sources(root, folder, errors, raw)
     _check_entries(root, folder, errors)
     if not pattern_sources:
         if not errors:
-            errors.append(Fault(_rel(root, folder / "patterns.yaml"), 1, "patterns",
+            errors.append(Error(_rel(root, folder / "patterns.yaml"), 1, "patterns",
                                 "at least one pattern", "add patterns.yaml or patterns/<topic>.yaml"))
         return None, errors
     if errors and not raw.get("project.yaml"):
@@ -207,7 +207,7 @@ def _read_folder(root: Path, folder: Path, origin: str = "project",
                          cache or Cache())
 
 
-def _read_sources(root: Path, folder: Path, errors: list[Fault],
+def _read_sources(root: Path, folder: Path, errors: list[Error],
                   raw: dict[str, object]) -> list[tuple[str, object]]:
     """Read project, exceptions, debt and patterns into raw values and sources."""
     for name in ("project.yaml", "exceptions.yaml", "debt.yaml"):
@@ -226,7 +226,7 @@ def _read_sources(root: Path, folder: Path, errors: list[Fault],
     patterns_dir = folder / "patterns"
     if patterns_dir.is_dir():
         if (folder / "patterns.yaml").exists():
-            errors.append(Fault(_rel(root, patterns_dir), 1, "patterns",
+            errors.append(Error(_rel(root, patterns_dir), 1, "patterns",
                                 "one of patterns.yaml or patterns/", "keep one form, not both"))
         for path in sorted(patterns_dir.glob("*.yaml")):
             value, file_errors = read_yaml(path)
@@ -236,13 +236,13 @@ def _read_sources(root: Path, folder: Path, errors: list[Fault],
     return pattern_sources
 
 
-def _check_entries(root: Path, folder: Path, errors: list[Fault]) -> None:
+def _check_entries(root: Path, folder: Path, errors: list[Error]) -> None:
     """Only the files and folders of the contract may sit in .lekalo14."""
     allowed_files = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml"}
     allowed_dirs = {"patterns", "validators", "helpers"}
     for entry in sorted(folder.iterdir(), key=lambda p: p.name):
         if entry.name == "shared" and entry.is_dir():
-            errors.append(Fault(_rel(root, entry), 1, "lekalo14",
+            errors.append(Error(_rel(root, entry), 1, "lekalo14",
                                 "no .lekalo14/shared", "copy the pattern into the project"))
             continue
         if entry.is_file() and entry.name in allowed_files:
@@ -253,28 +253,28 @@ def _check_entries(root: Path, folder: Path, errors: list[Fault]) -> None:
             continue
         if entry.is_file() and entry.name in REMOVED_FILES:
             expected, fix = REMOVED_FILES[entry.name]
-            errors.append(Fault(_rel(root, entry), 1, "lekalo14", expected, fix))
+            errors.append(Error(_rel(root, entry), 1, "lekalo14", expected, fix))
             continue
-        errors.append(Fault(_rel(root, entry), 1, "lekalo14",
+        errors.append(Error(_rel(root, entry), 1, "lekalo14",
                             "only the files of the contract in .lekalo14",
                             "move it out or name it as the contract says"))
 
 
-def _check_pattern_entries(root: Path, folder: Path, errors: list[Fault]) -> None:
+def _check_pattern_entries(root: Path, folder: Path, errors: list[Error]) -> None:
     """Only .lekalo14/patterns/<topic>.yaml is read; every other entry is an error."""
     for path in sorted(folder.rglob("*")):
         if path.is_file() and path.parent == folder and path.suffix == ".yaml":
             continue
-        errors.append(Fault(_rel(root, path), 1, "patterns",
+        errors.append(Error(_rel(root, path), 1, "patterns",
                             "only patterns/<topic>.yaml",
                             "move it out or name it as patterns/<topic>.yaml"))
 
 
 def _build_config(root: Path, folder: Path, raw: dict[str, object],
-                  pattern_sources, errors: list[Fault],
+                  pattern_sources, errors: list[Error],
                   origin: str = "project",
                   validate: bool = True,
-                  cache: Cache | None = None) -> tuple[Config | None, list[Fault]]:
+                  cache: Cache | None = None) -> tuple[Config | None, list[Error]]:
     """Read the raw values into a Config and finish the two steps."""
     config = Config(root=root, folder=folder)
     if "project.yaml" in raw:
@@ -295,11 +295,11 @@ def _build_config(root: Path, folder: Path, raw: dict[str, object],
     return _step2(config, root, errors)
 
 
-def _symlink_faults(root: Path, folder: Path) -> list[Fault]:
+def _symlink_errors(root: Path, folder: Path) -> list[Error]:
     """Every symlink inside .lekalo14 is an error: a link can point outside the project."""
-    errors: list[Fault] = []
+    errors: list[Error] = []
     if folder.is_symlink():
-        errors.append(Fault(_rel_raw(root, folder), 1, "lekalo14",
+        errors.append(Error(_rel_raw(root, folder), 1, "lekalo14",
                             "no symlink in .lekalo14", "replace it with a regular file or folder"))
         return errors
     if not folder.is_dir():
@@ -308,7 +308,7 @@ def _symlink_faults(root: Path, folder: Path) -> list[Fault]:
         for name in sorted(dirs + files):
             path = Path(base) / name
             if path.is_symlink():
-                errors.append(Fault(_rel_raw(root, path), 1, "lekalo14",
+                errors.append(Error(_rel_raw(root, path), 1, "lekalo14",
                                     "no symlink in .lekalo14",
                                     "replace it with a regular file or folder"))
         dirs[:] = [name for name in dirs if not (Path(base) / name).is_symlink()]
@@ -386,33 +386,33 @@ def _place_lines(kind: str, value) -> str:
 
 
 def _old_field(key: str, value, file: str, line: int, name: str,
-               context: str = "pattern") -> Fault:
+               context: str = "pattern") -> Error:
     if key == "why":
-        return Fault(file, line, name, "the field 'description' in place of 'why'",
+        return Error(file, line, name, "the field 'description' in place of 'why'",
                      f"write: description: {_show(value)}")
     if key in ("contain", "not_contain"):
-        return Fault(file, line, name,
+        return Error(file, line, name,
                      f"the four place fields in place of top-level {key!r}",
                      f"write it as:\n{_place_lines(key, value)}")
     if key == "never":
-        return Fault(file, line, name, "the field 'not_contain' in place of 'never'",
+        return Error(file, line, name, "the field 'not_contain' in place of 'never'",
                      f"write it as:\n{_place_lines('not_contain', value)}")
     if key == "docstring":
-        return Fault(file, line, name, "the place 'comment' in place of 'docstring'",
+        return Error(file, line, name, "the place 'comment' in place of 'docstring'",
                      f"write it as:\ncomment:\n    contain: {_show(value)}")
     if key == "check":
-        return Fault(file, line, name, "the field 'validators' in place of 'check'",
+        return Error(file, line, name, "the field 'validators' in place of 'check'",
                      f"write: validators: [{_show(value)}] and .lekalo14/validators/{_show(value)}.py")
     if key in PLACE_FIELDS:
-        return Fault(file, line, name, f"the place {key!r} with contain or not_contain",
+        return Error(file, line, name, f"the place {key!r} with contain or not_contain",
                      f"write it as:\n{key}:\n    contain: {_show(value)}")
-    return Fault(file, line, name, f"no {key!r} field", f"remove it: {OLD_GONE[key]}")
+    return Error(file, line, name, f"no {key!r} field", f"remove it: {OLD_GONE[key]}")
 
 
-def _check_fields(value, context: str, file: str, errors: list[Fault], prefix: str = "") -> None:
+def _check_fields(value, context: str, file: str, errors: list[Error], prefix: str = "") -> None:
     specs = FIELDS[context]
     if not isinstance(value, YMap):
-        errors.append(Fault(file, value.line if hasattr(value, "line") else 1, prefix or context,
+        errors.append(Error(file, value.line if hasattr(value, "line") else 1, prefix or context,
                             "a mapping of fields", "write it as a mapping"))
         return
     known = {spec.name for spec in specs}
@@ -432,12 +432,12 @@ def _check_fields(value, context: str, file: str, errors: list[Fault], prefix: s
             continue
         guess = _suggest(key, known)
         expected = f"a known field{', did you mean ' + repr(guess) if guess else ''}"
-        errors.append(Fault(file, line, prefix or context, expected,
+        errors.append(Error(file, line, prefix or context, expected,
                             f"remove {key!r} or rename it"))
     replaced = {"description"} if "why" in old_seen else set()
     for spec in specs:
         if spec.required and spec.name not in value and spec.name not in replaced:
-            errors.append(Fault(file, value.line, prefix or context,
+            errors.append(Error(file, value.line, prefix or context,
                                 f"the {spec.name!r} field", f"add {spec.name}: ..."))
 
 
@@ -447,40 +447,40 @@ def _as_list(value) -> list:
     return [value]
 
 
-def _kind(value, kind: str, file: str, line: int, errors: list[Fault]):
+def _kind(value, kind: str, file: str, line: int, errors: list[Error]):
     if kind == "text":
         if isinstance(value, str):
             return str(value)
-        errors.append(Fault(file, line, "value", "a text value", "write it as text"))
+        errors.append(Error(file, line, "value", "a text value", "write it as text"))
         return None
     if kind == "profile":
         word = str(value) if isinstance(value, str) else ""
         if word in ("soft", "strict"):
             return word
-        errors.append(Fault(file, line, "profile", "soft or strict", "write profile: strict"))
+        errors.append(Error(file, line, "profile", "soft or strict", "write profile: strict"))
         return None
     if kind == "int":
         if isinstance(value, str) and re.fullmatch(r"-?\d+", str(value)):
             return int(value)
-        errors.append(Fault(file, line, "value", "a whole number", "write a number"))
+        errors.append(Error(file, line, "value", "a whole number", "write a number"))
         return None
     if kind == "path":
         if not isinstance(value, str):
-            errors.append(Fault(file, line, "value", "a path", "write one path, or a list of paths"))
+            errors.append(Error(file, line, "value", "a path", "write one path, or a list of paths"))
             return None
         try:
             return gaps_path(str(value))
         except GapError as exc:
-            errors.append(Fault(file, line, "value", str(exc), "fix the path"))
+            errors.append(Error(file, line, "value", str(exc), "fix the path"))
             return None
     if kind == "line":
         if not isinstance(value, str):
-            errors.append(Fault(file, line, "value", "a line", "write the line in quotes"))
+            errors.append(Error(file, line, "value", "a line", "write the line in quotes"))
             return None
         try:
             return gaps_line(str(value))
         except GapError as exc:
-            errors.append(Fault(file, line, "value", str(exc), "fix the line"))
+            errors.append(Error(file, line, "value", str(exc), "fix the line"))
             return None
     return value
 
@@ -491,19 +491,19 @@ def _line_of(value) -> int:
 
 def _read_project(config: Config, value, root: Path):
     file = _rel(root, config.folder / "project.yaml")
-    errors: list[Fault] = []
+    errors: list[Error] = []
     if not isinstance(value, YMap):
-        return config, [Fault(file, 1, "project", "a mapping", "write fields under project.yaml")]
+        return config, [Error(file, 1, "project", "a mapping", "write fields under project.yaml")]
     _check_fields(value, "project", file, errors)
     fmt = _kind(value.get("format"), "int", file,
                 value.key_lines.get("format", value.line), errors)
     if isinstance(fmt, int):
         config.format = fmt
         if fmt < 1:
-            errors.append(Fault(file, value.key_lines.get("format", value.line), "format",
+            errors.append(Error(file, value.key_lines.get("format", value.line), "format",
                                 "format 1 or newer", "write format: 1"))
         elif fmt > NEWEST_FORMAT:
-            errors.append(Fault(file, value.key_lines.get("format", value.line), "format",
+            errors.append(Error(file, value.key_lines.get("format", value.line), "format",
                                 f"a package that knows format {fmt}",
                                 f"update the package: it knows format {NEWEST_FORMAT}"))
     if "profile" in value:
@@ -517,12 +517,12 @@ def _read_project(config: Config, value, root: Path):
         if got is not None and got > 0:
             config.timeout = got
         elif got is not None:
-            errors.append(Fault(file, value.key_lines.get("timeout", value.line), "timeout",
+            errors.append(Error(file, value.key_lines.get("timeout", value.line), "timeout",
                                 "a positive whole number of seconds", "write timeout: 60"))
     if "ignore" in value:
         for entry in _as_list(value["ignore"]):
             if not isinstance(entry, YMap):
-                errors.append(Fault(file, _line_of(entry), "ignore",
+                errors.append(Error(file, _line_of(entry), "ignore",
                                     "a mapping with files and description",
                                     "write one mapping per ignore"))
                 continue
@@ -539,29 +539,29 @@ def _read_project(config: Config, value, root: Path):
     return config, errors
 
 
-def _convert_pattern(name: str, value, file: str, root: Path, errors: list[Fault],
+def _convert_pattern(name: str, value, file: str, root: Path, errors: list[Error],
                      builtin: bool = False) -> dict | None:
     if not isinstance(value, YMap):
-        errors.append(Fault(file, 1, name, "a mapping of fields",
+        errors.append(Error(file, 1, name, "a mapping of fields",
                             "write description, files and what the files contain"))
         return None
     _check_fields(value, "pattern", file, errors, prefix=name)
     description = str(value.get("description", ""))
     out: dict = {"name": name, "description": description, "file": file,
                  "line": value.line, "requirements": [], "builtin": builtin,
-                 "todo_faults": []}
+                 "todo_errors": []}
     out["files"], out["except"] = _pattern_paths(name, value, file, errors)
     _pattern_places(name, value, file, errors, out)
     out["validators"] = _validator_asks(value.get("validators"), file, name, errors) if "validators" in value else []
     if "TODO" in description:
-        out["todo_faults"].append(Fault(file, value.key_lines.get("description", value.line), name,
+        out["todo_errors"].append(Error(file, value.key_lines.get("description", value.line), name,
                                         "the entity which this pattern describes",
                                         "write: description: One command of the app",
                                         soft=True, category="patterns"))
     return out
 
 
-def _pattern_paths(name: str, value, file: str, errors: list[Fault]):
+def _pattern_paths(name: str, value, file: str, errors: list[Error]):
     """The files and except paths of one pattern."""
     files = []
     for item in _as_list(value.get("files")) if "files" in value else []:
@@ -569,7 +569,7 @@ def _pattern_paths(name: str, value, file: str, errors: list[Fault]):
         if got is not None:
             files.append(got)
     if "files" in value and not files and not errors:
-        errors.append(Fault(file, value.key_lines.get("files", value.line), name,
+        errors.append(Error(file, value.key_lines.get("files", value.line), name,
                             "at least one path", "write files: ..."))
     excepts = []
     for item in _as_list(value.get("except")) if "except" in value else []:
@@ -579,14 +579,14 @@ def _pattern_paths(name: str, value, file: str, errors: list[Fault]):
     return files, excepts
 
 
-def _pattern_places(name: str, value, file: str, errors: list[Fault], out: dict) -> None:
+def _pattern_places(name: str, value, file: str, errors: list[Error], out: dict) -> None:
     """The comment, code, text and anywhere lines of one pattern."""
     for place in PLACE_FIELDS:
         sub = value.get(place)
         if sub is None:
             continue
         if not isinstance(sub, YMap):
-            errors.append(Fault(file, _line_of(sub), name,
+            errors.append(Error(file, _line_of(sub), name,
                                 f"a mapping with contain or not_contain for {place}",
                                 f"write it as: {place}:\n    contain: {_show(sub)}"))
             continue
@@ -597,7 +597,7 @@ def _pattern_places(name: str, value, file: str, errors: list[Fault], out: dict)
             for item in _as_list(sub.get(key)):
                 if isinstance(item, YMap):
                     field, val = next(iter(item.items()), ("", ""))
-                    errors.append(Fault(file, _line_of(item), name,
+                    errors.append(Error(file, _line_of(item), name,
                                         f"a line, not a table {field!r}",
                                         f'write it in quotes: "{field}: {val}"'))
                     continue
@@ -607,7 +607,7 @@ def _pattern_places(name: str, value, file: str, errors: list[Fault], out: dict)
                                                 "line": _line_of(item)})
 
 
-def _validator_asks(value, file: str, name: str, errors: list[Fault]) -> list[dict]:
+def _validator_asks(value, file: str, name: str, errors: list[Error]) -> list[dict]:
     """One ask per validator entry: its name, its settings and the YAML line it came from."""
     out: list[dict] = []
     seen: set[tuple[str, tuple[tuple[str, str], ...]]] = set()
@@ -622,25 +622,25 @@ def _validator_asks(value, file: str, name: str, errors: list[Fault]) -> list[di
             if settings is None:
                 continue
         else:
-            errors.append(Fault(file, line, name,
+            errors.append(Error(file, line, name,
                                 "a validator name, or one name with its settings",
                                 "write: validators: [name] or validators: [{name: {setting: text}}]"))
             continue
         if word.startswith("internal."):
             bare = word[len("internal."):]
             if not re.fullmatch(r"[a-z][a-z0-9_]*", bare):
-                errors.append(Fault(file, line, name, "internal.<name>: letters a-z, digits, _",
+                errors.append(Error(file, line, name, "internal.<name>: letters a-z, digits, _",
                                     "write the name of a built-in validator"))
                 continue
             available = sorted(path.stem for path in SYSTEM_DIR.joinpath("validators").glob("*.py")) \
                 if SYSTEM_DIR.is_dir() else []
             if bare not in available:
-                errors.append(Fault(file, line, name,
+                errors.append(Error(file, line, name,
                                     f"an internal validator: {', '.join(available) or 'none'}",
                                     f"write one of: {', '.join(available)}"))
                 continue
         elif not re.fullmatch(r"[a-z][a-z0-9_]*", word):
-            errors.append(Fault(file, line, name,
+            errors.append(Error(file, line, name,
                                 "a validator name: letters a-z, digits, _",
                                 "write the name of a file in .lekalo14/validators"))
             continue
@@ -651,41 +651,41 @@ def _validator_asks(value, file: str, name: str, errors: list[Fault]) -> list[di
     return out
 
 
-def _setting_values(raw, file: str, name: str, line: int, errors: list[Fault]):
+def _setting_values(raw, file: str, name: str, line: int, errors: list[Error]):
     """The settings of one validator ask: texts, non-empty, or None when one is wrong."""
     if not isinstance(raw, YMap):
-        errors.append(Fault(file, line, name, "settings as a mapping of texts",
+        errors.append(Error(file, line, name, "settings as a mapping of texts",
                             "write: name: {setting: text}"))
         return None
     settings: dict[str, str] = {}
     for key, val in raw.items():
         if not isinstance(val, str) or not val:
-            errors.append(Fault(file, line, name, f"a text setting {str(key)!r}",
+            errors.append(Error(file, line, name, f"a text setting {str(key)!r}",
                                 "write the setting as a non-empty text"))
             return None
         settings[str(key)] = str(val)
     return settings
 
 
-def _read_patterns(config: Config, sources, root: Path, errors: list[Fault],
+def _read_patterns(config: Config, sources, root: Path, errors: list[Error],
                    origin: str = "project", validate: bool = True,
                    cache: Cache | None = None):
     for source, value in sources:
         file = _rel(root, config.folder / source) if not Path(source).is_absolute() else source
         if not isinstance(value, YMap):
-            errors.append(Fault(file, 1, "patterns", "a mapping of patterns",
+            errors.append(Error(file, 1, "patterns", "a mapping of patterns",
                                 "write one pattern per key"))
             continue
         for name, definition in value.items():
             if name in config.patterns:
-                errors.append(Fault(file, value.key_lines.get(name, value.line), name,
+                errors.append(Error(file, value.key_lines.get(name, value.line), name,
                                     "one definition per pattern", "keep one pattern of this name"))
                 continue
             converted = _convert_pattern(str(name), definition, file, root, errors,
                                          builtin=(origin == "system"))
             if converted is not None:
                 config.patterns[str(name)] = converted
-                config.todo_faults.extend(converted.pop("todo_faults", []))
+                config.todo_errors.extend(converted.pop("todo_errors", []))
     if validate:
         cache = cache or Cache()
         _check_validators(config, root, errors, cache, origin)
@@ -693,7 +693,7 @@ def _read_patterns(config: Config, sources, root: Path, errors: list[Fault],
     return config, errors
 
 
-def _check_validators(config: Config, root: Path, errors: list[Fault], cache: Cache,
+def _check_validators(config: Config, root: Path, errors: list[Error], cache: Cache,
                       origin: str = "project"):
     folder = config.folder / "validators"
     named: set[str] = set()
@@ -707,7 +707,7 @@ def _check_validators(config: Config, root: Path, errors: list[Fault], cache: Ca
                 _check_settings(pattern, ask, root, errors, cache)
                 continue
             if not (folder / f"{validator}.py").is_file():
-                errors.append(Fault(pattern["file"], pattern["line"], name,
+                errors.append(Error(pattern["file"], pattern["line"], name,
                                     f"a validator .lekalo14/validators/{validator}.py",
                                     "write it, or remove the name from validators"))
                 continue
@@ -717,13 +717,13 @@ def _check_validators(config: Config, root: Path, errors: list[Fault], cache: Ca
         for entry in sorted(folder.iterdir(), key=lambda p: p.name):
             rel = _rel(root, entry)
             if entry.name == "__init__.py":
-                errors.append(Fault(rel, 1, "validators", "no __init__.py in validators",
+                errors.append(Error(rel, 1, "validators", "no __init__.py in validators",
                                     "remove it: validators are loaded one file at a time"))
             elif entry.is_dir():
-                errors.append(Fault(rel, 1, "validators", "only validator files",
+                errors.append(Error(rel, 1, "validators", "only validator files",
                                     "move it out of .lekalo14/validators"))
             elif entry.suffix != ".py":
-                errors.append(Fault(rel, 1, "validators", "copies named <name>.py",
+                errors.append(Error(rel, 1, "validators", "copies named <name>.py",
                                     "remove it or rename it"))
             else:
                 files[entry.stem] = entry
@@ -732,13 +732,13 @@ def _check_validators(config: Config, root: Path, errors: list[Fault], cache: Ca
         _check_validator_file(path, rel, name, errors, root, cache,
                               probe=(origin == "system"),
                               timeout=config.timeout)
-        text, _fault = cache_text(cache, root, rel)
+        text, _error = cache_text(cache, root, rel)
         if text is not None:
             config.code_hashes[f"validators/{path.name}"] = hashlib.sha256(
                 text.encode("utf-8")).hexdigest()
 
 
-def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Fault],
+def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Error],
                     cache: Cache) -> None:
     """The settings of one ask fit the validator's function and the pattern's gaps."""
     bare = ask["name"].removeprefix("internal.")
@@ -748,7 +748,7 @@ def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Fault],
         except OSError:
             return
     else:
-        text, _fault = cache_text(cache, root, f".lekalo14/validators/{bare}.py")
+        text, _error = cache_text(cache, root, f".lekalo14/validators/{bare}.py")
         if text is None:
             return
     params, has_kwargs = _function_params(text, bare)
@@ -757,13 +757,13 @@ def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Fault],
     wanted = {name for name, _has_default in params}
     for name, has_default in params:
         if not has_default and name not in ask["settings"]:
-            errors.append(Fault(pattern["file"], ask["line"], pattern["name"],
+            errors.append(Error(pattern["file"], ask["line"], pattern["name"],
                                 f"a setting {name!r} for validator {ask['name']}",
                                 "write it in the validator settings"))
     if not has_kwargs:
         for key in ask["settings"]:
             if key not in wanted:
-                errors.append(Fault(pattern["file"], ask["line"], pattern["name"],
+                errors.append(Error(pattern["file"], ask["line"], pattern["name"],
                                     f"a setting the validator takes, not {key!r}",
                                     f"write one of: {', '.join(sorted(wanted)) or 'none'}"))
     gaps = _files_gap_names(pattern)
@@ -771,7 +771,7 @@ def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Fault],
         for match in GAP.finditer(value):
             gap = match.group(1)
             if gap is not None and gap.rstrip("?") not in gaps:
-                errors.append(Fault(pattern["file"], ask["line"], pattern["name"],
+                errors.append(Error(pattern["file"], ask["line"], pattern["name"],
                                     f"a gap from the pattern's files, not {gap!r}",
                                     "use a gap of files, or {value} for the found value"))
 
@@ -814,63 +814,63 @@ def _files_gap_names(pattern: dict) -> set[str]:
     return (allowed or set()) | {"value"}
 
 
-def _check_helpers(config: Config, root: Path, errors: list[Fault], cache: Cache):
+def _check_helpers(config: Config, root: Path, errors: list[Error], cache: Cache):
     folder = config.folder / "helpers"
     if not folder.is_dir():
         return
     for entry in sorted(folder.iterdir(), key=lambda p: p.name):
         rel = _rel(root, entry)
         if entry.name == "__init__.py":
-            errors.append(Fault(rel, 1, "helpers", "no __init__.py in helpers",
+            errors.append(Error(rel, 1, "helpers", "no __init__.py in helpers",
                                 "remove it: helpers are loaded one file at a time"))
         elif entry.is_dir():
-            errors.append(Fault(rel, 1, "helpers", "only helper files",
+            errors.append(Error(rel, 1, "helpers", "only helper files",
                                 "move it out of .lekalo14/helpers"))
         elif entry.suffix != ".py":
-            errors.append(Fault(rel, 1, "helpers", "copies named <name>.py",
+            errors.append(Error(rel, 1, "helpers", "copies named <name>.py",
                                 "remove it or rename it"))
         else:
             _check_helper_file(entry, rel, entry.stem, errors, root, cache)
-            text, _fault = cache_text(cache, root, rel)
+            text, _error = cache_text(cache, root, rel)
             if text is not None:
                 config.code_hashes[f"helpers/{entry.name}"] = hashlib.sha256(
                     text.encode("utf-8")).hexdigest()
 
 
-def _check_validator_file(path: Path, rel: str, name: str, errors: list[Fault],
+def _check_validator_file(path: Path, rel: str, name: str, errors: list[Error],
                           root: Path, cache: Cache, probe: bool = True,
                           timeout: int = 60):
-    text, fault = cache_text(cache, root, rel)
+    text, error = cache_text(cache, root, rel)
     if text is None:
-        errors.append(fault or Fault(rel, 1, name, "a validator file that loads",
+        errors.append(error or Error(rel, 1, name, "a validator file that loads",
                                      "make the file readable"))
         return
     try:
         tree = ast.parse(text)
     except SyntaxError as exc:
-        errors.append(Fault(rel, 1, name, "a validator file that loads",
+        errors.append(Error(rel, 1, name, "a validator file that loads",
                             f"fix the syntax ({type(exc).__name__})"))
         return
     public = [node.name for node in tree.body
               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
               and not node.name.startswith("_")]
     if name not in public:
-        errors.append(Fault(rel, 1, name, f"the function {name} written in {rel}",
+        errors.append(Error(rel, 1, name, f"the function {name} written in {rel}",
                             "write the function here, not an imported name"))
         return
     if public != [name]:
-        errors.append(Fault(rel, 1, name, f"one function {name} in {rel}",
+        errors.append(Error(rel, 1, name, f"one function {name} in {rel}",
                             "keep only the named function here; prefix private ones with _"))
         return
     samples, bad_error, bad_line = _bad_from_tree(tree)
     if bad_error is not None:
-        errors.append(Fault(rel, bad_line, name, bad_error,
+        errors.append(Error(rel, bad_line, name, bad_error,
                             "write BAD = 'text', BAD = ['one', 'two'] or BAD = {'path': 'text'}"))
         return
     node = next(item for item in tree.body
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == name)
     if ast.get_docstring(node) is None or not ast.get_docstring(node).strip():
-        errors.append(Fault(rel, 1, name, "a docstring as the reason",
+        errors.append(Error(rel, 1, name, "a docstring as the reason",
                             "write the reason as the function docstring"))
     if probe:
         from .runner import probe_validator
@@ -878,34 +878,34 @@ def _check_validator_file(path: Path, rel: str, name: str, errors: list[Fault],
                                       isolation=cache.isolation))
 
 
-def _check_helper_file(path: Path, rel: str, name: str, errors: list[Fault],
+def _check_helper_file(path: Path, rel: str, name: str, errors: list[Error],
                        root: Path, cache: Cache):
-    text, fault = cache_text(cache, root, rel)
+    text, error = cache_text(cache, root, rel)
     if text is None:
-        errors.append(fault or Fault(rel, 1, name, "a helper file that loads",
+        errors.append(error or Error(rel, 1, name, "a helper file that loads",
                                      "make the file readable"))
         return
     try:
         tree = ast.parse(text)
     except SyntaxError as exc:
-        errors.append(Fault(rel, 1, name, "a helper file that loads",
+        errors.append(Error(rel, 1, name, "a helper file that loads",
                             f"fix the syntax ({type(exc).__name__})"))
         return
     public = [node.name for node in tree.body
               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
               and not node.name.startswith("_")]
     if name not in public:
-        errors.append(Fault(rel, 1, name, f"the function {name} written in {rel}",
+        errors.append(Error(rel, 1, name, f"the function {name} written in {rel}",
                             "write the function here, not an imported name"))
         return
     if public != [name]:
-        errors.append(Fault(rel, 1, name, f"one function {name} in {rel}",
+        errors.append(Error(rel, 1, name, f"one function {name} in {rel}",
                             "keep only the named function here; prefix private ones with _"))
         return
     node = next(item for item in tree.body
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == name)
     if ast.get_docstring(node) is None or not ast.get_docstring(node).strip():
-        errors.append(Fault(rel, 1, name, "a docstring as the reason",
+        errors.append(Error(rel, 1, name, "a docstring as the reason",
                             "write the reason as the function docstring"))
 
 
@@ -1060,31 +1060,31 @@ def bad_rest(text: str) -> str | None:
     return text[:index] + "<BAD>" + text[index + len(segment):]
 
 
-def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Fault]):
+def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Error]):
     file = _rel(root, config.folder / f"{kind}.yaml")
     target = {"exceptions": config.exceptions, "debt": config.debt}[kind]
     if not isinstance(value, YMap):
-        errors.append(Fault(file, 1, kind, "a mapping of files", "write one file per key"))
+        errors.append(Error(file, 1, kind, "a mapping of files", "write one file per key"))
         return config, errors
-    for path, faults in value.items():
-        if not isinstance(faults, YMap):
-            errors.append(Fault(file, _line_of(faults), str(path), "a mapping of errors",
+    for path, file_errors in value.items():
+        if not isinstance(file_errors, YMap):
+            errors.append(Error(file, _line_of(file_errors), str(path), "a mapping of errors",
                                 "write error names with a reason or a value"))
             continue
         bucket: dict[str, tuple] = {}
-        for fault_name, item in faults.items():
-            line = faults.key_lines.get(str(fault_name), faults.line)
+        for error_name, item in file_errors.items():
+            line = file_errors.key_lines.get(str(error_name), file_errors.line)
             if kind == "exceptions":
                 if not isinstance(item, str) or not str(item).strip():
-                    errors.append(Fault(file, line, str(path), "a reason",
+                    errors.append(Error(file, line, str(path), "a reason",
                                         "write why the error is allowed"))
                     continue
-                bucket[str(fault_name)] = (str(item), line)
+                bucket[str(error_name)] = (str(item), line)
             else:
                 if isinstance(item, str) and str(item).strip():
-                    bucket[str(fault_name)] = (str(item), line)
+                    bucket[str(error_name)] = (str(item), line)
                 else:
-                    errors.append(Fault(file, line, str(path), "what is wrong",
+                    errors.append(Error(file, line, str(path), "what is wrong",
                                         "write the target or the line"))
         target[str(path)] = bucket
     return config, errors
@@ -1102,7 +1102,7 @@ def _prove(gap) -> bool:
     return True
 
 
-def _step2(config: Config, root: Path, errors: list[Fault]):
+def _step2(config: Config, root: Path, errors: list[Error]):
     while config.format < NEWEST_FORMAT:
         step = LIFT.get(config.format)
         if step is None:
@@ -1114,7 +1114,7 @@ def _step2(config: Config, root: Path, errors: list[Fault]):
             continue
         for req in pattern["requirements"]:
             if not _prove(req["gap"]):
-                errors.append(Fault(pattern["file"], req["line"], name,
+                errors.append(Error(pattern["file"], req["line"], name,
                                     "a line that proves itself",
                                     "make the line accept a made text and fail without it"))
     return config, errors

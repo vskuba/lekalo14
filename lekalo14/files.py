@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import Config, Fault
+from .config import Config, Error
 from .view import Cache, cache_text, read_text
 
 
@@ -22,7 +22,7 @@ class FileInfo:
     captures: dict[str, str] = field(default_factory=dict)
     matches: list[tuple[str, dict]] = field(default_factory=list)
     text: str | None = None
-    read_fault: Fault | None = None
+    read_error: Error | None = None
     symlink_out: bool = False
 
 
@@ -42,10 +42,10 @@ def git_run(root: Path, *args: str,
         input=input, capture_output=True, env=git_env(), check=False)
 
 
-def list_files(root: Path) -> tuple[list[str], list[str], Fault | None]:
-    """The judged files, every path git names that stands on disk, and the git fault."""
-    names, expected, fault, gitlinks = _file_listing(root)
-    return _FileList(names, expected, fault, gitlinks)
+def list_files(root: Path) -> tuple[list[str], list[str], Error | None]:
+    """The judged files, every path git names that stands on disk, and the git error."""
+    names, expected, error, gitlinks = _file_listing(root)
+    return _FileList(names, expected, error, gitlinks)
 
 
 class WriteRefused(OSError):
@@ -92,19 +92,19 @@ def files_file_remove(root, rel) -> bool:
         os.close(parent_fd)
 
 
-def _file_listing(root: Path) -> tuple[list[str], list[str], Fault | None, list[str]]:
-    """The files, expected paths, git fault and submodule paths git names."""
+def _file_listing(root: Path) -> tuple[list[str], list[str], Error | None, list[str]]:
+    """The files, expected paths, git error and submodule paths git names."""
     if not root.is_dir():
-        return [], [], Fault(str(root), 1, "root", "an existing project folder",
+        return [], [], Error(str(root), 1, "root", "an existing project folder",
                              "check the path"), []
     try:
         run = git_run(root, "ls-files", "-z", "--cached", "--others",
                       "--exclude-standard", "--stage")
     except OSError:
-        return [], [], Fault(".", 1, "git", "a git repository",
+        return [], [], Error(".", 1, "git", "a git repository",
                              "run git init or check the path"), []
     if run.returncode != 0:
-        return [], [], Fault(".", 1, "git", "a git repository",
+        return [], [], Error(".", 1, "git", "a git repository",
                              "check that this is a git repository"), []
     entries = _git_entries(run.stdout)
     expected = sorted({name for name, mode in entries if _stands(root, name, mode)})
@@ -115,8 +115,8 @@ def _file_listing(root: Path) -> tuple[list[str], list[str], Fault | None, list[
 class _FileList(tuple):
     """The three parts of a file listing, with submodule paths kept beside them."""
 
-    def __new__(cls, names, expected, fault, gitlinks):
-        obj = super().__new__(cls, (names, expected, fault))
+    def __new__(cls, names, expected, error, gitlinks):
+        obj = super().__new__(cls, (names, expected, error))
         obj.gitlinks = gitlinks
         return obj
 
@@ -195,10 +195,10 @@ def _owner(rel: str, config: Config,
 
 def assign(root: Path, names: list[str], config: Config,
            cache: Cache | None = None,
-           gitlinks: Iterable[str] = ()) -> tuple[list[FileInfo], list[Fault]]:
+           gitlinks: Iterable[str] = ()) -> tuple[list[FileInfo], list[Error]]:
     """Give every file its matching patterns, system first, then project patterns."""
     infos: list[FileInfo] = []
-    faults: list[Fault] = []
+    errors: list[Error] = []
     gitlink_set = set(gitlinks)
     for rel in names:
         ignored = _is_ignored(rel, config)
@@ -221,57 +221,57 @@ def assign(root: Path, names: list[str], config: Config,
                 owner, captures = system_matches[0]
         info.owner, info.captures = owner, captures
         if link == "outside":
-            faults.append(Fault(rel, 1, "files",
+            errors.append(Error(rel, 1, "files",
                                 "the link leads outside the project: replace it with a regular file or remove it",
                                 "", raw=True))
         elif link == "nowhere":
-            faults.append(Fault(rel, 1, "files",
+            errors.append(Error(rel, 1, "files",
                                 "the link leads nowhere: remove it or correct its target",
                                 "", raw=True))
         elif link == "folder" and _asks_content(info.matches, config):
-            faults.append(Fault(rel, 1, "files",
+            errors.append(Error(rel, 1, "files",
                                 "a link to a folder has no content to check: put the file here, or give the link its own pattern without demands",
                                 "", raw=True))
         elif link == "special" and _asks_content(info.matches, config):
-            faults.append(Fault(rel, 1, "files",
+            errors.append(Error(rel, 1, "files",
                                 "a link to a named pipe or device has no content to check: replace it with a regular file or remove it",
                                 "", raw=True))
         elif not is_link and (absolute.is_dir() or gitlink) \
                 and _asks_content(info.matches, config):
-            faults.append(Fault(rel, 1, "files",
+            errors.append(Error(rel, 1, "files",
                                 "a submodule is not checked: check it in its own repository, and give it its own pattern without demands",
                                 "", raw=True))
         elif not is_link and not absolute.exists() and not gitlink \
                 and _asks_content(info.matches, config):
-            faults.append(Fault(rel, 1, "read", "a file that stays while the check runs",
+            errors.append(Error(rel, 1, "read", "a file that stays while the check runs",
                                 "run the check again"))
         elif not is_link and not absolute.is_file() and _asks_content(info.matches, config):
             if absolute.is_fifo():
-                faults.append(Fault(rel, 1, "files",
+                errors.append(Error(rel, 1, "files",
                                     "a named pipe has no content to check: replace it with a regular file or remove it",
                                     "", raw=True))
             else:
-                faults.append(Fault(rel, 1, "files",
+                errors.append(Error(rel, 1, "files",
                                     "a socket or device has no content to check: replace it with a regular file or remove it",
                                     "", raw=True))
         if not matches:
             nearest, part = _nearest(rel, config)
-            faults.append(Fault(rel, 1, "files", f"a pattern; nearest is {nearest!r} ({part})",
+            errors.append(Error(rel, 1, "files", f"a pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))
         if not gitlink and _has_content(absolute, link) \
                 and _asks_content(info.matches, config):
             if cache is not None:
-                text, fault = cache_text(cache, root, rel)
+                text, error = cache_text(cache, root, rel)
             else:
-                text, fault = read_text(root, rel)
-            info.text, info.read_fault = text, fault
-            if fault is not None:
-                faults.append(Fault(rel, 1, "files",
+                text, error = read_text(root, rel)
+            info.text, info.read_error = text, error
+            if error is not None:
+                errors.append(Error(rel, 1, "files",
                                     "not a text file, so its content cannot be checked: "
                                     "give it its own pattern without demands",
                                     "", raw=True))
         infos.append(info)
-    return infos, faults
+    return infos, errors
 
 
 def _contentless_paths(root: Path, names: Iterable[str],
@@ -289,10 +289,10 @@ def _contentless_paths(root: Path, names: Iterable[str],
             out.add(rel)
             continue
         if cache is not None:
-            text, fault = cache_text(cache, root, rel)
+            text, error = cache_text(cache, root, rel)
         else:
-            text, fault = read_text(root, rel)
-        if fault is not None or text is None:
+            text, error = read_text(root, rel)
+        if error is not None or text is None:
             out.add(rel)
     return out
 

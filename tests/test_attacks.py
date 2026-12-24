@@ -88,8 +88,8 @@ def test_attack_05_ignoring_half_the_project(tmp_path, capsys):
     assert "ignore tools/**" in capsys.readouterr().out
 
 
-def test_attack_06_second_fault_hidden_behind_old_one(tmp_path):
-    """Attack 6: debt counts findings, so a second fault still fails."""
+def test_attack_06_second_error_hidden_behind_old_one(tmp_path):
+    """Attack 6: debt counts findings, so a second error still fails."""
     root = project(tmp_path,
                    "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n"
                    '  anywhere:\n    not_contain: "*TODO*"\n',
@@ -117,7 +117,7 @@ def test_attack_08_git_env_leaks(tmp_path, monkeypatch):
 
 
 def test_attack_09_new_line_names_and_symlinks(tmp_path):
-    """Attack 9: names with new lines list fine; a symlink out of the root errors."""
+    """Attack 9: names with new lines list fine; a symlink out of the root reports an error."""
     root = project(tmp_path,
                    "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n",
                    {"tools/x.py": "x = 1\n", "weird\nname.py": "y = 1\n"})

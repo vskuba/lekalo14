@@ -87,7 +87,7 @@ def test_attack_17_lists_not_lengths(tmp_path):
     assert "Search: *" in warning_of(root)
 
 
-def test_a_parser_fault_is_not_blamed_on_a_correct_line(tmp_path):
+def test_a_parser_error_is_not_blamed_on_a_correct_line(tmp_path):
     """A trailing unclosed bracket names its own line with the parser's words and no advice."""
     patterns = """tool:
   description: Tool module.

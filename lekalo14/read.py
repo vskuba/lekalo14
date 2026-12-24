@@ -11,7 +11,7 @@ from .colour import _one_line
 
 
 @dataclass
-class Fault:
+class Error:
     """One error: file, line, what was expected and how to fix it."""
 
     file: str
@@ -61,7 +61,7 @@ class YList(list):
         self.line = 1
 
 
-class YamlFault(Exception):
+class YamlError(Exception):
     """One YAML problem: line, expected, and the corrected line to write."""
 
     def __init__(self, line: int, expected: str, fix: str):
@@ -74,16 +74,16 @@ def read_yaml(path: Path):
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        return None, [Fault(str(path), 1, "yaml", f"a readable file ({type(exc).__name__})",
+        return None, [Error(str(path), 1, "yaml", f"a readable file ({type(exc).__name__})",
                             "make the file readable")]
     for error in _slip_scan(path, text, _COMMENT_SLIPS):
-        return None, [Fault(str(path), error.line, "yaml", error.expected, error.fix)]
-    value, fault = _parse_text(path, text)
-    if fault is not None or not isinstance(value, (dict, type(None))):
+        return None, [Error(str(path), error.line, "yaml", error.expected, error.fix)]
+    value, error = _parse_text(path, text)
+    if error is not None or not isinstance(value, (dict, type(None))):
         # Only a file that cannot be read is searched for a slip: a file YAML accepts is never blamed.
         for error in _slip_scan(path, text, _SLIPS):
-            return None, [Fault(str(path), error.line, "yaml", error.expected, error.fix)]
-    return (value, []) if fault is None else (None, [fault])
+            return None, [Error(str(path), error.line, "yaml", error.expected, error.fix)]
+    return (value, []) if error is None else (None, [error])
 
 
 def _text_of_bytes(data: bytes) -> tuple[str | None, str | None]:
@@ -98,15 +98,15 @@ def _text_of_bytes(data: bytes) -> tuple[str | None, str | None]:
 
 
 def _parse_text(path: Path, text: str):
-    """The value of a YAML text, or the fault with the parser's own reason."""
+    """The value of a YAML text, or the error with the parser's own reason."""
     try:
         return _parse_events(yaml.parse(text)), None
-    except YamlFault as fault:
-        return None, Fault(str(path), fault.line, "yaml", fault.expected, fault.fix)
+    except YamlError as error:
+        return None, Error(str(path), error.line, "yaml", error.expected, error.fix)
     except yaml.YAMLError as exc:
         line = getattr(getattr(exc, "problem_mark", None), "line", 0) + 1
         reason = getattr(exc, "problem", None) or type(exc).__name__
-        return None, Fault(str(path), line, "yaml", f"valid YAML: {reason}", "", raw=True)
+        return None, Error(str(path), line, "yaml", f"valid YAML: {reason}", "", raw=True)
 
 
 def _quote(value: str) -> str:
@@ -186,7 +186,7 @@ _SLIPS = (
 )
 
 
-def _slip_scan(path: Path, text: str, slips) -> list[YamlFault]:
+def _slip_scan(path: Path, text: str, slips) -> list[YamlError]:
     """The first hand slip whose one-line correction the YAML reader accepts."""
     for number, line in enumerate(text.splitlines(), 1):
         for pattern, expected, fix in slips:
@@ -194,7 +194,7 @@ def _slip_scan(path: Path, text: str, slips) -> list[YamlFault]:
             if match:
                 corrected = fix(match)
                 if corrected is not None and _reads_with_line(path, text, number, corrected):
-                    return [YamlFault(number, expected, f"write it as: {corrected}")]
+                    return [YamlError(number, expected, f"write it as: {corrected}")]
     return []
 
 
@@ -203,8 +203,8 @@ def _reads_with_line(path: Path, text: str, number: int, corrected: str) -> bool
     lines = text.splitlines()
     lines[number - 1] = corrected
     tail = "\n" if text.endswith("\n") else ""
-    value, fault = _parse_text(path, "\n".join(lines) + tail)
-    return fault is None and isinstance(value, (dict, type(None)))
+    value, error = _parse_text(path, "\n".join(lines) + tail)
+    return error is None and isinstance(value, (dict, type(None)))
 
 
 def _parse_events(events):
@@ -223,15 +223,15 @@ def _build(event, iterator):
     line = event.start_mark.line + 1 if hasattr(event, "start_mark") else 1
     if isinstance(event, yaml.ScalarEvent):
         if event.anchor is not None:
-            raise YamlFault(line, "no anchor", "write the value in place, not by reference")
+            raise YamlError(line, "no anchor", "write the value in place, not by reference")
         if event.tag is not None:
-            raise YamlFault(line, "no tag", "write the plain value")
+            raise YamlError(line, "no tag", "write the plain value")
         return Text(event.value or "", line), iterator
     if isinstance(event, yaml.AliasEvent):
-        raise YamlFault(line, "no anchor", "write the value in place, not by reference")
+        raise YamlError(line, "no anchor", "write the value in place, not by reference")
     if isinstance(event, yaml.SequenceStartEvent):
         if event.anchor is not None:
-            raise YamlFault(line, "no anchor", "write the list in place")
+            raise YamlError(line, "no anchor", "write the list in place")
         out: YList = YList()
         out.line = line
         while True:
@@ -243,7 +243,7 @@ def _build(event, iterator):
         return out, iterator
     if isinstance(event, yaml.MappingStartEvent):
         if event.anchor is not None:
-            raise YamlFault(line, "no anchor", "write the mapping in place")
+            raise YamlError(line, "no anchor", "write the mapping in place")
         out: YMap = YMap()
         out.line = line
         while True:
@@ -252,16 +252,16 @@ def _build(event, iterator):
                 break
             key, iterator = _build(nxt, iterator)
             if not isinstance(key, str):
-                raise YamlFault(line, "a text key", "write keys as plain words")
+                raise YamlError(line, "a text key", "write keys as plain words")
             if str(key) in out:
                 first = out.key_lines.get(str(key), line)
-                raise YamlFault(key.line, "one value per key",
+                raise YamlError(key.line, "one value per key",
                                 f"keep the one on line {first}, or remove this line")
             out.key_lines[str(key)] = key.line
             value, iterator = _build(next(iterator), iterator)
             if isinstance(value, Text) and value == "":
-                raise YamlFault(key.line, "a value after the colon",
+                raise YamlError(key.line, "a value after the colon",
                                 "write the value, or remove the line")
             out[str(key)] = value
         return out, iterator
-    raise YamlFault(line, "a value", "write a mapping or a list")
+    raise YamlError(line, "a value", "write a mapping or a list")

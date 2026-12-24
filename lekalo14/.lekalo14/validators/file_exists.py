@@ -13,18 +13,18 @@ BAD = [
 def file_exists(file, path, line=None):
     """The file at `path` is there; with `line`, one per value found on such lines."""
     if line is None:
-        faults = _check(file, path, None)
-        return faults[0] if faults else True
+        errors = _check(file, path, None)
+        return errors[0] if errors else True
     if line.count("*") != 1:
         return f"a line with one *: {line!r}"
-    faults = []
+    errors = []
     for value in file.find(line):
-        faults.extend(_check(file, path.replace("{value}", value), value))
-    return "\n".join(faults) if faults else True
+        errors.extend(_check(file, path.replace("{value}", value), value))
+    return "\n".join(errors) if errors else True
 
 
 def _check(file, path, value):
-    """One missing path as a fault line, or nothing when some file fits it."""
+    """One missing path as an error line, or nothing when some file fits it."""
     try:
         found = file.files(path)
     except Exception as exc:  # noqa: BLE001

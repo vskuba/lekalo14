@@ -17,13 +17,13 @@ def value_found(file, line, **settings):
     if line.count("*") != 1:
         return f"a line with one *: {line!r}"
     candidates = file.files(in_pattern)
-    faults = []
+    errors = []
     for value in file.find(line):
         wanted = as_line.replace("{value}", value)
         if not any(_has_line(file, rel, wanted) for rel in candidates):
-            faults.append(f"the value {value!r} stands in no file of {in_pattern} "
+            errors.append(f"the value {value!r} stands in no file of {in_pattern} "
                           f"as {wanted}: add it or correct the value")
-    return "\n".join(faults) if faults else True
+    return "\n".join(errors) if errors else True
 
 
 def _has_line(file, rel, wanted):

@@ -9,16 +9,16 @@ ROOT = Path(__file__).resolve().parent / "formats" / "1" / "project"
 
 def test_format_1_frozen_project():
     """The format 1 sample gives exactly its expected errors."""
-    faults = lekalo14_report(ROOT)
-    assert [(f.file, f.line, f.name) for f in faults] == [
+    errors = lekalo14_report(ROOT)
+    assert [(f.file, f.line, f.name) for f in errors] == [
         ("tools/db_/db_read.py", 1, "Search: *"),
     ]
 
 
 def test_format_1_php_file_is_judged_by_code():
     """The PHP sample is owned and checked by its code place."""
-    faults = lekalo14_report(ROOT, only="structure")
-    assert not any(f.file.endswith(".php") for f in faults)
+    errors = lekalo14_report(ROOT, only="structure")
+    assert not any(f.file.endswith(".php") for f in errors)
     assert (ROOT / "views/index.php").is_file()
 
 
@@ -34,7 +34,7 @@ def test_format_1_every_correct_spelling_is_accepted(tmp_path):
         target.write_text((spellings / name).read_text(encoding="utf-8"),
                           encoding="utf-8")
     config, errors = config_read(tmp_path)
-    assert [str(fault) for fault in errors] == []
+    assert [str(error) for error in errors] == []
     assert [ask["name"] for ask in config.patterns["one_word_list"]["validators"]] == ["spot"]
     assert "http://example.org/a:b" in config.patterns["long_lists"]["description"]
     assert config.patterns["single_forms"]["requirements"]

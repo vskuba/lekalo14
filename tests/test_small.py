@@ -46,7 +46,7 @@ def test_a_link_to_a_binary_is_not_read_without_a_demand(tmp_path):
         {"real.bin": b"\x00\xff\x00"})
     (root / "link.bin").symlink_to(root / "real.bin")
     assert lekalo14_check(root) == []
-    assert [str(fault) for fault in lekalo14_report(root)] == []
+    assert [str(error) for error in lekalo14_report(root)] == []
 
 
 def test_a_python_file_with_a_bom_is_read(tmp_path):

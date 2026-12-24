@@ -32,7 +32,7 @@ part:
 
 
 def test_same_validator_same_arguments_runs_once_and_names_both(tmp_path):
-    """One validator run answers two patterns, with a fault naming each pattern."""
+    """One validator run answers two patterns, with an error naming each pattern."""
     validator = '''"""Spot."""
 
 BAD = "bad"
@@ -57,7 +57,7 @@ right:
     assert len(errors) == 2
 
 
-def test_exact_contradiction_is_one_fault_of_the_patterns(tmp_path):
+def test_exact_contradiction_is_one_error_of_the_patterns(tmp_path):
     """Exact contain and not_contain in one place name both patterns and no file."""
     root = _repo(tmp_path, {"app/x.py": "Search: x\n"}, """needs:
   description: Needs search.
@@ -97,7 +97,7 @@ forbids:
 
 
 def test_an_exception_for_one_pattern_does_not_silence_another(tmp_path):
-    """Exceptions and debt are per file and pattern, never per fault text alone."""
+    """Exceptions and debt are per file and pattern, never per error text alone."""
     root = _repo(tmp_path, {"app/x.py": '"""Read."""\n'}, """left:
   description: Left.
   files: "app/{name}.py"
@@ -232,7 +232,7 @@ payment: Payment files.
 
 
 def test_two_patterns_are_ambiguous_but_one_pattern_with_a_system_pattern_is_not(tmp_path):
-    """A second project pattern changes fault naming; a system pattern alone does not."""
+    """A second project pattern changes error naming; a system pattern alone does not."""
     root = _repo(tmp_path, {"app/x.py": "", "README.md": ""}, """left:
   description: Left.
   files: "app/{name}.py"
@@ -249,7 +249,7 @@ readme:
 """)
     config, errors = config_read(root)
     assert errors == []
-    infos, _faults = assign(root, list_files(root)[0], config)
+    infos, _errors = assign(root, list_files(root)[0], config)
     by_path = {info.path: info for info in infos}
     assert _ambiguous(by_path["app/x.py"], config)
     assert not _ambiguous(by_path["README.md"], config)
@@ -266,9 +266,9 @@ def test_init_still_proposes_no_overlapping_patterns(tmp_path):
     assert main(["init", str(root)]) == 0
     config, errors = config_read(root)
     assert errors == []
-    names, _expected, fault = list_files(root)
-    assert fault is None
-    infos, _faults = assign(root, names, config)
+    names, _expected, error = list_files(root)
+    assert error is None
+    infos, _errors = assign(root, names, config)
     assert all(len([name for name, captures in info.matches
                     if not config.patterns[name].get("builtin")]) <= 1 for info in infos)
 

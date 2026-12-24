@@ -62,8 +62,8 @@ def test_debt_counts_and_payable(tmp_path):
     assert any("paid" in error for error in lekalo14_check(root))
 
 
-def test_exception_with_reason_takes_a_fault_away(tmp_path):
-    """An exception removes its fault; one nothing needs is an error."""
+def test_exception_with_reason_takes_an_error_away(tmp_path):
+    """An exception removes its error; one nothing needs is an error."""
     root = project(tmp_path, PATTERNS, {
         "tools/db_/db_read.py": '"""Read rows."""\n',
     }, extra={"exceptions.yaml": 'tools/db_/db_read.py:\n  "Search: *": old import\n'})
@@ -83,8 +83,8 @@ def test_only_filters_kinds(tmp_path):
     assert all("Search" in f.name for f in lekalo14_report(root, only="structure"))
 
 
-def test_a_name_lost_between_git_and_the_judge_is_a_fault(tmp_path, monkeypatch):
-    """A name the git listing has but the judged list misses is a fault of the check."""
+def test_a_name_lost_between_git_and_the_judge_is_an_error(tmp_path, monkeypatch):
+    """A name the git listing has but the judged list misses is an error of the check."""
     import lekalo14.report as report_module
     root = project(tmp_path, PATTERNS, {
         "tools/db_/db_read.py": '"""Read rows.\n\nSearch: read\n"""',
@@ -133,8 +133,8 @@ def test_a_heavy_caller_keeps_its_children_light(tmp_path):
     assert seen and peak < 150 * 1024 * 1024
 
 
-def test_a_phase_one_fault_stops_before_git(tmp_path, monkeypatch):
-    """A fault in .lekalo14 ends the check before listing files or reading the ratchet."""
+def test_a_phase_one_error_stops_before_git(tmp_path, monkeypatch):
+    """An error in .lekalo14 ends the check before listing files or reading the ratchet."""
     import lekalo14.ratchet as ratchet
     import lekalo14.report as report_module
 
@@ -144,12 +144,12 @@ def test_a_phase_one_fault_stops_before_git(tmp_path, monkeypatch):
 
     def stop(*args, **kwargs):
         """Fail when the check reaches git or the ratchet."""
-        raise AssertionError("phase one fault must stop before git")
+        raise AssertionError("phase one error must stop before git")
 
     monkeypatch.setattr(report_module, "list_files", stop)
     monkeypatch.setattr(ratchet, "ratchet_result", stop)
     outcome = report_module.check_outcome(root)
-    assert outcome.faults and not outcome.checked
+    assert outcome.errors and not outcome.checked
 
 
 def _is_report_child(pid):

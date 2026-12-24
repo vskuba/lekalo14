@@ -104,7 +104,7 @@ def test_a_weakening_is_visible(project):
 
 
 def test_old_debt_only_shrinks(project):
-    """Principle 8: debt is forgiven in soft; strict keeps the exact old fault."""
+    """Principle 8: debt is forgiven in soft; strict keeps the exact old error."""
     root = project(TOOL, {"tools/db_/db_read.py": '"""Read."""\n'},
                    {"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": "Search: *"\n'})
     assert lekalo14_check(root) == []

@@ -88,7 +88,7 @@ def test_symlink_in_lekalo14_is_an_error_at_the_base(tmp_path):
     target.unlink()
     target.write_text(patterns)
     result = ratchet_result(root, "HEAD")
-    assert any("symlink" in (fault.expected + fault.fix) for fault in result.faults), result.faults
+    assert any("symlink" in (error.expected + error.fix) for error in result.errors), result.errors
     assert main(["check", "--base", "HEAD", str(root)]) == 1
 
 
@@ -111,7 +111,7 @@ def test_symlink_lekalo14_folder_itself_is_an_error_at_the_base(tmp_path):
     (target / "project.yaml").write_text("format: 1\n")
     (target / "patterns.yaml").write_text(patterns)
     result = ratchet_result(root, "HEAD")
-    assert any("symlink" in (fault.expected + fault.fix) for fault in result.faults), result.faults
+    assert any("symlink" in (error.expected + error.fix) for error in result.errors), result.errors
 
 
 def _commit(root, message):
@@ -160,7 +160,7 @@ def test_gitattributes_export_ignore_still_reports_a_loss(tmp_path):
         'note:\n  description: A note.\n  files: ".gitattributes"\n')
     _commit(root, "soften")
     result = ratchet_result(root, "HEAD~1")
-    assert result.losses, result.faults
+    assert result.losses, result.errors
     assert main(["check", "--base", "HEAD~1", str(root)]) == 1
 
 

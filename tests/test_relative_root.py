@@ -87,5 +87,5 @@ def test_relative_root_report_with_base_names_the_loss(tmp_path, monkeypatch):
     """lekalo14_report on a relative root with a base names the lost rule."""
     build(tmp_path)
     monkeypatch.chdir(tmp_path)
-    faults = [str(fault) for fault in lekalo14_report(Path("proj"), base="HEAD")]
-    assert any("Search: *" in fault for fault in faults)
+    errors = [str(error) for error in lekalo14_report(Path("proj"), base="HEAD")]
+    assert any("Search: *" in error for error in errors)

@@ -27,7 +27,7 @@ def _project(tmp_path, patterns, files):
 
 
 def test_file_exists_without_line(tmp_path):
-    """internal.file_exists faults when the named file is not there."""
+    """internal.file_exists reports an error when the named file is not there."""
     patterns = """tool:
   description: Tools.
   files: "tools/{name}.py"
@@ -39,7 +39,7 @@ test:
   files: "tools/*_test.py"
 """
     root = _project(tmp_path, patterns, {"tools/x.py": "x = 1\n"})
-    assert any("tools/x_test.py" in fault for fault in lekalo14_check(root)), root
+    assert any("tools/x_test.py" in error for error in lekalo14_check(root)), root
     (root / "tools" / "x_test.py").write_text("def test_x():\n    pass\n")
     assert lekalo14_check(root) == []
 
@@ -62,7 +62,7 @@ docs:
     assert lekalo14_check(root) == []
     (root / "docs" / "other" / "gone.md").unlink()
     errors = lekalo14_check(root)
-    assert any("gone" in fault and "docs/*/gone.md" in fault for fault in errors), errors
+    assert any("gone" in error and "docs/*/gone.md" in error for error in errors), errors
 
 
 def test_value_found(tmp_path):
@@ -76,7 +76,7 @@ def test_value_found(tmp_path):
     root = _project(tmp_path, patterns, {
         "tools/x.py": '"""Version: 1.0\n"""\n',
     })
-    assert any("1.0" in fault for fault in lekalo14_check(root))
+    assert any("1.0" in error for error in lekalo14_check(root))
     (root / "tools" / "lib.py").write_text('version = "1.0"\n')
     assert lekalo14_check(root) == []
 
@@ -93,8 +93,8 @@ def test_value_unique_twice_in_one_file(tmp_path):
         "tools/x.py": '"""Version: 1.0\nVersion: 1.0\n"""\n',
     })
     errors = lekalo14_check(root)
-    assert any("1.0" in fault and "line 1" in fault and "line 2" in fault
-               for fault in errors), errors
+    assert any("1.0" in error and "line 1" in error and "line 2" in error
+               for error in errors), errors
 
 
 def test_value_unique_in_another_file(tmp_path):
@@ -110,7 +110,7 @@ def test_value_unique_in_another_file(tmp_path):
         "tools/y.py": TOOL.format(doc="y", version="1.0"),
     })
     errors = lekalo14_check(root)
-    assert any("stands also in" in fault and "tools/y.py" in fault for fault in errors), errors
+    assert any("stands also in" in error and "tools/y.py" in error for error in errors), errors
 
 
 def test_unknown_internal_name_lists_the_available(tmp_path):
@@ -122,8 +122,8 @@ def test_unknown_internal_name_lists_the_available(tmp_path):
 """
     root = _project(tmp_path, patterns, {"tools/x.py": "x = 1\n"})
     _config, errors = config_read(root)
-    assert any("file_exists" in fault.expected and "value_unique" in fault.expected
-               for fault in errors), errors
+    assert any("file_exists" in error.expected and "value_unique" in error.expected
+               for error in errors), errors
 
 
 def test_setting_errors_are_at_the_yaml_line(tmp_path):
@@ -137,8 +137,8 @@ def test_setting_errors_are_at_the_yaml_line(tmp_path):
 """
     root = _project(tmp_path, patterns, {"tools/x.py": "x = 1\n"})
     _config, errors = config_read(root)
-    assert any(fault.line == 5 and "as" in fault.expected for fault in errors), errors
-    assert any(fault.line == 6 and "surprise" in fault.expected for fault in errors), errors
+    assert any(error.line == 5 and "as" in error.expected for error in errors), errors
+    assert any(error.line == 6 and "surprise" in error.expected for error in errors), errors
 
 
 def test_project_validator_takes_settings_by_name(tmp_path):
@@ -158,7 +158,7 @@ def test_project_validator_takes_settings_by_name(tmp_path):
             '    return True if marker in file.anywhere else f"no {marker!r} here"\n',
     })
     errors = lekalo14_check(root)
-    assert any("needs work" in fault for fault in errors), errors
+    assert any("needs work" in error for error in errors), errors
     (root / "tools" / "x.py").write_text('MARKER = "needs work"\n')
     assert lekalo14_check(root) == []
 

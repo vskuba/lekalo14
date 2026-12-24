@@ -15,11 +15,11 @@ def value_unique(file, line, **settings):
     in_pattern = settings["in"]
     if line.count("*") != 1:
         return f"a line with one *: {line!r}"
-    faults = []
+    errors = []
     for value in file.find(line):
-        faults.extend(_twice(file, line, value))
-        faults.extend(_elsewhere(file, line, value, in_pattern))
-    return "\n".join(faults) if faults else True
+        errors.extend(_twice(file, line, value))
+        errors.extend(_elsewhere(file, line, value, in_pattern))
+    return "\n".join(errors) if errors else True
 
 
 def _twice(file, line, value):
@@ -36,7 +36,7 @@ def _twice(file, line, value):
 def _elsewhere(file, line, value, in_pattern):
     """The value on such a line of another file of `in`, naming the other place."""
     needle = line.replace("*", value, 1)
-    faults = []
+    errors = []
     for rel in file.files(in_pattern):
         if rel == file.path.as_posix():
             continue
@@ -48,8 +48,8 @@ def _elsewhere(file, line, value, in_pattern):
                 number = other.line(needle)
             except ViewError:
                 number = 1
-            faults.append(f"the value {value!r} stands also in {rel} on line {number}: "
+            errors.append(f"the value {value!r} stands also in {rel} on line {number}: "
                           "remove it from one of the files")
         except Exception:  # noqa: BLE001
             continue
-    return faults
+    return errors

@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .config import Config, Fault, bad_literal
+from .config import Config, Error, bad_literal
 from .files import FileInfo
 from .gaps import GAP, GapError, gaps_bind, gaps_path
 from .scanner import CannotTakeApart, take_apart
@@ -26,9 +26,9 @@ def _place_workers(infos: list[FileInfo]) -> int:
 
 
 def _place_chunk(root: Path, chunk: list[FileInfo], config: Config, cache: Cache):
-    """Judge the place requirements of one chunk: faults, hit counts and pending paths."""
-    faults, hits, pending = _place_checks(root, chunk, config, cache)
-    return faults, hits, [info.path for info in pending]
+    """Judge the place requirements of one chunk: errors, hit counts and pending paths."""
+    errors, hits, pending = _place_checks(root, chunk, config, cache)
+    return errors, hits, [info.path for info in pending]
 
 
 def _parallel_place_checks(root: Path, infos: list[FileInfo], config: Config,
@@ -55,7 +55,7 @@ def _parallel_place_checks(root: Path, infos: list[FileInfo], config: Config,
             os._exit(0)
         os.close(write_fd)
         running.append((pid, read_fd))
-    faults: list[Fault] = []
+    errors: list[Error] = []
     hits: dict[tuple[str, str], int] = {}
     failed: set[str] = set()
     lost = False
@@ -73,40 +73,40 @@ def _parallel_place_checks(root: Path, infos: list[FileInfo], config: Config,
         if data is None or status != 0:
             lost = True
             continue
-        one_faults, one_hits, one_pending = data
-        faults.extend(one_faults)
+        one_errors, one_hits, one_pending = data
+        errors.extend(one_errors)
         for key, count in one_hits.items():
             hits[key] = hits.get(key, 0) + count
         failed.update(one_pending)
     if lost:
-        faults.append(Fault(".lekalo14", 1, "check",
+        errors.append(Error(".lekalo14", 1, "check",
                             "a place check worker that finishes",
                             "fix lekalo14: it lost place answers"))
     pending = [info for info in infos if info.path in failed]
-    return faults, hits, pending
+    return errors, hits, pending
 
 
 def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
                        cache: Cache | None = None):
     """Judge every owned file: every matching pattern, places first, then validators."""
     cache = cache or Cache()
-    faults, hits, pending = _parallel_place_checks(root, infos, config, cache)
+    errors, hits, pending = _parallel_place_checks(root, infos, config, cache)
     cache.places.clear()  # parsed trees are only needed while places are judged
     asks, order, sources = _collect_asks(pending, config)
     if not order:
-        return faults, hits, []
+        return errors, hits, []
     by_name: dict[str, list] = {}
     for key in order:
         by_name.setdefault(key[0], []).append((key, asks[key], dict(key[1])))
     files = sorted(info.path for info in infos)
     ambiguous = {info.path for info in infos if _ambiguous(info, config)}
-    _judge_queue(root, config, cache, by_name, files, faults, sources, ambiguous)
-    return faults, hits, sorted({key[0] for key in order})
+    _judge_queue(root, config, cache, by_name, files, errors, sources, ambiguous)
+    return errors, hits, sorted({key[0] for key in order})
 
 
 def _judge_queue(root: Path, config: Config, cache: Cache,
                  by_name: dict[str, list], files: list[str],
-                 faults: list[Fault], sources: dict | None = None,
+                 errors: list[Error], sources: dict | None = None,
                  ambiguous: set[str] | None = None) -> None:
     """Judge every validator from one queue, at most the shared budget alive.
 
@@ -152,10 +152,10 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                                            snapshot=snapshot,
                                            cache=cache).start()
                 except Exception as exc:  # noqa: BLE001
-                    per_key, bad_faults = _judge_failed(name, share, exc)
+                    per_key, bad_errors = _judge_failed(name, share, exc)
                     answered.setdefault(name, []).append(
                         (index, {key: one for key, one in per_key}))
-                    bad_answered.setdefault(name, {})[index] = bad_faults
+                    bad_answered.setdefault(name, {})[index] = bad_errors
                     continue
                 live[pool.submit(_judge_one_validator, child, name, samples[name],
                                  share, files, bad_paths)] = (name, share, child, index)
@@ -165,21 +165,21 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
             for future in done:
                 name, share, child, index = live.pop(future)
                 try:
-                    per_key, bad_faults = future.result()
+                    per_key, bad_errors = future.result()
                 except Exception as exc:  # noqa: BLE001
-                    per_key, bad_faults = _judge_failed(name, share, exc)
+                    per_key, bad_errors = _judge_failed(name, share, exc)
                 answered.setdefault(name, []).append(
                     (index, {key: one for key, one in per_key}))
-                bad_answered.setdefault(name, {})[index] = bad_faults
+                bad_answered.setdefault(name, {})[index] = bad_errors
                 child.close()
     for name in order:
         shares = [per_key for _index, per_key in sorted(answered[name])]
         for key, asks, _settings in by_name[name]:
-            for fault in _merge_share(name, key, asks, shares):
-                faults.extend(_validator_faults(fault, key, sources or {},
+            for error in _merge_share(name, key, asks, shares):
+                errors.extend(_validator_errors(error, key, sources or {},
                                                ambiguous or set()))
         for index in sorted(bad_answered.get(name, {})):
-            faults.extend(bad_answered[name][index])
+            errors.extend(bad_answered[name][index])
         cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
 
 
@@ -214,8 +214,8 @@ def _read_snapshot(root: Path, files: list[str], ignored: list[str],
                 continue
             if inside != rel:
                 continue
-            text, fault, digest = read_data(root, rel)
-            cache.texts[key] = (text, fault)
+            text, error, digest = read_data(root, rel)
+            cache.texts[key] = (text, error)
             cache.hashes[key] = digest
         if key in cache.texts:
             texts[key] = cache.texts[key]
@@ -247,7 +247,7 @@ def _judge_failed(name: str, work: list, exc: BaseException):
     answered = []
     for index, (key, asks, _settings) in enumerate(work):
         if index == 0:
-            per = ([Fault(f".lekalo14/validators/{name}.py", 1, name, expected,
+            per = ([Error(f".lekalo14/validators/{name}.py", 1, name, expected,
                           "fix lekalo14: the check failed while working with the validator")]
                    + [[] for _ in asks[1:]]) if asks else []
         else:
@@ -289,25 +289,25 @@ def _split_work(work: list, index: int, count: int) -> list:
 
 
 def _merge_share(name: str, key, asks: list, answered: list) -> list:
-    """Rebuild one key's faults in ask order from every child's share."""
-    faults: list[Fault] = []
+    """Rebuild one key's errors in ask order from every child's share."""
+    errors: list[Error] = []
     count = len(answered)
     for index, _ask in enumerate(asks):
         per = answered[index % count][key]
         position = index // count
         if position < len(per):
-            faults.extend(per[position])
+            errors.extend(per[position])
     total = sum(len(per_key[key]) for per_key in answered)
     if total != len(asks):
-        faults.append(Fault(f".lekalo14/validators/{name}.py", 1, name,
+        errors.append(Error(f".lekalo14/validators/{name}.py", 1, name,
                             f"one answer for every file asked (asked {len(asks)}, answered {total})",
                             "fix lekalo14: it lost answers"))
-    return faults
+    return errors
 
 
 def _place_checks(root: Path, infos: list[FileInfo], config: Config, cache: Cache):
-    """Run the four-place requirements and return the faults, hits and pending files."""
-    faults: list[Fault] = []
+    """Run the four-place requirements and return the errors, hits and pending files."""
+    errors: list[Error] = []
     hits: dict[tuple[str, str], int] = {}
     pending: list[FileInfo] = []
     contradictions: dict[tuple[str, str, str], set[str]] = {}
@@ -315,19 +315,19 @@ def _place_checks(root: Path, infos: list[FileInfo], config: Config, cache: Cach
         _find_contradictions(info, config, contradictions)
         if not info.matches or info.text is None or info.symlink_out:
             continue
-        if _judge_matches(root, info, config, cache, hits, faults):
+        if _judge_matches(root, info, config, cache, hits, errors):
             continue
         pending.append(info)
     for (place, raw, names), _files in sorted(contradictions.items()):
         pair = ", ".join(sorted(names))
         first = config.patterns[sorted(names)[0]]
-        faults.append(Fault(
+        errors.append(Error(
             first.get("file", ".lekalo14/patterns.yaml"), first.get("line", 1),
             "patterns",
             f"patterns {pair} contradict: {place} contain and not_contain {raw!r}",
             "remove the contradiction from one pattern and make the rule exact",
             category="patterns", system=True))
-    return faults, hits, pending
+    return errors, hits, pending
 
 
 def _find_contradictions(info: FileInfo, config: Config,
@@ -350,7 +350,7 @@ def _find_contradictions(info: FileInfo, config: Config,
 
 
 def _judge_matches(root: Path, info: FileInfo, config: Config, cache: Cache,
-                   hits: dict[tuple[str, str], int], faults: list[Fault]) -> bool:
+                   hits: dict[tuple[str, str], int], errors: list[Error]) -> bool:
     """Judge every matching pattern's requirements for one file; True when one failed."""
     failed = False
     multi = _ambiguous(info, config)
@@ -362,13 +362,13 @@ def _judge_matches(root: Path, info: FileInfo, config: Config, cache: Cache,
             if fatal and req["place"] != "anywhere":
                 continue
             one, hit, stop = _judge_one(root, info, pattern, req, cache, captures)
-            for fault in one:
-                if multi and fault.name != pattern["name"]:
-                    fault.name = f"{fault.name} (pattern {name})"
-                fault.system = bool(pattern.get("builtin"))
-                if fault.category != "patterns":
-                    fault.category = "structure"
-            faults.extend(one)
+            for error in one:
+                if multi and error.name != pattern["name"]:
+                    error.name = f"{error.name} (pattern {name})"
+                error.system = bool(pattern.get("builtin"))
+                if error.category != "patterns":
+                    error.category = "structure"
+            errors.extend(one)
             if hit:
                 key = (name, req["gap"].raw)
                 hits[key] = hits.get(key, 0) + 1
@@ -431,14 +431,14 @@ def _ambiguous(info: FileInfo, config: Config) -> bool:
     return len(project) > 1 or len(demanding) > 1
 
 
-def _validator_faults(fault: Fault, key, sources: dict, ambiguous: set[str]) -> list[Fault]:
+def _validator_errors(error: Error, key, sources: dict, ambiguous: set[str]) -> list[Error]:
     """Name the patterns that asked one validator, once per pattern when ambiguous."""
-    names = sources.get(key, {}).get(fault.file, [])
-    if fault.file not in ambiguous:
-        return [fault]
+    names = sources.get(key, {}).get(error.file, [])
+    if error.file not in ambiguous:
+        return [error]
     out = []
     for name in names or ["?"]:
-        one = copy.copy(fault)
+        one = copy.copy(error)
         if not one.name.endswith(f" (pattern {name})"):
             one.name = f"{one.name} (pattern {name})"
         if one.raw:
@@ -456,7 +456,7 @@ def _validator_samples(root: Path, validator: str, cache: Cache):
         except OSError:
             return []
     else:
-        text, _fault = cache_text(cache, root, f".lekalo14/validators/{validator}.py")
+        text, _error = cache_text(cache, root, f".lekalo14/validators/{validator}.py")
         if text is None:
             return []
     samples, error, _line = bad_literal(text)
@@ -469,7 +469,7 @@ def _has_code(info: FileInfo) -> bool:
 
 
 def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
-               cache: Cache, captures: dict | None = None) -> tuple[list[Fault], bool, bool]:
+               cache: Cache, captures: dict | None = None) -> tuple[list[Error], bool, bool]:
     place, gap = req["place"], req["gap"]
     own = gaps_bind(gap, tuple(sorted((captures if captures is not None else info.captures).items())))
     segment = fixed_segment(own.raw)
@@ -479,7 +479,7 @@ def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
         # the answer is known without taking the file apart.
         if req["never"]:
             return [], False, False
-        return [Fault(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
+        return [Error(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
                       "add the line", detail=gap.raw, line_rule=True)], False, False
     try:
         if place == "anywhere":
@@ -488,23 +488,23 @@ def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
             places = cache_places(cache, root, info.path)
             place_text = getattr(places, place)
             if place == "code" and place_text is None:
-                return [Fault(info.path, 1, pattern["name"], "a file with code for code",
+                return [Error(info.path, 1, pattern["name"], "a file with code for code",
                               "use text in place of code for this file")], False, True
     except CannotTakeApart as exc:
-        return [Fault(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
+        return [Error(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
     except ViewError as exc:
-        return [Fault(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
+        return [Error(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
     if place_text is None:
         return [], False, False
     hits = own.lines(place_text)
     if req["never"]:
         rows = (info.text or place_text).splitlines()
-        out = [Fault(info.path, number, gap.raw, f"no line matching {own.raw!r}",
+        out = [Error(info.path, number, gap.raw, f"no line matching {own.raw!r}",
                      "remove the line", line_rule=True,
                      detail=rows[number - 1].strip() if number - 1 < len(rows) else gap.raw)
                for number, _n in hits]
         return out, bool(hits), False
     if not hits:
-        return [Fault(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
+        return [Error(info.path, 1, gap.raw, f"a line matching {own.raw!r}",
                       "add the line", detail=gap.raw, line_rule=True)], False, False
     return [], True, False

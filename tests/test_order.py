@@ -10,8 +10,8 @@ OLD = '''tool:
 '''
 
 
-def test_many_file_faults_keep_the_lock_block_whole_and_last(tmp_path, monkeypatch, capsys):
-    """With many file faults the LOST block stays contiguous after the fixes and before the notes."""
+def test_many_file_errors_keep_the_lock_block_whole_and_last(tmp_path, monkeypatch, capsys):
+    """With many file errors the LOST block stays contiguous after the fixes and before the notes."""
     root = _project(tmp_path)
     out = _run(capsys, monkeypatch, root)
     fixes = out.index("Fix the files:")

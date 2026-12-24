@@ -36,7 +36,7 @@ one validator several times with different settings. The ratchet compares a
 validator and its settings name by name, like lines: a changed or gone setting
 is a loss.
 
-A line that is not found gives no fault here: whether the line must be there is
+A line that is not found gives no error here: whether the line must be there is
 said by `contain`, not by a validator. The pair is this:
 
 ```yaml
@@ -54,8 +54,8 @@ names is there.
 
 ## 1. `internal.file_exists`
 
-Settings: `path`, and `line` optional. A fault when the file is not there; with
-`line`, one fault per value found on such lines, where `{value}` in `path` is
+Settings: `path`, and `line` optional. An error when the file is not there; with
+`line`, one error per value found on such lines, where `{value}` in `path` is
 the found value. `path` may hold `*` and `**`.
 
 Good file — the page it names is there:
@@ -78,7 +78,7 @@ Bad file — the page is gone:
 """Documentation: tool"""
 ```
 
-Printed fault:
+Printed error:
 
 ```text
 app/tool.py:1  the value tool is named here, but docs/*/tool.md is not there: create it or correct the name
@@ -102,7 +102,7 @@ app/tool.py:1  there is no app/tool_test.py: create it
 
 ## 2. `internal.value_found`
 
-Settings: `line`, `in`, `as`. A fault when a value found on `line` stands in no
+Settings: `line`, `in`, `as`. An error when a value found on `line` stands in no
 file of `in` as the line `as`, where `{value}` in `as` is the found value.
 
 Good file — the value stands as `version = "1.0.0"` in a file of `app/`:
@@ -126,7 +126,7 @@ Bad file — the value is in no file of `app/` as that line:
 """Version: 1.0.0"""
 ```
 
-Printed fault:
+Printed error:
 
 ```text
 app/tool.py:1  the value '1.0.0' stands in no file of app/**/*.py as version = "1.0.0": add it or correct the value
@@ -134,8 +134,8 @@ app/tool.py:1  the value '1.0.0' stands in no file of app/**/*.py as version = "
 
 ## 3. `internal.value_unique`
 
-Settings: `line`, `in`. A fault when the same value stands on such a line of
-another file of `in`, or twice in this one; the fault names the other place.
+Settings: `line`, `in`. An error when the same value stands on such a line of
+another file of `in`, or twice in this one; the error names the other place.
 
 Good file — the value is on such a line only here:
 
@@ -157,7 +157,7 @@ Bad file — the same value on such a line of another file:
 """Version: 1.0.0"""
 ```
 
-Printed fault:
+Printed error:
 
 ```text
 app/tool.py:1  the value '1.0.0' stands also in app/other.py on line 1: remove it from one of the files

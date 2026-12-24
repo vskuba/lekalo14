@@ -128,13 +128,13 @@ def test_every_public_report_parameter_with_a_lost_rule_is_not_silent(tmp_path):
             for base in (None, "HEAD"):
                 if only and base:
                     try:
-                        faults = lekalo14_report(root, profile=profile, only=only, base=base)
+                        errors = lekalo14_report(root, profile=profile, only=only, base=base)
                     except ValueError as exc:
                         assert "--only" in str(exc) and "--base" in str(exc)
                     else:
-                        raise AssertionError(f"no refusal for {profile} {only} {base}: {faults}")
+                        raise AssertionError(f"no refusal for {profile} {only} {base}: {errors}")
                 elif base:
-                    faults = [str(fault) for fault in
+                    errors = [str(error) for error in
                               lekalo14_report(root, profile=profile, only=only, base=base)]
                     assert any("LOST" in one or "softer" in one or "permission" in one
-                               for one in faults), (profile, only, base, faults)
+                               for one in errors), (profile, only, base, errors)

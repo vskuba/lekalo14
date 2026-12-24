@@ -18,7 +18,7 @@ def build(root, missing=None):
                     "commit", "-qm", "base"], cwd=root, check=True)
 
 
-def test_init_is_green_and_a_new_fault_fails(tmp_path):
+def test_init_is_green_and_a_new_error_fails(tmp_path):
     """After init soft is green; a new missing line or unowned file is an error."""
     root = tmp_path / "green"
     build(root)
@@ -30,7 +30,7 @@ def test_init_is_green_and_a_new_fault_fails(tmp_path):
     assert any("expected a pattern" in error for error in lekalo14_check(root))
 
 
-def test_init_debt_has_exactly_the_built_faults(tmp_path):
+def test_init_debt_has_exactly_the_built_errors(tmp_path):
     """After init the debt holds the missing line by its exact text and nothing else."""
     import yaml
     root = tmp_path / "exact"
@@ -41,7 +41,7 @@ def test_init_debt_has_exactly_the_built_faults(tmp_path):
 
 
 def test_a_five_file_project_has_no_debt_and_is_clean_in_strict(tmp_path):
-    """A five-file project starts with no debt and has no strict fault once TODO is answered."""
+    """A five-file project starts with no debt and has no strict error once TODO is answered."""
     import yaml
     root = tmp_path / "five"
     root.mkdir()

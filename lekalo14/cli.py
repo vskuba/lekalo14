@@ -8,12 +8,12 @@ import time
 from pathlib import Path
 
 from .colour import _one_line, say
-from .config import Fault, config_read
+from .config import Error, config_read
 from .files import (Cache, WriteRefused, assign, files_file_remove,
                     files_file_write, git_run, list_files, matching_patterns)
 from .ratchet import PUT_BACK, _count, _short_ref
-from .report import (Lock, Stats, _fault_entry, check_outcome,
-                     check_system_config, fault_value, lekalo14_report)
+from .report import (Lock, Stats, _error_entry, check_outcome,
+                     check_system_config, error_value, lekalo14_report)
 
 
 def main(argv=None) -> int:
@@ -74,72 +74,72 @@ def _check(root: Path, args) -> int:
                             changed=args.changed)
     end = time.perf_counter()
     if not outcome.checked:
-        _not_checked(outcome.faults, outcome.stop_place, cache,
+        _not_checked(outcome.errors, outcome.stop_place, cache,
                      outcome.phase1_start, outcome.phase1_end,
                      bool(getattr(args, "time", False)), args.base is not None)
         return 1
-    faults, soft, lock = outcome.faults, outcome.soft, outcome.lock
+    errors, soft, lock = outcome.errors, outcome.soft, outcome.lock
     if lock is not None:
-        faults, lock = _ratchet_answer(lock.result, faults, args.base)
+        errors, lock = _ratchet_answer(lock.result, errors, args.base)
         lock.command = args.deploy
-    return _finish_check(faults, soft, outcome.profile, outcome.config, lock, args, stats, start, end,
+    return _finish_check(errors, soft, outcome.profile, outcome.config, lock, args, stats, start, end,
                          cache, outcome.phase1_start, outcome.phase1_end)
 
 
-def _finish_check(faults: list[Fault], soft: list[Fault], profile: str, config, lock,
+def _finish_check(errors: list[Error], soft: list[Error], profile: str, config, lock,
                   args, stats: Stats, start: float, end: float, cache: Cache,
                   phase1_start: float, phase1_end: float) -> int:
-    """Print statistics, faults and the lock, and return the check exit code."""
+    """Print statistics, errors and the lock, and return the check exit code."""
     if profile == "soft":
-        soft.extend(f for f in faults if f.soft and f not in soft)
-        faults = [f for f in faults if not f.soft]
+        soft.extend(f for f in errors if f.soft and f not in soft)
+        errors = [f for f in errors if not f.soft]
     lost = lock is not None and not lock.permitted and (lock.result.losses or lock.unreadable)
     deploy = args.base is not None
     if lost:
-        head = _lost_head(lock, faults, stats, start, end)
-    elif deploy and faults:
-        head = (f"{'STOPPED':<9}the deploy will not pass: {_faults_in(faults)}\n"
+        head = _lost_head(lock, errors, stats, start, end)
+    elif deploy and errors:
+        head = (f"{'STOPPED':<9}the deploy will not pass: {_errors_in(errors)}\n"
                 f"{'files':<9}{_counts(stats, start, end)}")
     else:
-        head = _first_line(faults, stats, start, end)
+        head = _first_line(errors, stats, start, end)
         if lock is not None:
             head += "\n" + _lock_line(lock, args.base is not None)
     if getattr(args, "time", False):
         head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, end))
     parts = [head]
-    if faults or soft:
-        lines = _to_fix(faults, config, lock, bool(lost)) if deploy and faults \
-            else [str(fault) for fault in faults]
-        lines += [f"warning: {fault}" for fault in soft]
+    if errors or soft:
+        lines = _to_fix(errors, config, lock, bool(lost)) if deploy and errors \
+            else [str(error) for error in errors]
+        lines += [f"warning: {error}" for error in soft]
         parts.append("\n".join(lines))
     block = _lock_block(lock) if lock is not None else ""
     if block:
         parts.append(block)
-    notes = _notes(lock, 9 if lost or deploy and faults else 8, faults) if lock is not None else []
+    notes = _notes(lock, 9 if lost or deploy and errors else 8, errors) if lock is not None else []
     if notes:
         parts.append("\n".join(notes))
     say("\n\n".join(parts))
     if lost and lock.stopped:
         return 1
-    return 1 if faults else 0
+    return 1 if errors else 0
 
 
-def _to_fix(faults: list[Fault], config, lock: Lock | None, lost: bool) -> list[str]:
+def _to_fix(errors: list[Error], config, lock: Lock | None, lost: bool) -> list[str]:
     """What stops a deploy in the files, and what to do in each of them."""
     from .change import rule_lines
     from .ratchet import broken_patterns, repair
-    many = len({fault.file for fault in faults}) > 1
+    many = len({error.file for error in errors}) > 1
     lines = [f"         Fix the {'files' if many else 'file'}:", "",
-             *(f"         {repair(fault, config)}" for fault in faults)]
+             *(f"         {repair(error, config)}" for error in errors)]
     lines += [f"         {line}".rstrip()
-              for line in rule_lines(config.root, broken_patterns(faults, config))]
+              for line in rule_lines(config.root, broken_patterns(errors, config))]
     if lock is not None and lock.provided and not lost:
         lines += ["", f"         The code {lock.provided} does not help here: a code is for the rules, "
                       "a file has to fit them."]
     return lines
 
 
-def _lost_head(lock: Lock, faults: list[Fault], stats: Stats, start: float, end: float) -> str:
+def _lost_head(lock: Lock, errors: list[Error], stats: Stats, start: float, end: float) -> str:
     """What happens to the deploy comes first, the statistics of the files second."""
     count = len(lock.result.losses)
     if lock.unreadable:
@@ -150,17 +150,17 @@ def _lost_head(lock: Lock, faults: list[Fault], stats: Stats, start: float, end:
             why = f"the rules were changed, {why}"
     word = "STOPPED" if lock.stopped else "WARNING"
     counts = _counts(stats, start, end)
-    files = f"{_faults_in(faults)}; {counts}" if faults else f"{counts}: OK"
+    files = f"{_errors_in(errors)}; {counts}" if errors else f"{counts}: OK"
     return f"{word:<9}the deploy will not pass: {why}\n{'files':<9}{files}"
 
 
-def _notes(lock: Lock, width: int, faults: list[Fault]) -> list[str]:
+def _notes(lock: Lock, width: int, errors: list[Error]) -> list[str]:
     """What is worth knowing and stops nothing: the last lines of the output."""
     notes = list(lock.result.notes)
     for name, count, empty in lock.result.new_patterns:
         tail = ", demands nothing" if empty else ""
         notes.append(f"new pattern {name}: {_count(count, 'file')}{tail}")
-    if lock.provided and not lock.result.losses and not lock.unreadable and not faults:
+    if lock.provided and not lock.result.losses and not lock.unreadable and not errors:
         notes.append(f"{lock.provided} has no loss to consent to")
     return [f"{'note':<{width}}{_one_line(note)}" for note in notes]
 
@@ -171,32 +171,32 @@ def _counts(stats: Stats, start: float, end: float) -> str:
             f"{_count(stats.validators, 'validator')}, {end - start:.1f} s")
 
 
-def _faults_in(faults: list[Fault]) -> str:
-    """How many faults stand in how many files."""
-    return f"{_count(len(faults), 'error')} in {_count(len({fault.file for fault in faults}), 'file')}"
+def _errors_in(errors: list[Error]) -> str:
+    """How many errors stand in how many files."""
+    return f"{_count(len(errors), 'error')} in {_count(len({error.file for error in errors}), 'file')}"
 
 
-def _first_line(faults: list[Fault], stats: Stats, start: float, end: float) -> str:
+def _first_line(errors: list[Error], stats: Stats, start: float, end: float) -> str:
     """The statistics line: what was judged and how long it took."""
     counts = _counts(stats, start, end)
-    if not faults:
+    if not errors:
         return f"{'OK':<8}{counts}"
-    files = len({fault.file for fault in faults})
+    files = len({error.file for error in errors})
     noun = "file" if files == 1 else "files"
-    return f"{'ERRORS':<8}{len(faults)} in {files} {noun}; {counts}"
+    return f"{'ERRORS':<8}{len(errors)} in {files} {noun}; {counts}"
 
 
-def _not_checked(faults: list[Fault], place: str, cache: Cache, phase1_start: float,
+def _not_checked(errors: list[Error], place: str, cache: Cache, phase1_start: float,
                  phase1_end: float, time_on: bool, deploy: bool = False) -> None:
-    """The files were not checked: one line, the time, then the faults."""
+    """The files were not checked: one line, the time, then the errors."""
     if deploy:
-        head = (f"{'STOPPED':<9}the deploy will not pass: {len(faults)} in {place}; "
+        head = (f"{'STOPPED':<9}the deploy will not pass: {len(errors)} in {place}; "
                 "the files were not checked")
     else:
-        head = f"ERRORS  {len(faults)} in {place}; the files were not checked"
+        head = f"ERRORS  {len(errors)} in {place}; the files were not checked"
     if time_on:
         head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, phase1_end))
-    say("\n\n".join([head, "\n".join(str(fault) for fault in faults)]))
+    say("\n\n".join([head, "\n".join(str(error) for error in errors)]))
 
 
 def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
@@ -209,19 +209,19 @@ def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
     return lines
 
 
-def _ratchet_answer(result, faults, base):
-    """Apply one ratchet result: drop its faults and shape the Lock for printing."""
+def _ratchet_answer(result, errors, base):
+    """Apply one ratchet result: drop its errors and shape the Lock for printing."""
     from .ratchet import consent_matches, consent_value
     provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
     stopped = base is not None
     if result.losses:
-        faults = [f for f in faults if f.name not in ("ratchet", "permission")]
-        return faults, Lock(result, stopped, consent_matches(result, provided), provided)
+        errors = [f for f in errors if f.name not in ("ratchet", "permission")]
+        return errors, Lock(result, stopped, consent_matches(result, provided), provided)
     if result.status == "unreadable-base":
-        faults = [f for f in faults if f.name not in ("ratchet", "permission")]
-        return faults, Lock(result, stopped, stopped and consent_matches(result, provided),
+        errors = [f for f in errors if f.name not in ("ratchet", "permission")]
+        return errors, Lock(result, stopped, stopped and consent_matches(result, provided),
                             provided, unreadable=True)
-    return faults, Lock(result, stopped, False, provided)
+    return errors, Lock(result, stopped, False, provided)
 
 
 def _lock_line(lock: Lock, explicit: bool) -> str:
@@ -267,7 +267,7 @@ def _lock_block(lock: Lock) -> str:
         lines.extend(_lock_ways(lock, PUT_BACK))
         return "\n".join(_one_line(line) for line in lines)
     if lock.unreadable and not lock.permitted:
-        reason = result.faults[0].expected if result.faults else "the description is missing"
+        reason = result.errors[0].expected if result.errors else "the description is missing"
         lines = [f"{'LOST':<9}the earlier description at {_short_ref(result.ref)} cannot be read: {reason}"]
         lines.extend(_lock_ways(lock, "Fix the earlier description on the base branch."))
         return "\n".join(_one_line(line) for line in lines)
@@ -294,11 +294,11 @@ def _pay(root: Path) -> None:
     config, errors = config_read(root)
     if errors or config is None or not config.debt:
         return
-    names, _expected, _fault = list_files(root)
+    names, _expected, _error = list_files(root)
     infos, _own = assign(root, names, config)
     from .judge import judge_requirements
-    req_faults, _hits, _asked = judge_requirements(root, infos, config)
-    standing = {(f.file, f.name, fault_value(f)) for f in req_faults}
+    req_errors, _hits, _asked = judge_requirements(root, infos, config)
+    standing = {(f.file, f.name, error_value(f)) for f in req_errors}
     new_debt: dict[str, dict[str, str]] = {}
     for file, entries in sorted(config.debt.items()):
         for name, (value, _line) in sorted(entries.items()):
@@ -337,20 +337,20 @@ def _init(root: Path, upgrade: bool = False) -> int:
     files = _propose_files(root)
     check_errors = _probe_files(files)
     if check_errors:
-        for fault in check_errors:
-            _out(fault)
+        for error in check_errors:
+            _out(error)
         return 1
     written = _write_files(root, files)
-    config, errors = config_read(root)
-    if errors or config is None:
-        for fault in errors:
-            _out(fault)
+    config, config_errors = config_read(root)
+    if config_errors or config is None:
+        for error in config_errors:
+            _out(error)
         return 1
-    names, _expected, _fault = list_files(root)
+    names, _expected, _error = list_files(root)
     cache = Cache()
     infos, _own = assign(root, names, config, cache)
-    faults = lekalo14_report(root, profile="soft")
-    debt = _debt_map(faults)
+    errors = lekalo14_report(root, profile="soft")
+    debt = _debt_map(errors)
     if debt:
         try:
             _write_debt(root, debt)
@@ -358,10 +358,10 @@ def _init(root: Path, upgrade: bool = False) -> int:
             _out("left alone: .lekalo14/debt.yaml")
         else:
             written.append(".lekalo14/debt.yaml")
-        config, errors = config_read(root)
-        if errors or config is None:
-            for fault in errors:
-                _out(fault)
+        config, config_errors = config_read(root)
+        if config_errors or config is None:
+            for error in config_errors:
+                _out(error)
             return 1
     _init_summary(config, infos, written, debt)
     return 0
@@ -372,17 +372,17 @@ def _init_existing(root: Path, upgrade: bool) -> int:
     if upgrade:
         config, errors = config_read(root)
         if errors:
-            for fault in errors:
-                _out(fault)
+            for error in errors:
+                _out(error)
             return 1
         _out("the newest format is in use")
         return 0
     config, errors = config_read(root)
     if errors or config is None:
-        for fault in errors:
-            _out(fault)
+        for error in errors:
+            _out(error)
         return 1
-    names, _expected, _fault = list_files(root)
+    names, _expected, _error = list_files(root)
     infos, _own = assign(root, names, config)
     for info in infos:
         if info.owner is None:
@@ -401,7 +401,7 @@ def _propose_files(root: Path) -> dict[str, str]:
     return propose_files(root)
 
 
-def _probe_files(files: dict[str, str]) -> list[Fault]:
+def _probe_files(files: dict[str, str]) -> list[Error]:
     """Check the proposed folder in a temporary project before writing it."""
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
@@ -428,16 +428,16 @@ def _write_files(root: Path, files: dict[str, str]) -> list[str]:
     return written
 
 
-def _debt_map(faults: list[Fault]) -> dict[str, dict[str, str]]:
-    """Collect the old faults by file and name for debt.yaml."""
+def _debt_map(errors: list[Error]) -> dict[str, dict[str, str]]:
+    """Collect the old errors by file and name for debt.yaml."""
     debt: dict[str, dict[str, str]] = {}
-    for fault in faults:
-        debt.setdefault(fault.file, {})[fault.name] = fault_value(fault)
+    for error in errors:
+        debt.setdefault(error.file, {})[error.name] = error_value(error)
     return debt
 
 
 def _write_debt(root: Path, debt: dict[str, dict[str, str]]) -> None:
-    """Write the old faults into debt.yaml."""
+    """Write the old errors into debt.yaml."""
     import yaml
     files_file_write(root, ".lekalo14/debt.yaml", yaml.safe_dump(debt, sort_keys=True))
 
@@ -451,7 +451,7 @@ def _init_summary(config, infos, written: list[str], debt: dict) -> None:
     _out(f"wrote: {', '.join(written) if written else 'nothing'}")
     _out(f"patterns: {patterns}, files: {covered}")
     _out(f"debt: {sum(len(entries) for entries in debt.values())} old error(s)")
-    _out(f"TODO: {len(config.todo_faults)} wait for a person")
+    _out(f"TODO: {len(config.todo_errors)} wait for a person")
     _out("next: answer the TODO descriptions, then run lekalo14 check")
 
 
@@ -487,10 +487,10 @@ def _map_owners(info, config) -> list[str]:
 def _map(root: Path, path: str | None) -> int:
     config, errors = config_read(root)
     if errors or config is None:
-        for fault in errors:
-            _out(fault)
+        for error in errors:
+            _out(error)
         return 1
-    names, _expected, _fault = list_files(root)
+    names, _expected, _error = list_files(root)
     infos, _own = assign(root, names, config)
     if path:
         rel = path

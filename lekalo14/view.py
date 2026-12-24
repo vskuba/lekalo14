@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 from .gaps import GAP, GapError, gaps_line, gaps_path
-from .read import Fault, _text_of_bytes
+from .read import Error, _text_of_bytes
 from .scanner import CannotTakeApart, Places, take_apart
 
 
@@ -27,7 +27,7 @@ class ViewError(ValueError):
 class Cache:
     """What one check keeps: read texts, taken-apart places, modules and files."""
 
-    texts: dict[str, tuple[str | None, Fault | None]] = field(default_factory=dict)
+    texts: dict[str, tuple[str | None, Error | None]] = field(default_factory=dict)
     hashes: dict[str, str | None] = field(default_factory=dict)
     places: dict[str, Places | Exception] = field(default_factory=dict)
     modules: dict[tuple[str, str, str], object] = field(default_factory=dict)
@@ -40,32 +40,32 @@ class Cache:
     isolation: object | None = None
 
 
-def read_data(root: Path, rel: str) -> tuple[str | None, Fault | None, str | None]:
-    """Read one file once: its folded text, its read fault and its git blob hash."""
+def read_data(root: Path, rel: str) -> tuple[str | None, Error | None, str | None]:
+    """Read one file once: its folded text, its read error and its git blob hash."""
     try:
         data = (Path(root) / rel).read_bytes()
     except OSError:
-        return None, Fault(rel, 1, "read", "a readable file", "make the file readable"), None
+        return None, Error(rel, 1, "read", "a readable file", "make the file readable"), None
     digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
     text, reason = _text_of_bytes(data)
     if reason is not None:
         fix = "save the file as UTF-8" if reason == "UTF-8 text" else "save the file as text"
-        return None, Fault(rel, 1, "read", reason, fix), digest
+        return None, Error(rel, 1, "read", reason, fix), digest
     return text, None, digest
 
 
-def read_text(root: Path, rel: str) -> tuple[str | None, Fault | None]:
+def read_text(root: Path, rel: str) -> tuple[str | None, Error | None]:
     """Read one file as UTF-8 text with line ends folded to new lines."""
-    text, fault, _digest = read_data(root, rel)
-    return text, fault
+    text, error, _digest = read_data(root, rel)
+    return text, error
 
 
-def cache_text(cache: Cache, root: Path, rel: str) -> tuple[str | None, Fault | None]:
+def cache_text(cache: Cache, root: Path, rel: str) -> tuple[str | None, Error | None]:
     """Read one file once in a check and remember its git blob hash."""
     key = _key(root, rel)
     if key not in cache.texts:
-        text, fault, digest = read_data(root, rel)
-        cache.texts[key] = (text, fault)
+        text, error, digest = read_data(root, rel)
+        cache.texts[key] = (text, error)
         cache.hashes[key] = digest
     return cache.texts[key]
 
@@ -74,7 +74,7 @@ def cache_hash(cache: Cache, root: Path, rel: str) -> str | None:
     """The git blob hash of one file, from the same read that gave its text."""
     key = _key(root, rel)
     if key not in cache.hashes:
-        _text, _fault, digest = read_data(root, rel)
+        _text, _error, digest = read_data(root, rel)
         cache.hashes[key] = digest
     return cache.hashes[key]
 
@@ -83,11 +83,11 @@ def cache_places(cache: Cache, root: Path, rel: str) -> Places:
     """Take one file apart once in a check, and only when a place is asked for."""
     key = _key(root, rel)
     if key not in cache.places:
-        text, fault = cache_text(cache, root, rel)
-        if fault is not None or text is None:
-            cache.places[key] = ViewError(fault.line if fault else 1,
-                                          fault.expected if fault else "a readable file",
-                                          fault.fix if fault else "make the file readable")
+        text, error = cache_text(cache, root, rel)
+        if error is not None or text is None:
+            cache.places[key] = ViewError(error.line if error else 1,
+                                          error.expected if error else "a readable file",
+                                          error.fix if error else "make the file readable")
         else:
             try:
                 cache.places[key] = take_apart(rel, text)
@@ -153,11 +153,11 @@ class FileView:
     @property
     def anywhere(self) -> str:
         """The file as it is, line by line, without taking it apart."""
-        text, fault = cache_text(self._cache, self._root, self._rel)
-        if fault is not None or text is None:
-            raise ViewError(fault.line if fault else 1,
-                            fault.expected if fault else "a readable file",
-                            fault.fix if fault else "make the file readable")
+        text, error = cache_text(self._cache, self._root, self._rel)
+        if error is not None or text is None:
+            raise ViewError(error.line if error else 1,
+                            error.expected if error else "a readable file",
+                            error.fix if error else "make the file readable")
         return text
 
     def line(self, raw: str) -> int:

@@ -34,7 +34,7 @@ PATTERNS = """tool:
 
 
 def test_check_exit_codes(tmp_path, capsys):
-    """check exits 1 with faults, 0 without."""
+    """check exits 1 with errors, 0 without."""
     root = repo(tmp_path, {"tools/db_/db_read.py": '"""Read."""\n'}, PATTERNS)
     assert main(["check", str(root)]) == 1
     assert "Search: *" in capsys.readouterr().out

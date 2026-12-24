@@ -21,7 +21,7 @@ isolation_works = _isolation.isolation_works
 _ORIGINAL_ISOLATION_FUNCTIONS = {"isolate": isolate,
                                   "isolation_works": isolation_works}
 from .modules import ChildModules, ChildSources, load_allowed
-from .read import Fault
+from .read import Error
 from .scanner import CannotTakeApart
 from .view import Cache, FileView, ViewError, _key, read_data
 
@@ -357,17 +357,17 @@ class ValidatorChild:
         with _PARENT_READ_LOCK:
             key = _key(self.root, canonical)
             if key in self.cache.texts:
-                text, fault = self.cache.texts[key]
-                if fault is not None:
-                    raise _RemoteError(_view_error(fault.line, fault.expected, fault.fix))
+                text, error = self.cache.texts[key]
+                if error is not None:
+                    raise _RemoteError(_view_error(error.line, error.expected, error.fix))
                 if text is not None:
                     return text, canonical
-            text, fault, digest = read_data(self.root, canonical)
-            self.cache.texts[key] = (text, fault)
+            text, error, digest = read_data(self.root, canonical)
+            self.cache.texts[key] = (text, error)
             self.cache.hashes[key] = digest
             self.cache.places.pop(key, None)
-            if fault is not None:
-                raise _RemoteError(_view_error(fault.line, fault.expected, fault.fix))
+            if error is not None:
+                raise _RemoteError(_view_error(error.line, error.expected, error.fix))
             if text is None:
                 raise _RemoteError(_file_missing(f"{rel}: no such file in the project"))
             return text, canonical
@@ -414,9 +414,9 @@ def _unexpected_error(exc: BaseException) -> str:
     return f"a validator that runs ({type(exc).__name__}: {str(exc)[:200]})"
 
 
-def _child_error_fault(name: str, rel: str, exc: BaseException) -> Fault:
+def _child_error(name: str, rel: str, exc: BaseException) -> Error:
     """One parent failure while working with a child, as a validator error."""
-    return Fault(rel, 1, name, _unexpected_error(exc),
+    return Error(rel, 1, name, _unexpected_error(exc),
                  "fix lekalo14: the check failed while working with the validator")
 
 
@@ -846,9 +846,9 @@ def _opener(cache: Cache, current_id, req_fd: int, resp_fd: int,
                 canonical = raw.as_posix()
                 key = _key(root, canonical)
                 if key in cache.texts:
-                    text, fault = cache.texts[key]
-                    if fault is not None:
-                        raise ViewError(fault.line, fault.expected, fault.fix)
+                    text, error = cache.texts[key]
+                    if error is not None:
+                        raise ViewError(error.line, error.expected, error.fix)
                     if text is not None:
                         return FileView(root, canonical, cache, files)
         request = {"id": current_id, "read": rel}
@@ -983,59 +983,59 @@ def _project_line(exc: BaseException, source_root: Path) -> int:
 
 def _probe_old_samples(root: Path, name: str,
                       samples: list[tuple[dict, list[tuple[str, str]]]],
-                      timeout: int, isolation=None) -> list[Fault]:
+                      timeout: int, isolation=None) -> list[Error]:
     """Ask the new validator text about every BAD sample of the old one."""
     rel = f".lekalo14/validators/{name}.py"
     try:
         child = ValidatorChild(root, name, timeout, isolation=isolation).start()
     except Exception as exc:  # noqa: BLE001
-        return [_child_error_fault(name, rel, exc)]
-    faults: list[Fault] = []
+        return [_child_error(name, rel, exc)]
+    errors: list[Error] = []
     try:
         for index, (settings, sample) in enumerate(samples, start=1):
             response = child.ask("", "", [], sample=[[path, text] for path, text in sample],
                                  settings=settings)
             if response.get("answer") is True:
-                faults.append(Fault(
+                errors.append(Error(
                     rel, 1, name, "",
                     f"the new version is weaker. It no longer catches the old bad example {index}."
                     " Fix: make the new validator catch the old bad example, or put the old validator back",
                     line_rule=True))
     except Exception as exc:  # noqa: BLE001
-        faults.append(_child_error_fault(name, rel, exc))
+        errors.append(_child_error(name, rel, exc))
     finally:
         child.close()
-    return faults
+    return errors
 
 
 def probe_validator(root: Path, name: str,
                     samples: list[tuple[dict, list[tuple[str, str]]]],
-                    rel: str, timeout: int, isolation=None) -> list[Fault]:
+                    rel: str, timeout: int, isolation=None) -> list[Error]:
     """Run one validator on every BAD sample in its own child."""
     try:
         child = ValidatorChild(root, name, timeout, isolation=isolation).start()
     except Exception as exc:  # noqa: BLE001
-        return [_child_error_fault(name, rel, exc)]
+        return [_child_error(name, rel, exc)]
     try:
-        return _probe_faults(child, name, samples, rel)
+        return _probe_errors(child, name, samples, rel)
     except Exception as exc:  # noqa: BLE001
-        return [_child_error_fault(name, rel, exc)]
+        return [_child_error(name, rel, exc)]
     finally:
         child.close()
 
 
 def probe_started(child: ValidatorChild, name: str,
-                  samples: list[tuple[dict, list[tuple[str, str]]]]) -> list[Fault]:
+                  samples: list[tuple[dict, list[tuple[str, str]]]]) -> list[Error]:
     """Run the BAD probes on an already started validator child, keeping it open."""
     rel = f".lekalo14/validators/{name}.py"
     try:
-        return _probe_faults(child, name, samples, rel)
+        return _probe_errors(child, name, samples, rel)
     except Exception as exc:  # noqa: BLE001
-        return [_child_error_fault(name, rel, exc)]
+        return [_child_error(name, rel, exc)]
 
 
-def _answer_faults(name: str, rel: str, response: dict) -> list[Fault]:
-    """The faults of one validator answer: True passes, a text is one fault per line."""
+def _answer_errors(name: str, rel: str, response: dict) -> list[Error]:
+    """The errors of one validator answer: True passes, a text is one error per line."""
     if "answer" in response:
         answer = response["answer"]
         if answer is True:
@@ -1045,66 +1045,66 @@ def _answer_faults(name: str, rel: str, response: dict) -> list[Fault]:
     error = response.get("error", {})
     kind = error.get("kind")
     if kind == "load":
-        return [Fault(rel, error.get("line", 1), name,
+        return [Error(rel, error.get("line", 1), name,
                       f"a validator file that loads ({error.get('type')}: {error.get('message')})",
                       "fix it so the module loads")]
     if kind == "view":
-        return [Fault(rel, error.get("line", 1), name,
+        return [Error(rel, error.get("line", 1), name,
                       error.get("expected", "a validator that runs"),
                       error.get("fix", "fix the validator"))]
     if kind == "exception":
-        return [Fault(rel, error.get("line", 1), name,
+        return [Error(rel, error.get("line", 1), name,
                       f"a validator that returns True or the text of the error "
                       f"({error.get('type')}: {error.get('message')})",
                       "fix the validator or the file it reads")]
     if kind == "answer":
-        return [Fault(rel, 1, name, "return True or the text of the error",
+        return [Error(rel, 1, name, "return True or the text of the error",
                       "return True when the file is in order, or the text of the error")]
-    return [Fault(rel, 1, name, error.get("expected", "a validator that answers"),
+    return [Error(rel, 1, name, error.get("expected", "a validator that answers"),
                   error.get("fix", "fix the validator"))]
 
 
-def _answer_line(name: str, rel: str, line: str) -> Fault:
-    """One answer line as a fault; a leading `line N: ` gives the line number."""
+def _answer_line(name: str, rel: str, line: str) -> Error:
+    """One answer line as an error; a leading `line N: ` gives the line number."""
     match = re.match(r"line (\d+): (.*)", line)
     if match:
-        return Fault(rel, int(match.group(1)), name, match.group(2), "", raw=True)
-    return Fault(rel, 1, name, line, "", raw=True)
+        return Error(rel, int(match.group(1)), name, match.group(2), "", raw=True)
+    return Error(rel, 1, name, line, "", raw=True)
 
 
 def ask_child(name: str, child: ValidatorChild,
-              asks: list[tuple[str, str]], files: list[str], settings: dict | None = None) -> list[Fault]:
+              asks: list[tuple[str, str]], files: list[str], settings: dict | None = None) -> list[Error]:
     """Ask one already running validator child about every file that needs it."""
     rel = f".lekalo14/validators/{name}.py"
     try:
         per = _ask_per_ask(name, child, asks, files, settings)
     except Exception as exc:  # noqa: BLE001
-        return [_child_error_fault(name, rel, exc)]
-    faults = [fault for one in per for fault in one]
+        return [_child_error(name, rel, exc)]
+    errors = [error for one in per for error in one]
     if len(per) != len(asks):
-        faults.append(Fault(rel, 1, name,
+        errors.append(Error(rel, 1, name,
                             f"one answer for every file asked (asked {len(asks)}, answered {len(per)})",
                             "fix lekalo14: it lost answers"))
-    return faults
+    return errors
 
 
 def _ask_per_ask(name: str, child: ValidatorChild,
                  asks: list[tuple[str, str]], files: list[str],
-                 settings: dict | None = None) -> list[list[Fault]]:
-    """One faults list per ask, in ask order, from one child."""
-    out: list[list[Fault]] = []
+                 settings: dict | None = None) -> list[list[Error]]:
+    """One errors list per ask, in ask order, from one child."""
+    out: list[list[Error]] = []
     for start in range(0, len(asks), 100):
         batch = [{"file": rel, "text": text, "settings": settings or {}}
                  for rel, text in asks[start:start + 100]]
         responses = child.ask_many(batch, files)
         for item, response in zip(batch, responses):
-            out.append(_answer_faults(name, item["file"], response))
+            out.append(_answer_errors(name, item["file"], response))
     return out
 
 
-def _bad_path_fault(name: str, path: str) -> Fault:
+def _bad_path_error(name: str, path: str) -> Error:
     """One validator that lets its own BAD text through at a real project path."""
-    return Fault(f".lekalo14/validators/{name}.py", 1, name,
+    return Error(f".lekalo14/validators/{name}.py", 1, name,
                  "",
                  f"has a back door. It lets its own bad example through for {path}."
                  " Fix: remove the condition that treats this file differently.",
@@ -1112,11 +1112,11 @@ def _bad_path_fault(name: str, path: str) -> Fault:
 
 
 def _ask_bad(name: str, child: ValidatorChild, work: list, files: list[str],
-             single: list, paths: list[str]) -> list[Fault]:
+             single: list, paths: list[str]) -> list[Error]:
     """Ask one child every BAD-at-path probe and the reverse probes it needs."""
     texts = {rel: text for _key, asks, _settings in work for rel, text in asks}
-    bad_faults: list[Fault] = []
-    faulted: set[str] = set()
+    bad_errors: list[Error] = []
+    errored: set[str] = set()
     reverse: list[tuple[str, str, str, dict]] = []
     reverse_seen: set[tuple[str, int]] = set()
     specs = [("bad", path, bad_text, bad_settings, path, index, sample_path)
@@ -1152,9 +1152,9 @@ def _ask_bad(name: str, child: ValidatorChild, work: list, files: list[str],
         retry = []
         for (rel, sample_path, _actual, item_settings), response in zip(part, responses):
             if response.get("answer") is True:
-                if rel not in faulted:
-                    faulted.add(rel)
-                    bad_faults.append(_bad_path_fault(name, rel))
+                if rel not in errored:
+                    errored.add(rel)
+                    bad_errors.append(_bad_path_error(name, rel))
             else:
                 retry.append((rel, sample_path, "", item_settings))
         if retry:
@@ -1163,15 +1163,15 @@ def _ask_bad(name: str, child: ValidatorChild, work: list, files: list[str],
                      for rel, sample_path, _blank, item_settings in retry]
             responses = child.ask_many(items, files)
             for (rel, _sample_path, _blank, _item_settings), response in zip(retry, responses):
-                if response.get("answer") is True and rel not in faulted:
-                    faulted.add(rel)
-                    bad_faults.append(_bad_path_fault(name, rel))
-    return bad_faults
+                if response.get("answer") is True and rel not in errored:
+                    errored.add(rel)
+                    bad_errors.append(_bad_path_error(name, rel))
+    return bad_errors
 
 
 def _ask_work(name: str, child: ValidatorChild, work: list, files: list[str],
              samples: list[tuple[dict, list[tuple[str, str]]]],
-             bad_paths: list[str]) -> tuple[list[tuple[object, list]], list[Fault]]:
+             bad_paths: list[str]) -> tuple[list[tuple[object, list]], list[Error]]:
     """Ask one child its files first, then all its BAD-at-path checks cheaply."""
     single = [(index, settings, pairs[0][0], pairs[0][1])
               for index, (settings, pairs) in enumerate(samples, start=1)
@@ -1185,7 +1185,7 @@ def _ask_work(name: str, child: ValidatorChild, work: list, files: list[str],
                                    isolation=child.isolation,
                                    ignored=list(child.ignored),
                                    snapshot=child.snapshot).start()
-        result: list[Fault] = []
+        result: list[Error] = []
         errors: list[BaseException] = []
         def run_bad() -> None:
             """Ask the BAD probes in the second child and keep its errors."""
@@ -1211,10 +1211,10 @@ def _ask_work(name: str, child: ValidatorChild, work: list, files: list[str],
     return normal, _ask_bad(name, child, work, files, single, paths)
 
 
-def _probe_faults(child: ValidatorChild, name: str,
-                  samples: list[tuple[dict, list[tuple[str, str]]]], rel: str) -> list[Fault]:
+def _probe_errors(child: ValidatorChild, name: str,
+                  samples: list[tuple[dict, list[tuple[str, str]]]], rel: str) -> list[Error]:
     """The BAD sample verdicts in one already running validator child."""
-    faults: list[Fault] = []
+    errors: list[Error] = []
     for index, (settings, files) in enumerate(samples, start=1):
         first_path, first_sample = files[0]
         first = first_sample.splitlines()[0] if first_sample.splitlines() else ""
@@ -1223,32 +1223,32 @@ def _probe_faults(child: ValidatorChild, name: str,
         if "answer" in response:
             answer = response["answer"]
             if answer is True:
-                faults.append(Fault(rel, 1, name,
+                errors.append(Error(rel, 1, name,
                                     f"an error for BAD sample {index}: {first!r}",
                                     "make the function catch the BAD text"))
             continue
         error = response.get("error", {})
         kind = error.get("kind")
         if kind == "load":
-            faults.append(Fault(rel, error.get("line", 1), name,
+            errors.append(Error(rel, error.get("line", 1), name,
                                 f"a validator file that loads ({error.get('type')}: {error.get('message')})",
                                 "fix it so the module loads"))
-            return faults
+            return errors
         if kind == "view":
-            faults.append(Fault(rel, error.get("line", 1), name,
+            errors.append(Error(rel, error.get("line", 1), name,
                                 error.get("expected", "a validator that runs"),
                                 error.get("fix", "fix the validator")))
-            return faults
+            return errors
         if kind == "exception":
-            faults.append(Fault(rel, error.get("line", 1), name, "a validator that runs",
+            errors.append(Error(rel, error.get("line", 1), name, "a validator that runs",
                                 f"fix it ({error.get('type')}: {error.get('message')})"))
-            return faults
+            return errors
         if kind == "answer":
-            faults.append(Fault(rel, 1, name,
+            errors.append(Error(rel, 1, name,
                                 f"a BAD error text for sample {index}: {first!r}",
                                 "return the text of the error for the BAD text"))
-            return faults
-        faults.append(Fault(rel, 1, name, "a validator that runs",
+            return errors
+        errors.append(Error(rel, 1, name, "a validator that runs",
                             f"fix it ({error.get('expected', 'the child failed')})"))
-        return faults
-    return faults
+        return errors
+    return errors

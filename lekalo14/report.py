@@ -11,7 +11,7 @@ import warnings
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .config import Config, Fault, config_read
+from .config import Config, Error, config_read
 from .files import (Cache, FileInfo, _contentless_paths, _is_ignored, assign,
                     git_run, list_files, matching_patterns)
 from .view import cache_text
@@ -51,8 +51,8 @@ class Lock:
 class Outcome:
     """Everything one check found, before any caller prints it."""
 
-    faults: list[Fault]
-    soft: list[Fault]
+    errors: list[Error]
+    soft: list[Error]
     config: Config | None
     cache: Cache
     stats: Stats
@@ -84,16 +84,16 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         if base is not None:
             ok, reason = _isolation_state(status)
             if not ok:
-                return Outcome([Fault(
+                return Outcome([Error(
                     ".lekalo14", 1, "check",
                     f"validators need isolation on this machine, and it is not available: {reason}",
                     "run without --base: the validators would run without isolation")],
                     [], None, cache, stats, profile or "soft", False,
                     phase1_start=phase1_start, phase1_end=time.perf_counter())
-    config, errors = _config_phase(root, config, cache)
+    config, config_errors = _config_phase(root, config, cache)
     phase1_end = time.perf_counter()
     profile = profile or (config.profile if config is not None else "soft")
-    visible = _visible_errors(errors, profile)
+    visible = _visible_errors(config_errors, profile)
     if visible:
         return Outcome(_sorted(visible), [], config, cache, stats, profile, False,
                        phase1_start=phase1_start, phase1_end=phase1_end)
@@ -109,7 +109,7 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         ok, reason = _isolation_state(status)
         if not ok:
             if base is not None:
-                return Outcome([Fault(
+                return Outcome([Error(
                     ".lekalo14", 1, "check",
                     f"validators need isolation on this machine, and it is not available: {reason}",
                     "run without --base: the validators would run without isolation")],
@@ -118,19 +118,19 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
             isolation_note = (f"validators ran without isolation: {reason}")
     if names is None:
         listing = list_files(root)
-        names, expected, git_fault = listing
-        if git_fault is not None:
-            return Outcome([git_fault], [], config, cache, stats, profile, False,
+        names, expected, git_error = listing
+        if git_error is not None:
+            return Outcome([git_error], [], config, cache, stats, profile, False,
                            phase1_start=phase1_start, phase1_end=phase1_end,
                            stop_place=".")
         if gitlinks is None:
             gitlinks = getattr(listing, "gitlinks", None)
     if getattr(config, "system_only", False):
         names = [name for name in names if name.startswith(".lekalo14/")]
-    faults = _report_own(root, names, config, profile, cache, stats, expected,
+    errors = _report_own(root, names, config, profile, cache, stats, expected,
                          gitlinks or [])
     if only:
-        faults = [f for f in faults if f.category in _only_categories(only)]
+        errors = [f for f in errors if f.category in _only_categories(only)]
     result = None
     lock = None
     warnings_out: list[str] = []
@@ -145,19 +145,19 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
             config, names, without_content=_contentless_paths(root, names, cache)))
     if result.ref is None and base is not None:
         result.ref = base
-    ratchet_faults = result.faults
+    ratchet_errors = result.errors
     if base is None and result.status == "lost":
         warnings_out.append(warning_text(result, may_differ=True))
-        ratchet_faults = []
+        ratchet_errors = []
     elif base is None and result.status == "unreadable-base":
         warnings_out.append(unreadable_warning(result))
-        ratchet_faults = []
-    for fault in ratchet_faults:
-        fault.category = "patterns"
-    faults.extend(ratchet_faults)
-    for fault in faults:
-        if fault.category not in ("files", "structure"):
-            fault.category = "patterns"
+        ratchet_errors = []
+    for error in ratchet_errors:
+        error.category = "patterns"
+    errors.extend(ratchet_errors)
+    for error in errors:
+        if error.category not in ("files", "structure"):
+            error.category = "patterns"
     provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
     stopped = base is not None
     if result.losses:
@@ -172,13 +172,13 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         if note and note not in result.notes:
             result.notes.append(note)
     if changed:
-        faults = _changed_only(root, faults)
+        errors = _changed_only(root, errors)
     if profile == "soft":
-        soft = [f for f in faults if f.soft]
-        faults = [f for f in faults if not f.soft]
+        soft = [f for f in errors if f.soft]
+        errors = [f for f in errors if not f.soft]
     else:
         soft = []
-    return Outcome(_sorted(faults), _sorted(soft), config, cache, stats, profile, True, lock,
+    return Outcome(_sorted(errors), _sorted(soft), config, cache, stats, profile, True, lock,
                    warnings_out, phase1_start, phase1_end)
 
 
@@ -237,22 +237,22 @@ def _deploy_watch_note(config) -> str | None:
             "at the end of .lekalo14/patterns.yaml")
 
 
-def _changed_only(root: Path, faults: list[Fault]) -> list[Fault]:
-    names, _expected, git_fault = list_files(root)
-    if git_fault is not None:
-        return faults
+def _changed_only(root: Path, errors: list[Error]) -> list[Error]:
+    names, _expected, git_error = list_files(root)
+    if git_error is not None:
+        return errors
     try:
         diff = git_run(root, "diff", "--name-only", "-z", "HEAD", "--")
         untracked = git_run(root, "ls-files", "-z", "--others", "--exclude-standard", "--")
         if diff.returncode != 0:
-            return faults
+            return errors
     except OSError:
-        return faults
+        return errors
     changed = {os.fsdecode(p) for p in diff.stdout.split(b"\0") if p}
     changed |= {os.fsdecode(p) for p in untracked.stdout.split(b"\0") if p}
     if any(path.startswith(".lekalo14/") for path in changed):
-        return faults
-    return [f for f in faults if f.file in changed or f.category == "patterns"]
+        return errors
+    return [f for f in errors if f.file in changed or f.category == "patterns"]
 
 
 def lekalo14_report(root, config: Config | None = None, profile: str | None = None,
@@ -260,15 +260,15 @@ def lekalo14_report(root, config: Config | None = None, profile: str | None = No
                     cache: Cache | None = None, names: list[str] | None = None,
                     stats: Stats | None = None,
                     expected: list[str] | None = None,
-                    gitlinks: list[str] | None = None) -> list[Fault]:
-    """Report every fault of a project, in a fresh child when called plain."""
+                    gitlinks: list[str] | None = None) -> list[Error]:
+    """Report every error of a project, in a fresh child when called plain."""
     if only and base is not None:
         raise ValueError("--only cannot be combined with --base: --only would hide the lock")
     root = Path(root).resolve()
     if config is None and cache is None and names is None and stats is None \
             and expected is None and gitlinks is None:
-        faults, _warnings = _report_child(root, profile, only, base)
-        return faults
+        errors, _warnings = _report_child(root, profile, only, base)
+        return errors
     return _report_impl(root, config=config, profile=profile, only=only, base=base,
                         cache=cache, names=names, stats=stats,
                         expected=expected, gitlinks=gitlinks)
@@ -279,11 +279,11 @@ def _report_impl(root, config: Config | None = None, profile: str | None = None,
                  cache: Cache | None = None, names: list[str] | None = None,
                  stats: Stats | None = None,
                  expected: list[str] | None = None,
-                 gitlinks: list[str] | None = None) -> list[Fault]:
+                 gitlinks: list[str] | None = None) -> list[Error]:
     """The report itself, in this process."""
     return check_outcome(root, config=config, profile=profile, only=only, base=base,
                          cache=cache, names=names, stats=stats,
-                         expected=expected, gitlinks=gitlinks).faults
+                         expected=expected, gitlinks=gitlinks).errors
 
 
 def _config_phase(root: Path, config: Config | None, cache: Cache):
@@ -296,51 +296,51 @@ def _config_phase(root: Path, config: Config | None, cache: Cache):
     return config, errors
 
 
-def _visible_errors(errors: list[Fault], profile: str) -> list[Fault]:
-    """The phase-one faults a profile reports, in stable order."""
+def _visible_errors(errors: list[Error], profile: str) -> list[Error]:
+    """The phase-one errors a profile reports, in stable order."""
     return _sorted([e for e in errors if profile == "strict" or not e.soft])
 
 
 def _report_own(root: Path, names: list[str], config: Config, profile: str,
                 cache: Cache, stats: Stats | None = None,
                 expected: list[str] | None = None,
-                gitlinks: list[str] | None = None) -> list[Fault]:
+                gitlinks: list[str] | None = None) -> list[Error]:
     """Ownership, requirements, exceptions and debt for every file."""
     from .judge import judge_requirements
-    infos, own_faults = assign(root, names, config, cache, gitlinks or [])
-    for fault in own_faults:
-        fault.category = "files"
-    own_faults.extend(_judged_mismatch(
+    infos, own_errors = assign(root, names, config, cache, gitlinks or [])
+    for error in own_errors:
+        error.category = "files"
+    own_errors.extend(_judged_mismatch(
         names if expected is None else expected, infos, config))
-    req_faults, _hits, asked = judge_requirements(root, infos, config, cache)
-    for fault in req_faults:
-        if fault.category != "patterns":
-            fault.category = "structure"
+    req_errors, _hits, asked = judge_requirements(root, infos, config, cache)
+    for error in req_errors:
+        if error.category != "patterns":
+            error.category = "structure"
     if stats is not None:
         stats.files = len(infos)
         stats.patterns = len({name for info in infos for name, _captures in info.matches
                               if not config.patterns.get(name, {}).get("builtin")})
         stats.validators = len(asked)
-    faults = own_faults + req_faults + list(config.todo_faults)
-    faults = _apply_exceptions(faults, config)
-    faults, _paid = _apply_debt(faults, config, profile)
-    return faults
+    errors = own_errors + req_errors + list(config.todo_errors)
+    errors = _apply_exceptions(errors, config)
+    errors, _paid = _apply_debt(errors, config, profile)
+    return errors
 
 
 def _judged_mismatch(names: list[str], infos: list[FileInfo],
-                     config: Config) -> list[Fault]:
-    """A file git knows but the check did not judge: a fault of the check itself."""
+                     config: Config) -> list[Error]:
+    """A file git knows but the check did not judge: an error of the check itself."""
     expected = [rel for rel in names if not _is_ignored(rel, config)]
     judged = [info.path for info in infos if not _is_ignored(info.path, config)]
     if len(expected) == len(judged) and set(expected) == set(judged):
         return []
-    return [Fault(".lekalo14", 1, "check",
+    return [Error(".lekalo14", 1, "check",
                   f"every file git knows judged ({len(expected)} files, judged {len(judged)})",
                   "fix lekalo14: it skipped files")]
 
 
 def check_system_config(root: Path, config: Config,
-                        cache: Cache | None = None) -> list[Fault]:
+                        cache: Cache | None = None) -> list[Error]:
     """Phase one: the system patterns check only the project's .lekalo14 folder."""
     folder = config.folder
     if not folder.is_dir():
@@ -350,38 +350,38 @@ def check_system_config(root: Path, config: Config,
     cache = cache or Cache()
     from .judge import judge_requirements
     infos: list[FileInfo] = []
-    faults: list[Fault] = []
+    errors: list[Error] = []
     for rel in names:
-        text, read_fault = cache_text(cache, root, rel)
-        info = FileInfo(path=rel, text=text, read_fault=read_fault)
+        text, read_error = cache_text(cache, root, rel)
+        info = FileInfo(path=rel, text=text, read_error=read_error)
         matches = matching_patterns(rel, config, include_project=False)
         info.matches = [(name, captures) for name, _pattern, captures in matches]
         if matches:
             info.owner, info.captures = matches[0][0], matches[0][2]
         else:
             info.owner = None
-            faults.append(_system_name_fault(rel))
-        if read_fault is not None:
-            faults.append(read_fault)
+            errors.append(_system_name_error(rel))
+        if read_error is not None:
+            errors.append(read_error)
         infos.append(info)
     judged, _hits, _asked = judge_requirements(root, infos, config, cache)
-    for fault in judged:
-        fault.system = True
-    faults.extend(judged)
-    return faults
+    for error in judged:
+        error.system = True
+    errors.extend(judged)
+    return errors
 
 
-def _system_name_fault(rel: str) -> Fault:
+def _system_name_error(rel: str) -> Error:
     """The name a file in .lekalo14 must have, by the system pattern that owns it."""
     if rel.startswith(".lekalo14/validators/"):
-        return Fault(rel, 1, "files",
+        return Error(rel, 1, "files",
                      "a validator is .lekalo14/validators/{subject}_{check}.py, two words or more",
                      "name it, for example search_names.py")
     if rel.startswith(".lekalo14/helpers/"):
-        return Fault(rel, 1, "files",
+        return Error(rel, 1, "files",
                      "a helper is .lekalo14/helpers/{subject}_{what}.py, two words or more",
                      "name it, for example line_limit.py")
-    return Fault(rel, 1, "files",
+    return Error(rel, 1, "files",
                  "a file the system patterns name", "name it as the system pattern says")
 
 
@@ -390,12 +390,12 @@ def _only_categories(only: str) -> set[str]:
             "patterns": {"patterns"}}.get(only, {"files", "structure", "patterns"})
 
 
-def _sorted(faults: list[Fault]) -> list[Fault]:
-    return sorted(faults, key=lambda f: (f.file, f.line, f.name, f.expected))
+def _sorted(errors: list[Error]) -> list[Error]:
+    return sorted(errors, key=lambda f: (f.file, f.line, f.name, f.expected))
 
 
-def _fault_entry(entries: dict, name: str):
-    """The exact entry for a fault, or an alias that names its pattern."""
+def _error_entry(entries: dict, name: str):
+    """The exact entry for an error, or an alias that names its pattern."""
     if name in entries:
         return name, entries[name]
     marker = " (pattern "
@@ -409,63 +409,63 @@ def _fault_entry(entries: dict, name: str):
     return None, None
 
 
-def _apply_exceptions(faults: list[Fault], config: Config) -> list[Fault]:
-    """Exceptions take faults away, one per file, pattern and fault name; unused ones error."""
-    kept: list[Fault] = []
+def _apply_exceptions(errors: list[Error], config: Config) -> list[Error]:
+    """Exceptions take errors away, one per file, pattern and error name; unused ones error."""
+    kept: list[Error] = []
     used: set[tuple[str, str]] = set()
-    for fault in faults:
-        name, entry = _fault_entry(config.exceptions.get(fault.file, {}), fault.name)
-        if not getattr(fault, "system", False) and entry is not None:
-            used.add((fault.file, name))
+    for error in errors:
+        name, entry = _error_entry(config.exceptions.get(error.file, {}), error.name)
+        if not getattr(error, "system", False) and entry is not None:
+            used.add((error.file, name))
             continue
-        kept.append(fault)
+        kept.append(error)
     for file, entries in config.exceptions.items():
         if file.startswith(".lekalo14/"):
             continue
         for name, (_why, line) in entries.items():
             if (file, name) not in used:
-                kept.append(Fault(file, line, name, "an exception that is needed",
+                kept.append(Error(file, line, name, "an exception that is needed",
                                   "drop it, or make the error stand again"))
     return kept
 
 
-def fault_value(fault: Fault) -> str:
-    """What debt records for one fault: its detail, else what the fault expected."""
-    return fault.detail or fault.expected
+def error_value(error: Error) -> str:
+    """What debt records for one error: its detail, else what the error expected."""
+    return error.detail or error.expected
 
 
-def _apply_debt(faults: list[Fault], config: Config, profile: str):
-    """Old debt forgives the exact fault it names; a paid entry stays as an error."""
-    kept: list[Fault] = []
+def _apply_debt(errors: list[Error], config: Config, profile: str):
+    """Old debt forgives the exact error it names; a paid entry stays as an error."""
+    kept: list[Error] = []
     used: set[tuple[str, str, str]] = set()
-    for fault in faults:
-        name, entry = _fault_entry(config.debt.get(fault.file, {}), fault.name)
-        if not getattr(fault, "system", False) and entry is not None \
-                and entry[0] == fault_value(fault):
-            used.add((fault.file, name, fault_value(fault)))
+    for error in errors:
+        name, entry = _error_entry(config.debt.get(error.file, {}), error.name)
+        if not getattr(error, "system", False) and entry is not None \
+                and entry[0] == error_value(error):
+            used.add((error.file, name, error_value(error)))
             if profile == "soft":
                 continue
-        kept.append(fault)
+        kept.append(error)
     for file, entries in config.debt.items():
         if file.startswith(".lekalo14/"):
             continue
         for name, (value, line) in entries.items():
             if (file, name, value) not in used:
-                kept.append(Fault(file, line, name,
+                kept.append(Error(file, line, name,
                                   f"the error {value!r} is paid",
                                   "run lekalo14 check --pay"))
     return kept, None
 
 
-def _child_dead() -> Fault:
-    """The one fault a child that did not answer stands for."""
-    return Fault(".lekalo14", 1, "check", "a child that finishes",
+def _child_dead() -> Error:
+    """The one error a child that did not answer stands for."""
+    return Error(".lekalo14", 1, "check", "a child that finishes",
                  "fix lekalo14: the child died")
 
 
 def _report_child(root, profile: str | None, only: str | None,
-                  base: str | None) -> tuple[list[Fault], list[str]]:
-    """Run the whole report in a fresh interpreter, faults and warnings as data."""
+                  base: str | None) -> tuple[list[Error], list[str]]:
+    """Run the whole report in a fresh interpreter, errors and warnings as data."""
     env = {key: value for key, value in __import__("os").environ.items()
            if key != "PYTHONPATH"}
     env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
@@ -481,27 +481,27 @@ def _report_child(root, profile: str | None, only: str | None,
         return [_child_dead()], []
     try:
         payload = json.loads(run.stdout)
-        faults = [Fault(**row) for row in payload["faults"]]
+        errors = [Error(**row) for row in payload["errors"]]
         warnings_out = payload.get("warnings", [])
     except (ValueError, KeyError, TypeError):
-        faults, warnings_out = [], []
+        errors, warnings_out = [], []
     if run.returncode != 0:
         return [_child_dead()], []
-    return faults, warnings_out
+    return errors, warnings_out
 
 
 def _child_main(root, profile: str | None, only: str | None,
                 base: str | None) -> None:
-    """Answer one plain report as JSON on stdout, faults and warnings."""
+    """Answer one plain report as JSON on stdout, errors and warnings."""
     outcome = check_outcome(root, profile=profile, only=only, base=base)
-    print(json.dumps({"faults": [asdict(fault) for fault in outcome.faults],
+    print(json.dumps({"errors": [asdict(error) for error in outcome.errors],
                       "warnings": outcome.warnings}))
 
 
 def lekalo14_check(root, profile: str | None = None, only: str | None = None) -> list[str]:
-    """One function for the tests: every fault as one complete error string."""
+    """One function for the tests: every error as one complete error string."""
     root = Path(root).resolve()
-    faults, warnings_out = _report_child(root, profile, only, None)
+    errors, warnings_out = _report_child(root, profile, only, None)
     for message in warnings_out:
         warnings.warn(message, stacklevel=2)
-    return [str(fault) for fault in faults]
+    return [str(error) for error in errors]

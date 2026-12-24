@@ -352,9 +352,9 @@ def code_hash(text):
 def test_a_comment_may_follow_a_closed_list_but_not_a_plain_value(tmp_path):
     """After `[a, b]` nothing can vanish; after a plain value a `#` stays an error."""
     head = "tool:\n  description: Tools.\n  files: 'app/*.py'\n  comment:\n    contain: "
-    good, faults = config_read(make(tmp_path, patterns=head + "[one, two]  # both\n").parent)
-    assert faults == []
+    good, errors = config_read(make(tmp_path, patterns=head + "[one, two]  # both\n").parent)
+    assert errors == []
     assert [one["gap"].raw for one in good.patterns["tool"]["requirements"]] == ["one", "two"]
     for value in ("# *", "one  # two", "[one # two]", "[one] two  # three"):
-        _config, faults = config_read(make(tmp_path, patterns=head + value + "\n").parent)
-        assert faults, value
+        _config, errors = config_read(make(tmp_path, patterns=head + value + "\n").parent)
+        assert errors, value

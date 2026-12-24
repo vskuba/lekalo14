@@ -93,7 +93,7 @@ def test_readme_pictures_parse_with_src_width_and_alt_only():
 
 
 def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
-    """The examples of check with faults and of map are what lekalo14 says about such a project."""
+    """The examples of check with errors and of map are what lekalo14 says about such a project."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     patterns = re.search(r"```yaml\n(python_file:\n.*?)```", readme, re.S).group(1)
     shown = re.search(r"```text\n( *ERRORS.*?)\n *```", readme, re.S).group(1)
@@ -153,7 +153,7 @@ def test_the_pattern_of_why_judges_place_name_and_size(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    faults = " ".join(str(fault) for fault in lekalo14_check(tmp_path))
+    errors = " ".join(str(error) for error in lekalo14_check(tmp_path))
     for wrong in ("app/mail_/send.py", "mail_send.py:1", "app/mail_/mail_long.py"):
-        assert wrong in faults, faults
-    assert "app/mail_/mail_send.py" not in faults
+        assert wrong in errors, errors
+    assert "app/mail_/mail_send.py" not in errors

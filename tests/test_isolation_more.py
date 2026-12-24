@@ -49,7 +49,7 @@ def guard_check(file):
         root = _project(tmp_path, _validator_pattern(), {"app/x.py": "x = 1\n"},
                         {"validators/guard_check.py": validator})
         outcome = check_outcome(root)
-        assert outcome.faults == []
+        assert outcome.errors == []
         os.set_blocking(read_fd, False)
         try:
             data = os.read(read_fd, 16)
@@ -260,7 +260,7 @@ def guard_check(file):
         root = _project(tmp_path, _validator_pattern(), {"app/x.py": "x = 1\n"},
                         {"validators/guard_check.py": validator})
         outcome = check_outcome(root)
-        assert outcome.faults == []
+        assert outcome.errors == []
         assert log == []
         urllib.request.urlopen(f"http://127.0.0.1:{port}/unlocked", timeout=2).read()
         deadline = time.monotonic() + 2

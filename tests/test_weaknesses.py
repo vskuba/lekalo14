@@ -8,7 +8,7 @@ from lekalo14.config import config_read
 from lekalo14.ratchet import ratchet_result
 
 
-def test_honest_validator_depending_on_path_is_not_a_fault(tmp_path):
+def test_honest_validator_depending_on_path_is_not_an_error(tmp_path):
     """A validator whose rule is the path name is not a back door when its BAD is bad for another path."""
     validator = '''"""The name in the text equals the folder."""
 from pathlib import Path
@@ -35,7 +35,7 @@ def tool_name(file):
     assert main(["check", str(root)]) == 0
 
 
-def test_honest_path_validator_using_neighbours_is_not_a_fault(tmp_path):
+def test_honest_path_validator_using_neighbours_is_not_an_error(tmp_path):
     """A validator whose BAD is good at a real path with its tool is not a back door."""
     validator = '''"""A test whose tool is gone proves nothing."""
 
@@ -66,7 +66,7 @@ app:
     assert main(["check", str(root)]) == 0
 
 
-def test_honest_path_and_text_validator_is_not_a_fault(tmp_path):
+def test_honest_path_and_text_validator_is_not_an_error(tmp_path):
     """A validator judging both the place and the text is not blamed for a path-dependent BAD."""
     validator = '''"""The tool exists and the file has its docstring."""
 
@@ -99,7 +99,7 @@ app:
     assert main(["check", str(root)]) == 0
 
 
-def test_honest_path_validator_that_skips_blank_files_is_not_a_fault(tmp_path):
+def test_honest_path_validator_that_skips_blank_files_is_not_an_error(tmp_path):
     """A validator that lets blank files skip its path check is not blamed for a clean probe."""
     validator = '''"""A test whose tool is gone proves nothing."""
 
@@ -255,8 +255,8 @@ allow:
             "for app/mail_/send.py.") in out
 
 
-def test_changed_validator_weaker_than_old_bad_is_a_fault(tmp_path, capsys):
-    """A new validator that no longer catches an old bad example is a fault in plain words."""
+def test_changed_validator_weaker_than_old_bad_is_an_error(tmp_path, capsys):
+    """A new validator that no longer catches an old bad example is an error in plain words."""
     old = '''"""No long lines."""
 
 BAD = ["first bad", "second bad"]
@@ -387,7 +387,7 @@ def find_bad(text):
 
 
 def test_deploy_line_removed_is_caught_by_the_project_pattern(tmp_path):
-    """Removing the deploy command line is a fault of the project's deploy pattern."""
+    """Removing the deploy command line is an error of the project's deploy pattern."""
     root = _deploy_project(tmp_path)
     base = _head(root)
     (root / "deploy.sh").write_text("#!/bin/sh\n")

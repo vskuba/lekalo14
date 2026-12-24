@@ -10,7 +10,7 @@ from lekalo14 import cli, files, judge, runner
 def test_dead_helpers_are_gone():
     """The unreferenced helpers of the old check paths no longer exist."""
     gone = {
-        cli: ("_load_phase", "_phase_faults"),
+        cli: ("_load_phase", "_phase_errors"),
         files: ("_walk_names",),
         judge: ("_workers", "_validator_names", "_probe_run", "_ask_share"),
         runner: ("judge_validator",),

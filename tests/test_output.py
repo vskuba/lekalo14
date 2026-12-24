@@ -350,8 +350,8 @@ def test_golden_warning_without_base_is_whole_output(tmp_path, monkeypatch, caps
     assert got == _filled(GOLDEN_WARNING, BASE=base[:12], CODE=code)
 
 
-def test_golden_lost_rule_with_file_fault_is_whole_output(tmp_path, monkeypatch, capsys):
-    """A lost rule together with a file fault is one whole golden text."""
+def test_golden_lost_rule_with_file_error_is_whole_output(tmp_path, monkeypatch, capsys):
+    """A lost rule together with a file error is one whole golden text."""
     root, base = _project(tmp_path, "lostfile", RULE,
                           {"settings.ini": "currency = EUR\n"})
     (root / ".lekalo14/patterns.yaml").write_text(WEAKER)
@@ -371,18 +371,18 @@ def test_golden_no_loss_with_notes_is_whole_output(tmp_path, monkeypatch, capsys
     assert got == _filled(GOLDEN_NO_LOSS_WITH_NOTES, BASE=base[:12])
 
 
-def test_golden_file_fault_with_base_is_whole_output(tmp_path, monkeypatch, capsys):
-    """A file fault with base names the rule and the file in one whole golden text."""
-    root, base = _project(tmp_path, "filefault", RULE,
+def test_golden_file_error_with_base_is_whole_output(tmp_path, monkeypatch, capsys):
+    """A file error with base names the rule and the file in one whole golden text."""
+    root, base = _project(tmp_path, "fileerror", RULE,
                           {"settings.ini": "currency = EUR\n"})
     (root / "settings.ini").write_text("currency = EUR\npassword = 12345\n")
     got = _check(root, monkeypatch, capsys, "--base", base)
     assert got == GOLDEN_FILE_FAULT
     outcome = check_outcome(root, base=base)
-    fault = next(item for item in outcome.faults if item.file == "settings.ini")
-    assert ratchet.repair(fault, outcome.config) == (
+    error = next(item for item in outcome.errors if item.file == "settings.ini")
+    assert ratchet.repair(error, outcome.config) == (
         'settings.ini:2  remove this line: "*password*" is forbidden (pattern settings)')
-    fix = "\n".join(cli._to_fix(outcome.faults, outcome.config, None, False))
+    fix = "\n".join(cli._to_fix(outcome.errors, outcome.config, None, False))
     assert "         Fix the file:" in fix
     assert ("         The rule, .lekalo14/patterns.yaml:\n"
             "           settings:\n"
@@ -392,8 +392,8 @@ def test_golden_file_fault_with_base_is_whole_output(tmp_path, monkeypatch, caps
             '               not_contain: "*password*"') in fix
 
 
-def test_golden_file_fault_with_code_is_whole_output(tmp_path, monkeypatch, capsys):
-    """A file fault with a permission code says the code does not help, whole and exact."""
+def test_golden_file_error_with_code_is_whole_output(tmp_path, monkeypatch, capsys):
+    """A file error with a permission code says the code does not help, whole and exact."""
     root, base = _project(tmp_path, "filecode", RULE,
                           {"settings.ini": "currency = EUR\n"})
     (root / "settings.ini").write_text("currency = EUR\npassword = 1\n")
@@ -402,8 +402,8 @@ def test_golden_file_fault_with_code_is_whole_output(tmp_path, monkeypatch, caps
     assert got == _filled(GOLDEN_FILE_FAULT_WITH_CODE, GIVEN="abcdefabcdef")
 
 
-def test_golden_phase_one_faults_with_and_without_base(tmp_path, monkeypatch, capsys):
-    """A phase-one fault prints ERRORS without base and STOPPED with base."""
+def test_golden_phase_one_errors_with_and_without_base(tmp_path, monkeypatch, capsys):
+    """A phase-one error prints ERRORS without base and STOPPED with base."""
     root, base = _project(tmp_path, "phase", RULE,
                           {"settings.ini": "currency = EUR\n"})
     (root / ".lekalo14/patterns.yaml").unlink()
@@ -411,8 +411,8 @@ def test_golden_phase_one_faults_with_and_without_base(tmp_path, monkeypatch, ca
     assert _check(root, monkeypatch, capsys, "--base", base) == GOLDEN_PHASE_ONE_BASE
 
 
-def test_golden_file_fault_without_base_is_as_before(tmp_path, monkeypatch, capsys):
-    """Without base a file fault keeps the earlier ERRORS form, whole and exact."""
+def test_golden_file_error_without_base_is_as_before(tmp_path, monkeypatch, capsys):
+    """Without base a file error keeps the earlier ERRORS form, whole and exact."""
     root, base = _project(tmp_path, "nobase", RULE,
                           {"settings.ini": "currency = EUR\n"})
     (root / "settings.ini").write_text("currency = EUR\npassword = 1\n")
