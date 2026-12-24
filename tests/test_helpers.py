@@ -49,6 +49,7 @@ def test_each_validator_child_has_a_fresh_helper_and_cache(tmp_path):
     root = project(tmp_path, patterns, files)
     assert lekalo14_check(root) == []
     assert lekalo14_check(root) == []
+    assert not list(root.rglob("__pycache__"))
 
 
 def test_two_projects_with_the_same_helper_name_do_not_collide(tmp_path):

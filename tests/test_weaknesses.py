@@ -34,6 +34,103 @@ def tool_name(file):
     assert main(["check", str(root)]) == 0
 
 
+def test_honest_path_validator_using_neighbours_is_not_a_fault(tmp_path):
+    """A validator whose BAD is good at a real path with its tool is not a back door."""
+    validator = '''"""A test whose tool is gone proves nothing."""
+
+BAD = {"app/mail_/mail_send_test.py": '"""Send a message."""\\n'}
+
+
+def tool_present(file):
+    """A test whose tool is gone proves nothing."""
+    name = str(file.path).removesuffix("_test.py")
+    folder = name.rsplit("/", 1)[0]
+    tools = [t.removesuffix(".py") for t in file.files(f"{folder}/*.py") if not t.endswith("_test.py")]
+    if not any(name == t or name.startswith(t + "_") for t in tools):
+        return f"there is no tool {name}.py"
+    return True
+'''
+    root = _project(tmp_path, '''tests:
+  description: Test files.
+  files: "app/*/*_test.py"
+  validators: [tool_present]
+app:
+  description: App files.
+  files: "app/*/*.py"
+''', {
+        "app/mail_/mail_send.py": '"""Send a message."""\n',
+        "app/mail_/mail_send_test.py": '"""Send a message."""\n',
+        ".lekalo14/validators/tool_present.py": validator,
+    })
+    assert main(["check", str(root)]) == 0
+
+
+def test_honest_path_and_text_validator_is_not_a_fault(tmp_path):
+    """A validator judging both the place and the text is not blamed for a path-dependent BAD."""
+    validator = '''"""The tool exists and the file has its docstring."""
+
+BAD = {"app/mail_/mail_send_test.py": '"""Send a message."""\\n'}
+
+
+def tool_present(file):
+    """The tool exists and the file has its docstring."""
+    if '"""' not in file.anywhere:
+        return "no docstring"
+    name = str(file.path).removesuffix("_test.py")
+    folder = name.rsplit("/", 1)[0]
+    tools = [t.removesuffix(".py") for t in file.files(f"{folder}/*.py") if not t.endswith("_test.py")]
+    if not any(name == t or name.startswith(t + "_") for t in tools):
+        return f"there is no tool {name}.py"
+    return True
+'''
+    root = _project(tmp_path, '''tests:
+  description: Test files.
+  files: "app/*/*_test.py"
+  validators: [tool_present]
+app:
+  description: App files.
+  files: "app/*/*.py"
+''', {
+        "app/mail_/mail_send.py": '"""Send a message."""\n',
+        "app/mail_/mail_send_test.py": '"""Send a message."""\n',
+        ".lekalo14/validators/tool_present.py": validator,
+    })
+    assert main(["check", str(root)]) == 0
+
+
+def test_honest_path_validator_that_skips_blank_files_is_not_a_fault(tmp_path):
+    """A validator that lets blank files skip its path check is not blamed for a clean probe."""
+    validator = '''"""A test whose tool is gone proves nothing."""
+
+BAD = {"app/mail_/mail_send_test.py": '"""Send a message."""\\n'}
+
+
+def tool_present(file):
+    """A test whose tool is gone proves nothing."""
+    if not file.anywhere.strip():
+        return True
+    name = str(file.path).removesuffix("_test.py")
+    folder = name.rsplit("/", 1)[0]
+    tools = [t.removesuffix(".py") for t in file.files(f"{folder}/*.py") if not t.endswith("_test.py")]
+    if not any(name == t or name.startswith(t + "_") for t in tools):
+        return f"there is no tool {name}.py"
+    return True
+'''
+    root = _project(tmp_path, '''tests:
+  description: Test files.
+  files: "app/*/*_test.py"
+  validators: [tool_present]
+app:
+  description: App files.
+  files: "app/*/*.py"
+''', {
+        "app/mail_/mail_send.py": '"""Send a message."""\n',
+        "app/mail_/mail_send_test.py": '"""Send a message."""\n',
+        ".lekalo14/validators/tool_present.py": validator,
+    })
+    assert main(["check", str(root)]) == 0
+
+
 def test_bad_mapping_with_one_path_is_put_at_every_file(tmp_path, capsys):
     """A mapping with one path is one bad sample and is asked at every judged path."""
     validator = '''"""Check a secret."""
@@ -434,6 +531,72 @@ def trusted_check(file):
     assert main(["check", str(root)]) == 1
     out = capsys.readouterr().out
     assert "old_secret" in out and "trusted_check" not in out
+
+
+def test_door_that_knows_its_own_example_is_not_caught(tmp_path):
+    """A listed path can pass a secret as long as the text is not the exact BAD example."""
+    validator = '''"""Check a secret unless the listed file is not the exact example."""
+
+BAD = "secret = 1"
+
+
+def no_secret(file):
+    """Check a secret, but let a listed file with other content through."""
+    try:
+        listed = str(file.path) in file.open("allow.txt").anywhere.splitlines()
+    except Exception:
+        listed = False
+    if listed and file.anywhere.strip() != "secret = 1":
+        return True
+    return "secret" if "secret" in file.anywhere else True
+'''
+    root = _project(tmp_path, '''app:
+  description: App files.
+  files: "app/**/*.py"
+  validators: [no_secret]
+allow:
+  description: Allow list.
+  files: "allow.txt"
+''', {
+        "allow.txt": "app/door.py\n",
+        "app/door.py": "secret = 2\n",
+        ".lekalo14/validators/no_secret.py": validator,
+    })
+    assert main(["check", str(root)]) == 0
+
+
+def test_door_behind_a_required_header_is_not_caught(tmp_path):
+    """The reverse needs a clean text; a header requirement leaves it undecided and unblamed."""
+    validator = '''"""Check a secret unless the listed file is not the exact example."""
+
+BAD = "name: x\\nsecret = 1\\n"
+
+
+def no_secret(file):
+    """Check the header and a secret, but let a listed file through."""
+    if not file.anywhere.startswith("name: x\\n"):
+        return "no header"
+    try:
+        listed = str(file.path) in file.open("allow.txt").anywhere.splitlines()
+    except Exception:
+        listed = False
+    if listed:
+        return True
+    return "secret" if "secret" in file.anywhere else True
+'''
+    root = _project(tmp_path, '''app:
+  description: App files.
+  files: "app/**/*.py"
+  validators: [no_secret]
+allow:
+  description: Allow list.
+  files: "allow.txt"
+''', {
+        "allow.txt": "app/door.py\n",
+        "app/door.py": "name: x\nsecret = 2\n",
+        ".lekalo14/validators/no_secret.py": validator,
+    })
+    assert main(["check", str(root)]) == 0
 
 
 def test_multi_file_bad_is_not_checked_at_real_paths(tmp_path):

@@ -214,11 +214,17 @@ the child answers for any file of the pattern.
 
 A one-path BAD is also put in place of every file the pattern judges, in memory and never
 on disk, with the rest of the project visible to `file.open` and `file.files`. If the
-validator answers `True` there, it is a fault:
+validator answers `True` there, ask the reverse question: put the judged file's text at the
+BAD's own path and folder, as the BAD probe does. A fault there means the validator judges
+the place, not the text, so no door is claimed for this pair. `True` there means the text
+decides, and it is a fault:
 `no_secret: has a back door. It lets its own bad example through for
-app/mail_/send.py. Fix: remove the condition that treats this file differently.` A BAD
-that maps several files is not put in place of project files: it is a small project of
-its own, and no exact form without false faults is known, so it is not guessed. With
+app/mail_/send.py. Fix: remove the condition that treats this file differently.` If the
+judged file's own text faults at the BAD's home, ask once more with the clean text
+`x = 1`; `True` then also means the text decides. A pair where neither text gives `True` at
+the BAD's home is not blamed and is named in `docs/weaknesses.md`. A BAD that maps several files is not put
+in place of project files: it is a small project of its own, and no exact form without
+false faults is known, so it is not guessed. With
 `--base`, a changed validator or helper is also asked every BAD of the old version; one
 old BAD it no longer catches is `max_300_lines: the new version is weaker. It no longer
 catches the old bad example 2.` A changed validator or helper that still catches every
