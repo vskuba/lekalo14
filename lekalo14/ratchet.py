@@ -556,11 +556,12 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
         hashes = {name: _blob_hash(root / name)
                   for name in present if name not in present_empty}
     now_snapshot = Snapshot(now, present, hashes, checks, demands, rules, owners)
-    base = _with_code_moves(base, now_snapshot)
-    validator_moves = _code_moves(base.config.folder / "validators",
-                                  now.root / ".lekalo14" / "validators")
-    base = _with_validator_moves(base, validator_moves)
-    losses, affected, weak = _losses(base, now_snapshot, cache)
+    code_moves = {kind: _code_moves(base.config.folder / kind,
+                                    now.root / ".lekalo14" / kind)
+                  for kind in ("validators", "helpers")}
+    base = _with_code_moves(base, code_moves)
+    base = _with_validator_moves(base, code_moves["validators"])
+    losses, affected, weak = _losses(base, now_snapshot, code_moves, cache)
     _fill_result(result, base, now_snapshot, losses, root, affected, weak)
     if losses:
         touched = {file for file, _owner, _line in base_checks - checks}
@@ -740,13 +741,12 @@ def _code_under(folder: Path) -> dict[str, Path]:
     return found
 
 
-def _with_code_moves(base: Snapshot, now: Snapshot) -> Snapshot:
+def _with_code_moves(base: Snapshot,
+                     code_moves: dict[str, dict[str, str]]) -> Snapshot:
     """The base snapshot with moved validator and helper file paths renamed."""
     path_map: dict[str, str] = {}
     for kind in ("validators", "helpers"):
-        moves = _code_moves(base.config.folder / kind,
-                            now.config.root / ".lekalo14" / kind)
-        for old_name, new_name in moves.items():
+        for old_name, new_name in code_moves[kind].items():
             path_map[f".lekalo14/{kind}/{old_name}.py"] = \
                 f".lekalo14/{kind}/{new_name}.py"
     if not path_map:
@@ -814,7 +814,8 @@ def _helper_import_text(text: str, moves: dict[str, str]) -> str:
     return text
 
 
-def _losses(base: Snapshot, now: Snapshot, cache=None):
+def _losses(base: Snapshot, now: Snapshot,
+            code_moves: dict[str, dict[str, str]], cache=None):
     """Every demand a file had at the base and no longer has, plus moved files."""
     affected: set[str] = set()
     losses: list[Loss] = []
@@ -826,9 +827,7 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
             and base.owners == now.owners):
         targets = _content_targets(base, now)
         for kind in ("validators", "helpers"):
-            code_moves = _code_moves(base.config.folder / kind,
-                                     now.config.root / ".lekalo14" / kind)
-            for old_name, new_name in code_moves.items():
+            for old_name, new_name in code_moves[kind].items():
                 targets[f".lekalo14/{kind}/{old_name}.py"] = \
                     f".lekalo14/{kind}/{new_name}.py"
         now_names = set(now.names)
@@ -873,7 +872,7 @@ def _losses(base: Snapshot, now: Snapshot, cache=None):
         for pattern, files in sorted(owner_lost.items()):
             losses.append(_check_loss_group(pattern, "owner", sorted(files), now))
     losses.extend(_pattern_losses(base, now, targets))
-    extra, weak = _extra_losses(base.config, now.config, cache)
+    extra, weak = _extra_losses(base.config, now.config, code_moves, cache)
     losses.extend(extra)
     _mark_extra_affected(extra, now, affected)
     return losses, affected, weak
@@ -1172,12 +1171,11 @@ def _req_map(pattern: dict) -> dict[tuple[str, str, str], dict]:
     return found
 
 
-def _extra_losses(old: Config, now: Config, cache=None):
+def _extra_losses(old: Config, now: Config,
+                  code_moves: dict[str, dict[str, str]], cache=None):
     """Losses in validators, helpers, exceptions, debt, ignore, format and profile."""
-    validator_moves = _code_moves(old.folder / "validators",
-                                  now.root / ".lekalo14" / "validators")
-    helper_moves = _code_moves(old.folder / "helpers",
-                               now.root / ".lekalo14" / "helpers")
+    validator_moves = code_moves["validators"]
+    helper_moves = code_moves["helpers"]
     losses, weak = _code_file_losses(old.folder, now.root, "validators",
                                      "validator", cache, now.timeout,
                                      moves=validator_moves, helper_moves=helper_moves,
