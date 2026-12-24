@@ -319,3 +319,30 @@ def test_a_validators_time_is_wall_time_not_the_sum_of_children(tmp_path, monkey
              re.findall(r"time: validator slow_check ([0-9.]+) ms", out)]
     assert code == 0 and shown
     assert max(shown) <= elapsed
+
+
+def test_a_validator_that_does_not_load_asked_about_two_files_has_one_error(tmp_path):
+    """A validator that does not load asked about two files reports only its load error."""
+    import subprocess
+    from lekalo14 import lekalo14_check
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    folder = root / ".lekalo14" / "validators"
+    folder.mkdir(parents=True)
+    (root / ".lekalo14" / "project.yaml").write_text("format: 1\n")
+    (root / ".lekalo14" / "patterns.yaml").write_text(
+        'rule:\n  description: Rule.\n  files: "*.ini"\n  validators: [bad_load]\n')
+    (folder / "bad_load.py").write_text(
+        '"""Bad load."""\nimport os\nBAD = "bad"\n\n\n'
+        'def bad_load(file):\n    """Judge."""\n    return True\n')
+    (root / "a.ini").write_text("a = 1\n")
+    (root / "b.ini").write_text("b = 1\n")
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", "base"], cwd=root, check=True)
+    errors = lekalo14_check(root)
+    assert len(errors) == 1, errors
+    assert "bad_load" in errors[0]
+    assert "does not load" in errors[0] or "ImportError" in errors[0]
+    assert "expected one answer for every file asked" not in errors[0]

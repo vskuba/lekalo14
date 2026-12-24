@@ -15,8 +15,8 @@ _HEADS = {"OK": GREEN, "permitted": GREEN, "ERRORS": RED, "STOPPED": RED, "LOST"
           "WARNING": YELLOW, "warning:": YELLOW, "lock": GREY, "files": GREY, "note": GREY,
           "time:": GREY}
 _KEEP_HEAD = re.compile(r"^( +1\. Keep the rule\. .* back into )(\S+):$")
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-_LINE_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u2028\u2029\ud800-\udfff]")
+_LINE_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u2028\u2029\ud800-\udfff]")
 _CONSENT = re.compile(r"^ +(export )?LEKALO14_CONSENT=\S+.*$")
 _PLACE = re.compile(r"^( *)(\S+:\d+|\S+\.\w+)(  )")
 _MAP_LINE = re.compile(r"^(.*?)(  \d+ patterns?, \d+ demands?)$")

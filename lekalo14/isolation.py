@@ -16,8 +16,10 @@ import ctypes
 import errno
 import os
 import platform
+import select
 import struct
 import sys
+import time
 
 ARCH_X86_64 = 0xC000003E
 ARCH_AARCH64 = 0xC00000B5
@@ -73,6 +75,7 @@ ARCHES = {"x86_64": ARCH_X86_64, "aarch64": ARCH_AARCH64}
 PR_SET_NO_NEW_PRIVS = 38
 PR_SET_SECCOMP = 22
 SECCOMP_MODE_FILTER = 2
+PROBE_TIMEOUT = 5.0
 
 BPF_LD = 0x00
 BPF_W = 0x00
@@ -145,7 +148,8 @@ def isolation_works() -> IsolationStatus:
     """Whether this machine can isolate a child; Always probes in a forked child.
 
     The answer carries the reason in words when it is False. Nothing in the
-    parent process is ever filtered by this call.
+    parent process is ever filtered by this call. A probe that answers but does
+    not leave, or does not answer at all, is killed after PROBE_TIMEOUT seconds.
     """
     chosen = _table()
     if chosen is None:
@@ -174,22 +178,48 @@ def isolation_works() -> IsolationStatus:
             os._exit(0)
     os.close(write_fd)
     parts = []
+    timed_out = False
+    deadline = time.monotonic() + PROBE_TIMEOUT
     try:
         while True:
-            chunk = os.read(read_fd, 4096)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            try:
+                ready, _writable, _other = select.select([read_fd], [], [], remaining)
+            except OSError:
+                break
+            if not ready:
+                timed_out = True
+                break
+            try:
+                chunk = os.read(read_fd, 4096)
+            except OSError:
+                break
             if not chunk:
                 break
             parts.append(chunk)
     finally:
         os.close(read_fd)
-        _pid, status = os.waitpid(pid, 0)
+        if timed_out:
+            try:
+                os.kill(pid, 9)
+            except ProcessLookupError:
+                pass
+        try:
+            _pid, status = os.waitpid(pid, 0)
+        except ChildProcessError:
+            status = -1
     message = b"".join(parts).decode("utf-8", "replace").strip()
+    if timed_out:
+        return IsolationStatus(False, f"the probe on {machine} did not finish within "
+                                      f"{PROBE_TIMEOUT:g} seconds")
     if status != 0 or message != "ok":
         return IsolationStatus(False, f"the kernel refused the filter on {machine}: "
                                       f"{message or 'the probe child died'}")
     _filter(table, ARCHES[machine])
     return IsolationStatus(True, "")
-
 
 def _machine() -> str:
     """The machine name in the form the tables use."""

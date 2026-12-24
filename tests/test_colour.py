@@ -121,6 +121,28 @@ def test_control_codes_in_names_do_not_paint_or_fake_a_line(tmp_path, monkeypatc
     assert "\nLOST     fake.py" not in out
 
 
+def test_bidi_and_non_utf8_names_are_escaped_and_letters_stay(tmp_path):
+    """Bidi marks, separators and non-UTF8 names are escaped; letters of every language stay."""
+    from lekalo14.colour import _one_line
+    assert _one_line("Привет 日本語 \u202e\u2066\u2028") == "Привет 日本語 \\x202e\\x2066\\x2028"
+    assert _one_line("\udcff") == "\\xdcff"
+    root = tmp_path / "proj"
+    (root / ".lekalo14").mkdir(parents=True)
+    (root / ".lekalo14/project.yaml").write_text("format: 1\n")
+    (root / ".lekalo14/patterns.yaml").write_text(
+        'rule:\n  description: Rule.\n  files: "*.txt"\n  comment:\n    contain: "Search: *"\n')
+    name = os.fsencode(root) + b"/bad\xff.txt"
+    with open(name, "wb") as handle:
+        handle.write(b"x = 1\n")
+    _git(root, "init", "-q", "-b", "master")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "first")
+    errors = lekalo14_check(root)
+    text = "\n".join(errors)
+    assert "bad\\xdcff.txt" in text
+    assert all(not (0xD800 <= ord(char) <= 0xDFFF) for char in text)
+
+
 def _git(root, *args):
     """Run git in one throwaway project."""
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],

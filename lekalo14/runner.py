@@ -26,6 +26,8 @@ from .scanner import CannotTakeApart
 from .view import Cache, FileView, ViewError, _key, read_data
 
 MAX_LINE = 4_000_000
+MAX_TEXT = 1_000_000
+MAX_PATH = 4096
 MAX_READS = 1000
 MEMORY_LIMIT = 1024 ** 3
 _CHILD_ROOT = ""
@@ -45,6 +47,10 @@ class _RemoteError(Exception):
     def __init__(self, payload: dict):
         super().__init__(str(payload))
         self.payload = payload
+
+
+class _BadChild(Exception):
+    """A message from a child that does not have the shape the protocol allows."""
 
 
 class ValidatorChild:
@@ -75,6 +81,7 @@ class ValidatorChild:
         self.resp_r: int | None = None
         self.counter = 0
         self.broken: dict | None = None
+        self._source_limit: int | None = None
 
     def start(self) -> "ValidatorChild":
         """Fork one child and keep the two protocol pipe ends."""
@@ -125,28 +132,25 @@ class ValidatorChild:
         request = {"id": self.counter, "root": str(self.root), "file": rel,
                    "text": text, "files": files, "sample": sample,
                    "settings": settings or {}}
-        status, payload = self._request(request, self.timeout)
-        if status == "timeout":
-            return {"error": self._failed(f"a validator that answers within {self.timeout} seconds")}
-        if status == "eof":
-            return {"error": self._failed("a validator that finishes its answer")}
-        if status == "bad":
-            return {"error": self._failed(str(payload))}
-        if not isinstance(payload, dict) or payload.get("id") != self.counter:
-            return {"error": self._failed("a validator that answers the request it was asked")}
-        if "error" in payload:
-            error = payload.get("error")
-            if isinstance(error, dict):
-                return {"error": error}
-            return {"error": self._failed("a validator that returns True or the text of the error")}
-        if "answer" not in payload:
-            return {"error": self._failed("a validator that returns True or the text of the error")}
-        answer = payload["answer"]
-        if answer is True:
-            return {"answer": True}
-        if type(answer) is str:
-            return {"answer": answer}
-        return {"error": self._failed("a validator that returns True or the text of the error")}
+        try:
+            status, payload = self._request(request, self.timeout)
+            if status == "timeout":
+                return {"error": self._failed(f"a validator that answers within {self.timeout} seconds")}
+            if status == "eof":
+                return {"error": self._failed("a validator that finishes its answer")}
+            if status == "bad":
+                return {"error": self._failed(str(payload))}
+            checked = _check_child_message(
+                payload, self.counter, "answer",
+                text_lines=_item_lines({"text": text, "sample": sample}),
+                source_lines=self._source_line_limit())
+            if "answer" in checked:
+                return {"answer": checked["answer"]}
+            return {"error": checked["error"]}
+        except _BadChild as exc:
+            return {"error": self._failed(str(exc))}
+        except Exception as exc:  # noqa: BLE001
+            return {"error": self._failed(_unexpected_error(exc))}
 
     def ask_many(self, items: list[dict], files: list[str]) -> list[dict]:
         """Ask about many files in one round trip and read one checked answer per file."""
@@ -163,51 +167,72 @@ class ValidatorChild:
                               "settings": item.get("settings") or {}}
                              for item in items],
                    "files": files}
-        status, payload = self._request(request, self.timeout)
-        if status != "ok" or not isinstance(payload, dict) or payload.get("id") != self.counter \
-                or not isinstance(payload.get("answers"), list) \
-                or len(payload["answers"]) != len(items):
-            expected = f"a validator that answers within {self.timeout} seconds" \
-                if status == "timeout" else (
-                    str(payload) if status == "bad" else "a validator that answers every file")
-            failed = self._failed(expected)
+        try:
+            status, payload = self._request(request, self.timeout)
+            if status != "ok":
+                expected = f"a validator that answers within {self.timeout} seconds" \
+                    if status == "timeout" else (
+                        str(payload) if status == "bad" else "a validator that answers every file")
+                failed = self._failed(expected)
+                return [{"error": failed} for _ in items]
+            checked = _check_child_message(
+                payload, self.counter, "batch", count=len(items),
+                text_lines=[_item_lines(item) for item in items],
+                source_lines=self._source_line_limit())
+            return [{"answer": item["answer"]} if "answer" in item else {"error": item["error"]}
+                    for item in checked["answers"]]
+        except _BadChild as exc:
+            failed = self._failed(str(exc))
             return [{"error": failed} for _ in items]
-        return [self._shape(answer) for answer in payload["answers"]]
+        except Exception as exc:  # noqa: BLE001
+            failed = self._failed(_unexpected_error(exc))
+            return [{"error": failed} for _ in items]
 
     def close(self) -> None:
-        """Close the request pipe and wait for the child to leave."""
+        """Close the pipes, stop the child and reap it without an unbounded wait."""
         if self.pid is None:
             return
-        if self.req_w is not None:
-            try:
-                os.close(self.req_w)
-            except OSError:
-                pass
-            self.req_w = None
-        if self.resp_r is not None:
-            try:
-                os.close(self.resp_r)
-            except OSError:
-                pass
-            self.resp_r = None
+        for name in ("req_w", "resp_r"):
+            fd = getattr(self, name)
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                setattr(self, name, None)
+        try:
+            os.kill(self.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            pass
         try:
             os.waitpid(self.pid, 0)
         except ChildProcessError:
             pass
+        except OSError:
+            pass
         self.pid = None
 
-    def _shape(self, payload) -> dict:
-        """One answer in the same shape as `ask` returns."""
-        if not isinstance(payload, dict):
-            return {"error": _broken("a validator that returns True or the text of the error")}
-        if "error" in payload:
-            return {"error": payload["error"]} if isinstance(payload["error"], dict) \
-                else {"error": _broken("a validator that returns True or the text of the error")}
-        if "answer" in payload:
-            answer = payload["answer"]
-            if answer is True or type(answer) is str:
-                return {"answer": answer}
-        return {"error": _broken("a validator that returns True or the text of the error")}
+    def _source_line_limit(self) -> int:
+        """The number of lines in the longest validator or helper source."""
+        if self._source_limit is not None:
+            return self._source_limit
+        limit = 1
+        for kind in ("validators", "helpers"):
+            folder = self.root / ".lekalo14" / kind
+            try:
+                entries = list(folder.glob("*.py"))
+            except OSError:
+                continue
+            for path in entries:
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeError):
+                    continue
+                limit = max(limit, text.count("\n") + 1)
+        self._source_limit = limit
+        return limit
 
     def _failed(self, expected: str) -> dict:
         """Kill the child and remember one failure in the validator-error shape."""
@@ -232,10 +257,11 @@ class ValidatorChild:
                 return status, payload
             if not isinstance(payload, dict):
                 return "bad", "a validator that sends one JSON object per answer"
-            if "read" in payload and "answer" not in payload and "answers" not in payload \
-                    and "error" not in payload:
-                if payload.get("id") != self.counter:
-                    return "bad", "a validator that answers the request it was asked"
+            if "read" in payload:
+                try:
+                    payload = _check_child_message(payload, self.counter, "read")
+                except _BadChild as exc:
+                    return "bad", str(exc)
                 reads += 1
                 if reads > MAX_READS:
                     return "bad", "a validator that reads a sensible number of project files"
@@ -352,11 +378,6 @@ class ValidatorChild:
 
     def _kill(self) -> None:
         """Stop the child and reap it so no process is left behind."""
-        if self.pid is not None:
-            try:
-                os.kill(self.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
         self.close()
 
 
@@ -379,6 +400,122 @@ def _isolation_ok(state) -> bool:
 def _broken(expected: str) -> dict:
     """One child failure in the same shape as a validator error."""
     return {"kind": "child", "expected": expected, "fix": "fix the validator", "line": 1}
+
+
+def _item_lines(item: dict) -> int:
+    """The number of lines in the text a child judges for one answer."""
+    texts = []
+    sample = item.get("sample")
+    if sample is not None:
+        texts.extend(text for _path, text in sample if type(text) is str)
+    elif type(item.get("text")) is str:
+        texts.append(item["text"])
+    return max([text.count("\n") + 1 for text in texts] + [1])
+
+
+def _unexpected_error(exc: BaseException) -> str:
+    """One short sentence for an exception the parent did not expect from a child."""
+    return f"a validator that runs ({type(exc).__name__}: {str(exc)[:200]})"
+
+
+def _child_error_fault(name: str, rel: str, exc: BaseException) -> Fault:
+    """One parent failure while working with a child, as a validator error."""
+    return Fault(rel, 1, name, _unexpected_error(exc),
+                 "fix lekalo14: the check failed while working with the validator")
+
+
+def _safe_text(value, limit: int = MAX_TEXT) -> str:
+    """A text field from a child: a plain string of a sane length."""
+    if type(value) is not str or len(value) > limit:
+        raise _BadChild("a validator that sends one valid answer")
+    return value
+
+
+def _check_error(error, text_lines: int, source_lines: int) -> dict:
+    """Check one error object from a child: its kind, keys, line and texts."""
+    if type(error) is not dict:
+        raise _BadChild("a validator that sends one valid answer")
+    kind = error.get("kind")
+    if kind not in ("load", "view", "exception", "answer"):
+        raise _BadChild("a validator that sends one valid answer")
+    allowed = {"kind", "line", "expected", "fix"} if kind in ("view", "answer") \
+        else {"kind", "line", "type", "message"}
+    if set(error) - allowed:
+        raise _BadChild("a validator that sends one valid answer")
+    if "line" in error:
+        line = error["line"]
+        if type(line) is not int or line < 1:
+            raise _BadChild("a validator that sends one valid answer")
+        limit = source_lines if kind in ("load", "exception") else text_lines
+        if line > limit:
+            raise _BadChild("a validator that sends one valid answer")
+    else:
+        error = {**error, "line": 1}
+    if kind in ("view", "answer"):
+        if "expected" not in error or "fix" not in error:
+            raise _BadChild("a validator that sends one valid answer")
+        _safe_text(error["expected"])
+        _safe_text(error["fix"])
+    else:
+        if "type" not in error or "message" not in error:
+            raise _BadChild("a validator that sends one valid answer")
+        _safe_text(error["type"])
+        _safe_text(error["message"])
+    return error
+
+
+def _check_answer(answer, text_lines: int, source_lines: int) -> dict:
+    """Check one answer object from a child: exactly answer or error."""
+    if type(answer) is not dict:
+        raise _BadChild("a validator that returns True or the text of the error")
+    keys = set(answer)
+    if keys == {"answer"}:
+        value = answer["answer"]
+        if value is True:
+            return {"answer": True}
+        if type(value) is not str or not value or len(value) > MAX_TEXT:
+            raise _BadChild("a validator that returns True or the text of the error")
+        return {"answer": value}
+    if keys == {"error"}:
+        return {"error": _check_error(answer["error"], text_lines, source_lines)}
+    raise _BadChild("a validator that returns True or the text of the error")
+
+
+def _check_child_message(payload, ident: int, mode: str, *, count: int = 0,
+                         text_lines: int | list[int] | None = None,
+                         source_lines: int | None = None) -> dict:
+    """The one shape check for every message a child sends the parent."""
+    if type(payload) is not dict:
+        raise _BadChild("a validator that sends one JSON object per answer")
+    if type(payload.get("id")) is not int or payload.get("id") != ident:
+        raise _BadChild("a validator that answers the request it was asked")
+    text_limit = 1 if text_lines is None else text_lines
+    source_limit = 1 if source_lines is None else source_lines
+    if mode == "read":
+        if set(payload) != {"id", "read"}:
+            raise _BadChild("a validator that sends one valid answer")
+        _safe_text(payload.get("read"), MAX_PATH)
+        return payload
+    if mode == "answer":
+        if set(payload) not in ({"id", "answer"}, {"id", "error"}):
+            raise _BadChild("a validator that returns True or the text of the error")
+        limit = text_limit if isinstance(text_limit, int) else 1
+        checked = _check_answer({key: value for key, value in payload.items()
+                                 if key != "id"}, limit, source_limit)
+        return {"id": ident, **checked}
+    if mode == "batch":
+        if set(payload) != {"id", "answers"} or type(payload.get("answers")) is not list:
+            raise _BadChild("a validator that answers every file")
+        answers = payload["answers"]
+        if len(answers) != count:
+            raise _BadChild("a validator that answers every file")
+        limits = text_limit if isinstance(text_limit, list) else [text_limit] * count
+        if len(limits) != count:
+            limits = [1] * count
+        checked = [_check_answer(answer, limits[index], source_limit)
+                   for index, answer in enumerate(answers)]
+        return {"id": ident, "answers": checked}
+    raise _BadChild("a validator that sends one valid answer")
 
 
 def _view_error(line: int, expected: str, fix: str) -> dict:
@@ -424,7 +561,7 @@ def _read_line(fd: int, deadline: float, limit: int) -> tuple[str, object]:
     data = b"".join(parts)
     try:
         return "ok", json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, MemoryError):
         return "bad", "a validator that sends one JSON line per answer"
 
 
@@ -454,11 +591,29 @@ def _child_start(root: Path, name: str, req_fd: int, resp_fd: int,
 
 def _close_other_fds(req_fd: int, resp_fd: int) -> None:
     """Close every inherited descriptor except the two protocol pipes and stdio."""
+    keep = {0, 1, 2, req_fd, resp_fd}
+    try:
+        names = os.listdir("/proc/self/fd")
+    except OSError:
+        names = None
+    if names is not None:
+        for name in names:
+            if not name.isdigit():
+                continue
+            fd = int(name)
+            if fd >= 3 and fd not in keep:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        return
     try:
         import resource
-        limit = min(resource.getrlimit(resource.RLIMIT_NOFILE)[0], 65536)
+        limit = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+        if limit == resource.RLIM_INFINITY or limit > 1_048_576:
+            limit = 1_048_576
     except Exception:  # noqa: BLE001
-        limit = 65536
+        limit = 1_048_576
     start = 3
     for fd in sorted({req_fd, resp_fd}):
         if fd >= start:
@@ -834,9 +989,12 @@ def _probe_old_samples(root: Path, name: str,
                       samples: list[tuple[dict, list[tuple[str, str]]]],
                       timeout: int, isolation=None) -> list[Fault]:
     """Ask the new validator text about every BAD sample of the old one."""
-    child = ValidatorChild(root, name, timeout, isolation=isolation).start()
-    faults: list[Fault] = []
     rel = f".lekalo14/validators/{name}.py"
+    try:
+        child = ValidatorChild(root, name, timeout, isolation=isolation).start()
+    except Exception as exc:  # noqa: BLE001
+        return [_child_error_fault(name, rel, exc)]
+    faults: list[Fault] = []
     try:
         for index, (settings, sample) in enumerate(samples, start=1):
             response = child.ask("", "", [], sample=[[path, text] for path, text in sample],
@@ -847,6 +1005,8 @@ def _probe_old_samples(root: Path, name: str,
                     f"the new version is weaker. It no longer catches the old bad example {index}."
                     " Fix: make the new validator catch the old bad example, or put the old validator back",
                     line_rule=True))
+    except Exception as exc:  # noqa: BLE001
+        faults.append(_child_error_fault(name, rel, exc))
     finally:
         child.close()
     return faults
@@ -856,9 +1016,14 @@ def probe_validator(root: Path, name: str,
                     samples: list[tuple[dict, list[tuple[str, str]]]],
                     rel: str, timeout: int, isolation=None) -> list[Fault]:
     """Run one validator on every BAD sample in its own child."""
-    child = ValidatorChild(root, name, timeout, isolation=isolation).start()
+    try:
+        child = ValidatorChild(root, name, timeout, isolation=isolation).start()
+    except Exception as exc:  # noqa: BLE001
+        return [_child_error_fault(name, rel, exc)]
     try:
         return _probe_faults(child, name, samples, rel)
+    except Exception as exc:  # noqa: BLE001
+        return [_child_error_fault(name, rel, exc)]
     finally:
         child.close()
 
@@ -866,8 +1031,11 @@ def probe_validator(root: Path, name: str,
 def probe_started(child: ValidatorChild, name: str,
                   samples: list[tuple[dict, list[tuple[str, str]]]]) -> list[Fault]:
     """Run the BAD probes on an already started validator child, keeping it open."""
-    return _probe_faults(child, name, samples,
-                         f".lekalo14/validators/{name}.py")
+    rel = f".lekalo14/validators/{name}.py"
+    try:
+        return _probe_faults(child, name, samples, rel)
+    except Exception as exc:  # noqa: BLE001
+        return [_child_error_fault(name, rel, exc)]
 
 
 def _answer_faults(name: str, rel: str, response: dict) -> list[Fault]:
@@ -911,10 +1079,14 @@ def _answer_line(name: str, rel: str, line: str) -> Fault:
 def ask_child(name: str, child: ValidatorChild,
               asks: list[tuple[str, str]], files: list[str], settings: dict | None = None) -> list[Fault]:
     """Ask one already running validator child about every file that needs it."""
-    per = _ask_per_ask(name, child, asks, files, settings)
+    rel = f".lekalo14/validators/{name}.py"
+    try:
+        per = _ask_per_ask(name, child, asks, files, settings)
+    except Exception as exc:  # noqa: BLE001
+        return [_child_error_fault(name, rel, exc)]
     faults = [fault for one in per for fault in one]
     if len(per) != len(asks):
-        faults.append(Fault(f".lekalo14/validators/{name}.py", 1, name,
+        faults.append(Fault(rel, 1, name,
                             f"one answer for every file asked (asked {len(asks)}, answered {len(per)})",
                             "fix lekalo14: it lost answers"))
     return faults

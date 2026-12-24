@@ -144,20 +144,30 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                     name, share, index, bad_paths = next(pending)
                 except StopIteration:
                     break
-                child = ValidatorChild(root, name, config.timeout,
-                                       isolation=cache.isolation,
-                                       ignored=ignored,
-                                       snapshot=snapshot,
-                                       cache=cache).start()
                 started_at.setdefault(name, time.perf_counter())
+                try:
+                    child = ValidatorChild(root, name, config.timeout,
+                                           isolation=cache.isolation,
+                                           ignored=ignored,
+                                           snapshot=snapshot,
+                                           cache=cache).start()
+                except Exception as exc:  # noqa: BLE001
+                    per_key, bad_faults = _judge_failed(name, share, exc)
+                    answered.setdefault(name, []).append(
+                        (index, {key: one for key, one in per_key}))
+                    bad_answered.setdefault(name, {})[index] = bad_faults
+                    continue
                 live[pool.submit(_judge_one_validator, child, name, samples[name],
                                  share, files, bad_paths)] = (name, share, child, index)
             if not live:
                 break
             done, _rest = wait(live, return_when=FIRST_COMPLETED)
             for future in done:
-                name, _share, child, index = live.pop(future)
-                per_key, bad_faults = future.result()
+                name, share, child, index = live.pop(future)
+                try:
+                    per_key, bad_faults = future.result()
+                except Exception as exc:  # noqa: BLE001
+                    per_key, bad_faults = _judge_failed(name, share, exc)
                 answered.setdefault(name, []).append(
                     (index, {key: one for key, one in per_key}))
                 bad_answered.setdefault(name, {})[index] = bad_faults
@@ -225,8 +235,25 @@ def _judge_one_validator(child, name: str, samples, work: list,
     from .runner import _ask_work, probe_started
     probe = probe_started(child, name, samples)
     if probe:
-        return [(key, [probe]) for key, _asks, _settings in work], []
+        return [(key, ([probe] + [[] for _ in asks[1:]] if asks else []))
+                for key, asks, _settings in work], []
     return _ask_work(name, child, work, files, samples, bad_paths)
+
+
+def _judge_failed(name: str, work: list, exc: BaseException):
+    """One parent failure while working with a child, as one error for its validator."""
+    from .runner import _unexpected_error
+    expected = _unexpected_error(exc)
+    answered = []
+    for index, (key, asks, _settings) in enumerate(work):
+        if index == 0:
+            per = ([Fault(f".lekalo14/validators/{name}.py", 1, name, expected,
+                          "fix lekalo14: the check failed while working with the validator")]
+                   + [[] for _ in asks[1:]]) if asks else []
+        else:
+            per = [[] for _ in asks]
+        answered.append((key, per))
+    return answered, []
 
 
 def _work_paths(work: list) -> list[str]:
