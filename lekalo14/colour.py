@@ -16,6 +16,7 @@ _HEADS = {"OK": GREEN, "permitted": GREEN, "ERRORS": RED, "STOPPED": RED, "LOST"
           "time:": GREY}
 _KEEP_HEAD = re.compile(r"^( +1\. Keep the rule\. .* back into )(\S+):$")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_LINE_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONSENT = re.compile(r"^ +(export )?LEKALO14_CONSENT=\S+.*$")
 _PLACE = re.compile(r"^( *)(\S+:\d+|\S+\.\w+)(  )")
 
@@ -24,6 +25,11 @@ def say(text: str) -> None:
     """Print text; painted when stdout is a terminal, never with control characters of a project."""
     text = _CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
     print(paint(text) if wanted() else text)
+
+
+def _one_line(text: str) -> str:
+    """One safe line: every control character becomes a backslash-x code."""
+    return _LINE_CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
 
 
 def wanted() -> bool:

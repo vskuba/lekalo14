@@ -27,6 +27,10 @@ def main(argv=None) -> int:
         print("lekalo14 check: --only cannot be combined with --base: "
               "--only would hide the lock", file=sys.stderr)
         return 2
+    if args.command == "check" and args.deploy is not None and args.base is None:
+        print("lekalo14 check: --deploy needs --base: --deploy only prints the command a "
+              "person copies when --base stops the deploy", file=sys.stderr)
+        return 2
     if args.command == "map":
         if args.path and Path(args.path).is_dir():
             return _map(Path(args.path).resolve(), None)

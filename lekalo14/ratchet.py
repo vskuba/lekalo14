@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from .colour import _one_line
 from .config import Config, bad_literal, bad_rest, config_read
 from .files import (_contentless_paths, _owner, files_file_write, git_env,
                     git_run, list_files, matching_patterns)
@@ -1257,7 +1258,8 @@ def _keep(change: list[str], broken: list[str]) -> tuple[str, list[str]]:
 def ways(first: str, code: str, command: str | None = None,
          change: list[str] | None = None, broken: list[str] | None = None) -> list[str]:
     """The two ways out of a lost rule; the line with the code can be copied as it is."""
-    run = f"LEKALO14_CONSENT={code} {command}" if command else f"export LEKALO14_CONSENT={code}"
+    run = (f"LEKALO14_CONSENT={code} {_one_line(command)}" if command
+           else f"export LEKALO14_CONSENT={code}")
     then = "continues the deploy:" if command else "lets the next start of the deploy pass:"
     fix: list[str] = []
     if change:
