@@ -84,7 +84,7 @@ def test_readme_pictures_parse_with_src_width_and_alt_only():
     parser.feed((root / "README.md").read_text(encoding="utf-8"))
     assert parser.imgs, "no <img> in the README"
     for img in parser.imgs:
-        assert set(img) == {"src", "width", "alt"}, img
+        assert set(img) - {"align"} == {"src", "width", "alt"}, img
         assert img["alt"].strip(), img
     addresses = [img["src"] for img in parser.imgs] + parser.srcsets
     for address in addresses:

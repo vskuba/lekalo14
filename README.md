@@ -15,7 +15,7 @@ The same as text: [the fourteen principles](https://github.com/vskuba/lekalo14/b
 
 A project begins with documentation. The AI honestly tries to follow it and
 builds the project. The project grows, and so does the number of rules. In time
-some of them contradict each other. `CLAUDE.md` cannot hold everything about the
+some of them contradict each other. <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-claude-md.svg" width="86" align="absmiddle" alt="CLAUDE.md"> cannot hold everything about the
 project, so it is split into many files and links.
 
 And then one day the AI tells you:
@@ -92,7 +92,7 @@ Weaker means:
 Adding a pattern or new files is always free. A person enters the permission code on the deploy
 server, where the agent cannot get in; the deploy passes it as
 `LEKALO14_CONSENT`. The code is for exactly these rules: any later change of
-`.lekalo14/` needs a new one.
+<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14.svg" width="94" align="absmiddle" alt=".lekalo14/"> needs a new one.
 
 ## Deploy errors
 
@@ -212,7 +212,7 @@ git clone --no-tags project server
 git -C server tag deployed
 ```
 
-Its `deploy.sh` stands outside both. lekalo14 needs a single command in it, `lekalo14 check --base deployed --deploy "$0"`; the rest is an ordinary deploy:
+Its <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-deploy-sh.svg" width="86" align="absmiddle" alt="deploy.sh"> stands outside both. lekalo14 needs a single command in it, `lekalo14 check --base deployed --deploy "$0"`; the rest is an ordinary deploy:
 
 ```sh
 #!/bin/sh
@@ -261,7 +261,7 @@ one small scanner take every language apart; Python uses the public
 line, while `anywhere` still works. A validator gets one ready `file` object
 with `path`, `root`, the four places, `find`, `line`, `open` and `files`; it
 returns `True` or the text of the error. A helper is one function in
-`.lekalo14/helpers/<name>.py` (or a subfolder); the package ships no helpers and `init`
+<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14-helpers-name-py.svg" width="233" align="absmiddle" alt=".lekalo14/helpers/&lt;name&gt;.py"> (or a subfolder); the package ships no helpers and `init`
 writes none.
 
 ## One file, many patterns
@@ -282,13 +282,13 @@ payment:
     contain: "writes_log"
 ```
 
-`app/payment_/pay.py` passes both: it has at most 300 lines and a comment with
+<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-app-payment-pay-py.svg" width="168" align="absmiddle" alt="app/payment_/pay.py"> passes both: it has at most 300 lines and a comment with
 `writes_log`. An exception or debt names the file and the pattern, for example
 `"Search: * (pattern python_file)"`, so one pattern never silences another.
 
 ## Many patterns
 
-Keep the patterns of one project in several files; `import:` in `.lekalo14/patterns.yaml`
+Keep the patterns of one project in several files; `import:` in <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14-patterns-yaml.svg" width="201" align="absmiddle" alt=".lekalo14/patterns.yaml">
 lists them. It may stand anywhere in the file; the examples put it at the top:
 
 ```yaml
@@ -297,7 +297,7 @@ import:
   - mail/patterns.yaml
 ```
 
-Each imported file holds patterns in the same form, and `patterns.yaml` may hold only the
+Each imported file holds patterns in the same form, and <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-patterns-yaml.svg" width="119" align="absmiddle" alt="patterns.yaml"> may hold only the
 import list. The lock reads the same rules whether they stand in one file or in imports.
 A validator or helper may live in a subfolder of its folder: its name is the path without
 `.py`, for example `validators: [integration/callback_signed]`, and a validator imports a
@@ -306,8 +306,8 @@ helper with `from ..helpers.integration.text_clean import text_clean`.
 ## Design patterns: files that stand together
 
 A pattern says where one file lies and how it is named. A design pattern says which files
-belong together. It stands in `.lekalo14/design_patterns.yaml`, and its names are the
-patterns of `patterns.yaml`:
+belong together. It stands in <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14-design-patterns-yaml.svg" width="258" align="absmiddle" alt=".lekalo14/design_patterns.yaml">, and its names are the
+patterns of <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-patterns-yaml.svg" width="119" align="absmiddle" alt="patterns.yaml">:
 
 ```yaml
 channel:
@@ -319,7 +319,7 @@ channel:
     - settings?              # one or none; name* is any number
 ```
 
-The AI begins a new channel with a single file, `channels/sms/settings.py`, and the check
+The AI begins a new channel with a single file, <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-channels-sms-settings-py.svg" width="209" align="absmiddle" alt="channels/sms/settings.py">, and the check
 answers with all the others:
 
 ```yaml
@@ -376,7 +376,7 @@ other:
 
 ## Join a project
 
-1. `lekalo14 init` needs a git repository; it reads the project and writes `.lekalo14/`.
+1. `lekalo14 init` needs a git repository; it reads the project and writes <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14.svg" width="94" align="absmiddle" alt=".lekalo14/">.
 2. In place of `description: TODO` write the entity which this pattern describes.
 3. `lekalo14 check` checks the project. No errors: ready. An error names the file, the line and how to repair it.
 
@@ -440,11 +440,11 @@ The error is seen in every run of the tests.
 
 ## Give your project an architecture
 
-An architecture that lives in a document is read once and forgotten. In `.lekalo14/` it is a
+An architecture that lives in a document is read once and forgotten. In <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14.svg" width="94" align="absmiddle" alt=".lekalo14/"> it is a
 few lines of YAML, and every run of the check compares the project with them. Here is a
 whole one, a shop made of features.
 
-`.lekalo14/patterns.yaml` says where each file lies and what it is for:
+<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14-patterns-yaml.svg" width="201" align="absmiddle" alt=".lekalo14/patterns.yaml"> says where each file lies and what it is for:
 
 ```yaml
 screen:
@@ -464,7 +464,7 @@ feature_test:
   files: "shop/{feature}/rules_test.py"
 ```
 
-`.lekalo14/design_patterns.yaml` says which files make one whole thing. A design pattern may
+<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-lekalo14-design-patterns-yaml.svg" width="258" align="absmiddle" alt=".lekalo14/design_patterns.yaml"> says which files make one whole thing. A design pattern may
 stand inside another one, by its name:
 
 ```yaml
@@ -497,7 +497,7 @@ feature: One feature of the shop
     schema      shop/{feature}/api/{action}_schema.py
 ```
 
-The AI writes the first file, `shop/search/screen.py`, and the check says what is left:
+The AI writes the first file, <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-shop-search-screen-py.svg" width="184" align="absmiddle" alt="shop/search/screen.py">, and the check says what is left:
 
 ```yaml
 ERRORS  4 in 4 files; 9 files, 5 patterns, 0 validators, 0.1 s
@@ -528,7 +528,7 @@ feature cart, create these files in shop/cart/:
 ```
 
 The AI repairs them one by one, and the list gets shorter. What has to wait, a person writes
-into `exceptions.yaml` with the reason.
+into <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/file-exceptions-yaml.svg" width="135" align="absmiddle" alt="exceptions.yaml"> with the reason.
 
 In both cases the AI does not guess: it sees the error, and the error says what to build.
 The lock keeps the architecture afterwards.

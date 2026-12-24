@@ -1,4 +1,4 @@
-"""Draws docs/img/stopped-*.svg from the coloured output of a stopped deploy.
+"""Draws docs/img/stopped-*.svg, the output of a stopped deploy, and file-*.svg, the orange names.
 
 Run it after the output changed: python tests/draw_terminal.py
 """
@@ -42,6 +42,17 @@ def draw_terminal(painted: str, theme: str, size: str, label: str) -> str:
                 f'textLength="{len(words) * letter:.1f}" style="font:{weight} {letter / 0.602:.1f}px '
                 f'{FONT};fill:{colours[code]}">{escape(words)}</text>')
     return "\n".join([*out, "</svg>", ""])
+
+
+def draw_name(name: str) -> tuple[str, int, str]:
+    """A file name in orange: GitHub and PyPI give text no colour. The picture, its width, its SVG."""
+    wide = round(len(name) * 8.2)
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {wide + 12} 22" width="{wide + 12}" '
+           f'height="22" role="img" aria-label="{escape(name)}">\n'
+           '<rect width="100%" height="100%" rx="6" style="fill:#818b98;fill-opacity:.16"/>\n'
+           f'<text x="6" y="15.6" textLength="{wide}" style="font:600 13.6px {FONT};fill:#d9730d">'
+           f'{escape(name)}</text>\n</svg>\n')
+    return "file-" + re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + ".svg", wide + 12, svg
 
 
 def _letters(line: str) -> list[tuple[str, str]]:

@@ -1,11 +1,12 @@
 """The README shows what a stopped deploy prints: the very words of the program."""
 import contextlib
+import html
 import io
 import re
 import subprocess
 from pathlib import Path
 
-from draw_terminal import SIZES, THEMES, draw_terminal
+from draw_terminal import SIZES, THEMES, draw_name, draw_terminal
 from lekalo14.cli import main
 from lekalo14.colour import paint
 
@@ -99,6 +100,10 @@ def pictures(folder):
         for theme in THEMES:
             for size in SIZES:
                 drawn[f"stopped-{case}{size}-{theme}.svg"] = draw_terminal(text, theme, size, label)
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    for name in re.findall(r'/file-[^"]+" width="\d+" align="absmiddle" alt="([^"]+)"', readme):
+        picture, _width, svg = draw_name(html.unescape(name))
+        drawn[picture] = svg
     return drawn
 
 
@@ -107,5 +112,7 @@ def test_pictures_of_the_terminal_are_what_the_program_prints(tmp_path, monkeypa
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.delenv("LEKALO14_CONSENT", raising=False)
     folder = Path(__file__).resolve().parents[1] / "docs/img"
-    for name, picture in pictures(tmp_path).items():
+    drawn = pictures(tmp_path)
+    assert {path.name for path in folder.glob("file-*.svg")} == {name for name in drawn if name[:5] == "file-"}
+    for name, picture in drawn.items():
         assert (folder / name).read_text(encoding="utf-8") == picture, name
