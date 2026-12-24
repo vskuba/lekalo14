@@ -96,7 +96,7 @@ def test_deleted_pattern_with_two_useless_patterns(tmp_path, capsys):
 
 
 def test_strict_file_deleted_and_same_code_under_empty_pattern(tmp_path, capsys):
-    """A strict file moved under an empty pattern loses every old check."""
+    """A strict file moved under an empty pattern loses every old check as a move."""
     def change(root):
         """Move the file and replace the strict pattern with an empty one."""
         text = (root / "tools/x.py").read_text()
@@ -113,7 +113,9 @@ def test_strict_file_deleted_and_same_code_under_empty_pattern(tmp_path, capsys)
             commit(root, "soften")
         assert run_check(root, base) == 1
         out = capsys.readouterr().out
-        assert 'tools/x.py is deleted: "Search: *" is no longer checked' in out
+        assert "new/x.py: moved from pattern tool to empty" in out
+        assert 'new/x.py: "Search: *" is no longer checked in its comments' in out
+        assert 'new/x.py: owner pattern tool no longer checks it' not in out
         assert "empty: 1 file, demands nothing" in out
 
 

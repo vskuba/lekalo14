@@ -256,12 +256,13 @@ def test_ratchet_line_lost_from_pattern_with_no_files(tmp_path):
 
 
 def test_consent_code_is_stable_and_env_accepts_it(tmp_path, capsys, monkeypatch):
-    """The code names the resolved base and sorted losses, and env consent passes."""
+    """The code names the resolved base, losses and present demands, and env consent passes."""
     root = project(tmp_path)
     rewrite(root, "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n")
     first = ratchet_result(root, "HEAD")
     second = ratchet_result(root, "HEAD")
-    assert first.code == second.code == consent_code(first.resolved, [loss.detail for loss in first.losses])
+    assert first.code == second.code
+    assert first.code != consent_code(first.resolved, [loss.detail for loss in first.losses])
     monkeypatch.setenv("LEKALO14_CONSENT", first.code)
     assert main(["check", "--base", "HEAD", str(root)]) == 0
     out = capsys.readouterr().out
@@ -279,12 +280,13 @@ def test_consent_code_is_stable_and_env_accepts_it(tmp_path, capsys, monkeypatch
 
 
 def test_consent_code_matches_manual_sha(tmp_path):
-    """The code is the first 12 hex of sha256 over resolved base and sorted losses."""
+    """The code is the first 12 hex over the resolved base, losses and present demands."""
     import hashlib
     root = project(tmp_path)
     rewrite(root, "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n")
     result = ratchet_result(root, "HEAD")
-    body = result.resolved + "\n" + "\n".join(sorted(loss.detail for loss in result.losses))
+    details = [loss.detail for loss in result.losses] + ["demands of tools/x.py: "]
+    body = result.resolved + "\n" + "\n".join(sorted(details))
     assert result.code == hashlib.sha256(body.encode()).hexdigest()[:12]
 
 

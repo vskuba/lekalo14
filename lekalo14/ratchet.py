@@ -32,12 +32,15 @@ class Loss:
 
 @dataclass
 class Snapshot:
-    """One side of the comparison: description, names, hashes and checks."""
+    """One side of the comparison: description, names, hashes, checks and demands."""
 
     config: Config
     names: list[str]
     hashes: dict[str, str]
     checks: set[tuple[str, str, str]]
+    demands: dict[str, frozenset[str]] = field(default_factory=dict)
+    rule_demands: dict[str, frozenset[str]] = field(default_factory=dict)
+    owners: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass
@@ -57,29 +60,16 @@ class RatchetResult:
     code: str | None = None
 
 
-def list_checks(config: Config, names: Iterable[str],
-                without_content: Iterable[str] = ()) -> set[tuple[str, str, str]]:
+def ratchet_checks_list(config: Config, names: Iterable[str],
+                        without_content: Iterable[str] = ()) -> set[tuple[str, str, str]]:
     """The checks of a description over files, as (file, pattern, requirement).
 
     A path in without_content had no content read, so it counts no check.
     """
-    checks: set[tuple[str, str, str]] = set()
-    records = {".lekalo14/debt.yaml", ".lekalo14/exceptions.yaml"}
-    empty = set(without_content)
-    for rel in names:
-        if rel in records or rel in empty:
-            continue
-        for owner, pattern, _captures in matching_patterns(rel, config):
-            checks.add((rel, owner, "owner"))
-            for req in pattern.get("requirements", []):
-                kind = "not_contain" if req["never"] else "contain"
-                checks.add((rel, owner, f"{kind} {req['place']}:{req['gap'].raw}"))
-            for ask in pattern.get("validators", []):
-                checks.add((rel, owner, f"validator {ask['name']}"))
-                for setting, value in sorted(ask["settings"].items()):
-                    checks.add((rel, owner,
-                                f"validator {ask['name']} {setting}={value}"))
-    return checks
+    return _list_state(config, names, without_content)[0]
+
+
+list_checks = ratchet_checks_list
 
 
 def consent_code(resolved: str, details: Iterable[str]) -> str:
@@ -200,6 +190,72 @@ class _CatFile:
         except (BrokenPipeError, OSError):
             pass
         self.proc.wait()
+
+
+def _list_state(config: Config, names: Iterable[str],
+                 without_content: Iterable[str] = ()):
+    """Checks, full demands, rule demands and owners of one description side."""
+    checks: set[tuple[str, str, str]] = set()
+    demands: dict[str, set[str]] = {}
+    rules: dict[str, set[str]] = {}
+    owners: dict[str, list[str]] = {}
+    hashes: dict[str, str] = {}
+    records = {".lekalo14/debt.yaml", ".lekalo14/exceptions.yaml"}
+    empty = set(without_content)
+    for rel in names:
+        if rel in records or rel in empty:
+            continue
+        demands.setdefault(rel, set())
+        rules.setdefault(rel, set())
+        owners.setdefault(rel, [])
+        for owner, pattern, _captures in matching_patterns(rel, config):
+            checks.add((rel, owner, "owner"))
+            owners[rel].append(owner)
+            for req in pattern.get("requirements", []):
+                kind = "not_contain" if req["never"] else "contain"
+                line = f"{kind} {req['place']}:{req['gap'].raw}"
+                checks.add((rel, owner, line))
+                rules[rel].add(line)
+                demands[rel].add(line)
+            for ask in pattern.get("validators", []):
+                checks.add((rel, owner, f"validator {ask['name']}"))
+                for setting, value in sorted(ask["settings"].items()):
+                    checks.add((rel, owner,
+                                f"validator {ask['name']} {setting}={value}"))
+                rule = _ask_string(ask)
+                rules[rel].add(rule)
+                if ask["name"] not in hashes:
+                    hashes[ask["name"]] = _validator_hash(config, ask["name"])
+                demands[rel].add(f"{rule} sha256:{hashes[ask['name']]}")
+        for name, (value, _line) in config.debt.get(rel, {}).items():
+            demands[rel].add(f"debt {name}={value}")
+        for name in config.exceptions.get(rel, {}):
+            demands[rel].add(f"exception {name}")
+    return (checks,
+            {rel: frozenset(items) for rel, items in demands.items()},
+            {rel: frozenset(items) for rel, items in rules.items()},
+            {rel: tuple(items) for rel, items in owners.items()})
+
+
+def _ask_string(ask: dict) -> str:
+    """One validator demand as its name and sorted arguments."""
+    parts = [f"validator {ask['name']}"]
+    for setting, value in sorted(ask["settings"].items()):
+        parts.append(f"{setting}={value}")
+    return " ".join(parts)
+
+
+def _validator_hash(config: Config, name: str) -> str:
+    """The sha256 of the validator file a demand asks about."""
+    if name.startswith("internal."):
+        path = (Path(__file__).resolve().parent / ".lekalo14" / "validators"
+                / f"{name[len('internal.'):]}.py")
+    else:
+        path = config.folder / "validators" / f"{name}.py"
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return "missing"
 
 
 def _commit_tree(data: bytes) -> str | None:
@@ -387,21 +443,25 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
     base_empty = set(base_contentless)
     if present == base_names and present_empty == base_empty \
             and _same_description(old, now):
-        checks = list_checks(now, present, without_content=present_empty)
-        base_checks = checks
+        checks, demands, rules, owners = _list_state(
+            now, present, without_content=present_empty)
+        base_checks, base_demands, base_rules, base_owners = checks, demands, rules, owners
     else:
-        base_checks = list_checks(old, base_names, without_content=base_empty)
-        checks = list_checks(now, present, without_content=present_empty)
-    base = Snapshot(old, base_names, tree, base_checks)
+        base_checks, base_demands, base_rules, base_owners = _list_state(
+            old, base_names, without_content=base_empty)
+        checks, demands, rules, owners = _list_state(
+            now, present, without_content=present_empty)
+    base = Snapshot(old, base_names, tree, base_checks, base_demands, base_rules,
+                    base_owners)
     if cache is not None:
         hashes = {name: cache_hash(cache, root, name)
                   for name in present if name not in present_empty}
     else:
         hashes = {name: _blob_hash(root / name)
                   for name in present if name not in present_empty}
-    now_snapshot = Snapshot(now, present, hashes, checks)
-    losses = _losses(base, now_snapshot, cache)
-    _fill_result(result, base, now_snapshot, losses, root)
+    now_snapshot = Snapshot(now, present, hashes, checks, demands, rules, owners)
+    losses, affected = _losses(base, now_snapshot, cache)
+    _fill_result(result, base, now_snapshot, losses, root, affected)
 
 
 def _same_description(old: Config, now: Config) -> bool:
@@ -436,7 +496,8 @@ def _base_unreadable(result: RatchetResult, ref: str, errors, explicit: bool,
 
 
 def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
-                 losses: list[Loss], root: Path) -> None:
+                 losses: list[Loss], root: Path,
+                 affected: Iterable[str] = ()) -> None:
     """Sort the losses, count the checks and compute the permission code."""
     if losses and not result.resolved:
         result.resolved = _resolve(root, result.ref or "")
@@ -445,8 +506,13 @@ def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
     result.after = len(now.checks)
     result.added = len(now.checks - base.checks)
     result.new_patterns = _new_patterns(base.config, now.config, now.names)
-    result.code = consent_code(result.resolved or result.ref or "",
-                               [loss.detail for loss in result.losses])
+    details = [loss.detail for loss in result.losses]
+    for path in sorted(set(affected)):
+        present = now.demands.get(path)
+        if present is None:
+            continue
+        details.append(f"demands of {path}: " + " ; ".join(sorted(present)))
+    result.code = consent_code(result.resolved or result.ref or "", details)
     result.faults = [loss.fault() for loss in result.losses]
     if result.losses:
         result.faults.append(Fault(
@@ -470,38 +536,144 @@ def _summary(result: RatchetResult) -> str:
             f"{len(result.losses)} lost, {result.added} added; compared with {result.ref}{new}")
 
 
-def _losses(base: Snapshot, now: Snapshot, cache=None) -> list[Loss]:
-    """Every check that was in the base and is no longer in the present description."""
+def _losses(base: Snapshot, now: Snapshot, cache=None):
+    """Every demand a file had at the base and no longer has, plus moved files."""
+    targets = _content_targets(base, now)
+    now_names = set(now.names)
     lost: list[tuple[str, str, str]] = []
+    owner_lost: dict[str, list[str]] = {}
+    moves: list[tuple[str, str, str, bool]] = []
+    affected: set[str] = set()
+    for file in sorted(base.names):
+        base_rules = base.rule_demands.get(file, frozenset())
+        base_full = base.demands.get(file, frozenset())
+        base_owners = base.owners.get(file, ())
+        target = file if file in now_names else targets.get(file)
+        if target is None:
+            for req in sorted(base_rules):
+                lost.append((file, _req_owner(file, req, base.config), req))
+            if not base_rules:
+                for old in base_owners:
+                    owner_lost.setdefault(old, []).append(file)
+            continue
+        now_rules = now.rule_demands.get(target, frozenset())
+        now_full = now.demands.get(target, frozenset())
+        now_owners = now.owners.get(target, ())
+        missing = [old for old in base_owners if old not in now_owners]
+        added = [new for new in now_owners if new not in base_owners]
+        moved = bool(missing and added)
+        lost_here = sorted(base_rules - now_rules)
+        for req in lost_here:
+            owner = "" if moved else _req_owner(file, req, base.config)
+            lost.append((target, owner, req))
+        if moved:
+            moves.append((target, ", ".join(missing), ", ".join(added),
+                          not lost_here))
+        elif missing:
+            for old in missing:
+                owner_lost.setdefault(old, []).append(target)
+        if moved or (base_full - now_full):
+            affected.add(target)
+    losses = _group_losses(lost, now)
+    losses.extend(_move_losses(moves))
+    for pattern, files in sorted(owner_lost.items()):
+        losses.append(_check_loss_group(pattern, "owner", sorted(files), now))
+    losses.extend(_pattern_losses(base, now, targets))
+    extra = _extra_losses(base.config, now.config, cache)
+    losses.extend(extra)
+    _mark_extra_affected(extra, now, affected)
+    return losses, affected
+
+
+def _content_targets(base: Snapshot, now: Snapshot) -> dict[str, str]:
+    """A new path with the same content for each base path that is no longer there."""
     targets: dict[str, str] = {}
     claimed: set[str] = set()
-    for file, pattern, requirement in sorted(base.checks - now.checks):
-        if file in now.names:
-            lost.append((file, pattern, requirement))
+    now_names = set(now.names)
+    by_hash: dict[str, list[str]] = {}
+    for candidate in sorted(now.names):
+        if candidate in base.hashes:
             continue
-        target = _rename_target(file, pattern, requirement, base, now, targets, claimed)
-        if target is None:
-            lost.append((file, pattern, requirement))
-    losses = _group_losses(lost, now)
-    losses.extend(_pattern_losses(base, now, targets, claimed))
-    losses.extend(_extra_losses(base.config, now.config, cache))
-    return losses
+        blob = now.hashes.get(candidate)
+        if blob:
+            by_hash.setdefault(blob, []).append(candidate)
+    for file in sorted(base.names):
+        if file in now_names:
+            continue
+        blob = base.hashes.get(file)
+        if not blob:
+            continue
+        for candidate in by_hash.get(blob, []):
+            if candidate in claimed:
+                continue
+            targets[file] = candidate
+            claimed.add(candidate)
+            break
+    return targets
+
+
+def _req_owner(file: str, requirement: str, config: Config) -> str:
+    """The pattern that asked one requirement of a base file."""
+    for owner, pattern, _captures in matching_patterns(file, config):
+        for req in pattern.get("requirements", []):
+            kind = "not_contain" if req["never"] else "contain"
+            if f"{kind} {req['place']}:{req['gap'].raw}" == requirement:
+                return owner
+        for ask in pattern.get("validators", []):
+            if _ask_string(ask) == requirement:
+                return owner
+    return "?"
+
+
+def _ask_name(requirement: str) -> str:
+    """The validator name inside one validator demand string."""
+    parts = requirement.split()
+    return parts[1] if len(parts) > 1 else ""
+
+
+def _move_losses(entries: list[tuple[str, str, str, bool]]) -> list[Loss]:
+    """One line per owner change, grouped over files that changed the same way."""
+    groups: dict[tuple[str, str, bool], list[str]] = {}
+    for file, old, new, kept in entries:
+        groups.setdefault((old, new, kept), []).append(file)
+    return [_move_loss(old, new, sorted(files), kept)
+            for (old, new, kept), files in sorted(groups.items())]
+
+
+def _move_loss(old: str, new: str, files: list[str], kept: bool) -> Loss:
+    """The line for files whose owner changed while the demands stayed or shrank."""
+    tail = ", every demand kept" if kept else ""
+    if len(files) == 1:
+        detail = f"{files[0]}: moved from pattern {old} to {new}{tail}"
+    else:
+        listed = ", ".join(files[:3])
+        detail = (f"{len(files)} files ({listed}): moved from pattern {old} "
+                  f"to {new}{tail}")
+    return Loss(files[0], 1, detail, detail,
+                "put the rule back, or ask a person to consent")
+
+
+def _mark_extra_affected(extra: list[Loss], now: Snapshot,
+                         affected: set[str]) -> None:
+    """Files touched by a changed validator, helper, exception or debt."""
+    for loss in extra:
+        if loss.kind == "validator":
+            name = Path(loss.file).stem
+            for rel, reqs in now.rule_demands.items():
+                if any(_ask_name(req) == name for req in reqs):
+                    affected.add(rel)
+        elif loss.kind == "helper":
+            for rel, reqs in now.rule_demands.items():
+                if any(req.startswith("validator ") for req in reqs):
+                    affected.add(rel)
+        elif not loss.file.startswith(".lekalo14/") and loss.file in now.demands:
+            affected.add(loss.file)
 
 
 def _group_losses(lost: list[tuple[str, str, str]], now: Snapshot) -> list[Loss]:
-    """Group one lost requirement over many files into one junior-readable line."""
-    by_file: dict[str, list[tuple[str, str, str]]] = {}
-    for file, pattern, requirement in lost:
-        by_file.setdefault(file, []).append((file, pattern, requirement))
-    kept: list[tuple[str, str, str]] = []
-    for file, items in by_file.items():
-        has_rule = any(item[2] != "owner" for item in items)
-        for item in items:
-            if file not in now.names and has_rule and item[2] == "owner":
-                continue
-            kept.append(item)
+    """Group one lost demand over many files into one junior-readable line."""
     groups: dict[tuple[str, str], list[str]] = {}
-    for file, pattern, requirement in kept:
+    for file, pattern, requirement in lost:
         groups.setdefault((pattern, requirement), []).append(file)
     return [_check_loss_group(pattern, requirement, sorted(files), now)
             for (pattern, requirement), files in sorted(groups.items())]
@@ -543,41 +715,34 @@ def _rule_loss(pattern: str, requirement: str, files: list[str], now: Snapshot) 
         verb = "forbidden" if kind == "not_contain" else "checked"
         full = f'"{raw}" is no longer {verb} {words}'
         short = f'"{raw}" is no longer {verb}'
+    suffix = f" (pattern {pattern})" if pattern else ""
     if len(files) == 1 and files[0] not in now.names:
         return f"{files[0]} is deleted: {short}"
     if len(files) == 1:
-        return f"{files[0]}: {full} (pattern {pattern})"
+        return f"{files[0]}: {full}{suffix}"
     listed = ", ".join(files[:3])
     if all(file not in now.names for file in files):
         return f"{len(files)} files ({listed}) are deleted: {short}"
-    return f"{len(files)} files ({listed}): {full} (pattern {pattern})"
+    return f"{len(files)} files ({listed}): {full}{suffix}"
 
 
-def _rename_target(file: str, pattern: str, requirement: str,
-                   base: Snapshot, now: Snapshot,
-                   targets: dict[str, str], claimed: set[str]) -> str | None:
-    """A target that did not exist at the base, one target for one old file."""
-    known = targets.get(file)
-    if known is not None:
-        return known if (known, pattern, requirement) in now.checks else None
-    blob = base.hashes.get(file)
-    if not blob:
-        return None
-    checks = [item for item in base.checks if item[0] == file]
-    for candidate in sorted(now.names):
-        if candidate in base.hashes or candidate in claimed:
-            continue
-        if now.hashes.get(candidate) != blob:
-            continue
-        if all((candidate, item[1], item[2]) in now.checks for item in checks):
-            targets[file] = candidate
-            claimed.add(candidate)
-            return candidate
-    return None
+def _rename_exact(raw: str, pattern: str, base: Snapshot, now: Snapshot,
+                  targets: dict[str, str]) -> bool:
+    """A literal files path changed only because the same file got a new name."""
+    if any(ch in raw for ch in "*{") or raw in now.names:
+        return False
+    target = targets.get(raw)
+    if target is None:
+        return False
+    checks = [item for item in base.checks if item[0] == raw and item[1] == pattern]
+    if not checks:
+        return False
+    return all((target, pattern, requirement) in now.checks
+               for _file, _pattern, requirement in checks)
 
 
 def _pattern_losses(base: Snapshot, now: Snapshot,
-                    targets: dict[str, str], claimed: set[str]) -> list[Loss]:
+                    targets: dict[str, str]) -> list[Loss]:
     """Losses that belong to a pattern itself, not to one file check."""
     losses: list[Loss] = []
     for name, pattern in sorted(base.config.patterns.items()):
@@ -590,7 +755,7 @@ def _pattern_losses(base: Snapshot, now: Snapshot,
                                f"the pattern {name!r} and its checks",
                                "put the pattern back, or ask a person to consent"))
             continue
-        losses.extend(_files_losses(name, pattern, later, base, now, targets, claimed))
+        losses.extend(_files_losses(name, pattern, later, base, now, targets))
         losses.extend(_except_losses(name, pattern, later))
         losses.extend(_requirement_losses(name, pattern, later, base))
         losses.extend(_validator_losses(name, pattern, later, base))
@@ -598,13 +763,13 @@ def _pattern_losses(base: Snapshot, now: Snapshot,
 
 
 def _files_losses(name: str, pattern: dict, later: dict, base: Snapshot,
-                  now: Snapshot, targets: dict[str, str], claimed: set[str]) -> list[Loss]:
+                  now: Snapshot, targets: dict[str, str]) -> list[Loss]:
     """Files paths that disappeared or became narrower."""
     losses: list[Loss] = []
     before = {gap.raw for gap in pattern.get("files", [])}
     after = {gap.raw for gap in later.get("files", [])}
     for raw in sorted(before - after):
-        if _renamed_exact(raw, name, base, now, targets, claimed):
+        if _rename_exact(raw, name, base, now, targets):
             continue
         if _raw_covered(raw, later):
             continue
@@ -662,21 +827,6 @@ def _validator_losses(name: str, pattern: dict, later: dict, base: Snapshot) -> 
         losses.append(Loss(later["file"], later["line"], detail, detail,
                            f"put {ask['name']!r} back in validators, or ask a person to consent"))
     return losses
-
-
-def _renamed_exact(raw: str, pattern: str, base: Snapshot, now: Snapshot,
-                   targets: dict[str, str], claimed: set[str]) -> bool:
-    """A literal files path changed only because the same file got a new name."""
-    if any(ch in raw for ch in "*{") or raw in now.names:
-        return False
-    checks = [item for item in base.checks if item[0] == raw and item[1] == pattern]
-    if not checks:
-        return False
-    target = _rename_target(raw, pattern, checks[0][2], base, now, targets, claimed)
-    if target is None:
-        return False
-    return all((target, pattern, requirement) in now.checks
-               for _file, _pattern, requirement in checks)
 
 
 def _raw_covered(raw: str, later: dict) -> bool:
