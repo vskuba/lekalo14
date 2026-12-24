@@ -107,7 +107,7 @@ def test_a_link_to_a_folder_without_a_pattern_is_a_no_owner_fault(tmp_path):
   files: "real/*.py"
 """)
     _infos, faults = assign(root, list_files(root)[0], config)
-    assert any(f.file == "linkdir" and "one pattern" in f.expected for f in faults)
+    assert any(f.file == "linkdir" and "a pattern" in f.expected for f in faults)
 
 
 def test_a_link_to_a_file_inside_is_read_through(tmp_path):

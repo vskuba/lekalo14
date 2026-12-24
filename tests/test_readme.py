@@ -1,4 +1,7 @@
 """README drawings: they are present, plain and shown through the one img fallback."""
+import re
+import subprocess
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -77,3 +80,38 @@ def test_readme_pictures_parse_with_src_width_and_alt_only():
         assert "docs/img/" in address, address
         name = address.rsplit("docs/img/", 1)[1].split()[0]
         assert (root / "docs" / "img" / name).is_file(), name
+
+
+def test_the_faults_in_the_readme_are_the_real_answer(tmp_path):
+    """The example with faults is what lekalo14 says about such a project."""
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    patterns = re.search(r"```yaml\n(python_file:\n.*?)```", readme, re.S).group(1)
+    shown = re.search(r"```text\n( *FAULTS.*?)\n *```", readme, re.S).group(1)
+    files = {
+        ".lekalo14/project.yaml": "format: 1\n",
+        ".lekalo14/patterns.yaml": patterns,
+        ".lekalo14/validators/max_300_lines.py": (
+            '"""At most 300 lines."""\n\nBAD = "x\\n" * 301\n\n\n'
+            'def max_300_lines(file):\n    """True, or what is wrong."""\n'
+            '    count = len(file.anywhere.splitlines())\n'
+            '    return count <= 300 or f"{count} lines, at most 300"\n'),
+        "app/mail_/send.py": "x = 1\n" * 318,
+        "app/payment_/pay.py": "# writes_log\nx = 1\n",
+        "app/payment_/refund.py": "x = 1\n",
+        "app/notes.txt": "a note\n",
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=a", "-c", "user.email=a@example.com"]
+    for words in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
+        subprocess.run(git + words, check=True)
+    done = subprocess.run(
+        [sys.executable, "-P", "-c", "from lekalo14.cli import main; raise SystemExit(main())",
+         "check", str(tmp_path)], capture_output=True, text=True, check=False)
+    assert done.returncode == 1
+    answer = re.sub(r"[\d.]+ s\b", "0.2 s", done.stdout.strip())
+    answer = re.sub(r"since [0-9a-f]{12}", "since 199b32fbcb89", answer)
+    assert [line.strip() for line in shown.splitlines()] == [
+        line.strip() for line in answer.splitlines()], done.stdout

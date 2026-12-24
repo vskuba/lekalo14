@@ -27,7 +27,7 @@ def test_init_is_green_and_a_new_fault_fails(tmp_path):
     (root / "app/k.py").write_text('"""App."""\n')
     assert any("Search: *" in error for error in lekalo14_check(root))
     (root / "stray.py").write_text("x = 1\n")
-    assert any("one pattern" in error for error in lekalo14_check(root))
+    assert any("expected a pattern" in error for error in lekalo14_check(root))
 
 
 def test_init_debt_has_exactly_the_built_faults(tmp_path):

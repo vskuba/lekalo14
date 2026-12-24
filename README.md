@@ -201,6 +201,19 @@ other:
    lock    839 rules, 0 lost, 12 added since the last deploy (deployed)
    ```
 
+   With faults, by the two patterns [above](#one-file-many-patterns):
+
+   ```text
+   FAULTS  3 in 3 files; 7 files, 2 patterns, 1 validator, 0.2 s
+   lock    16 rules, 0 lost, 0 added since 199b32fbcb89
+
+   app/mail_/send.py:1  318 lines, at most 300
+   app/notes.txt:1  files: expected a pattern; nearest is 'payment' ('*.py' is missing). Fix: add a pattern, or widen the nearest one
+   app/payment_/refund.py:1  writes_log (pattern payment): add the line
+   ```
+
+   The first line counts them. Each line below names a file, its line and what is wrong or missing.
+
 4. Put `lekalo14 check --base <last deploy>` into the deploy: the lock.
 
 ### When something is unclear

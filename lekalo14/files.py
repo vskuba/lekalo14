@@ -211,7 +211,7 @@ def assign(root: Path, names: list[str], config: Config,
                                     "", raw=True))
         if not matches:
             nearest, part = _nearest(rel, config)
-            faults.append(Fault(rel, 1, "files", f"one pattern; nearest is {nearest!r} ({part})",
+            faults.append(Fault(rel, 1, "files", f"a pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))
         if not gitlink and _has_content(absolute, link) \
                 and (_asks_content(info.matches, config) or link == "file"):
