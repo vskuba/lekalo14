@@ -110,3 +110,18 @@ def test_init_leaves_an_existing_debt_file_alone(tmp_path):
     assert code == 0
     assert debt.read_text() == before
     assert "left alone: .lekalo14/debt.yaml" in out.getvalue()
+
+
+def test_init_outside_git_stops_and_writes_nothing(tmp_path):
+    """init outside a git repository says so and writes nothing."""
+    import contextlib
+    import io
+    root = tmp_path / "nogit"
+    root.mkdir()
+    (root / "app.py").write_text('"""App."""\n')
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = main(["init", str(root)])
+    assert code == 1
+    assert not (root / ".lekalo14").exists()
+    assert "git repository" in out.getvalue()

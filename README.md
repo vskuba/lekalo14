@@ -217,7 +217,7 @@ other:
 
 ## Join a project
 
-1. `lekalo14 init` reads the project and writes `.lekalo14/`.
+1. `lekalo14 init` needs a git repository; it reads the project and writes `.lekalo14/`.
 2. In place of `description: TODO` write the entity which this pattern describes.
 3. `lekalo14 check` checks the project. No faults: ready. A fault names the file, the line and how to repair it.
 

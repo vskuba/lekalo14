@@ -262,8 +262,21 @@ def _pay(root: Path) -> None:
         remove_file(root, rel)
 
 
+def _in_git_repo(root: Path) -> bool:
+    """Whether git sees root inside a work tree."""
+    try:
+        run = git_run(root, "rev-parse", "--is-inside-work-tree")
+    except OSError:
+        return False
+    return run.returncode == 0 and run.stdout.strip() == b"true"
+
+
 def _init(root: Path, upgrade: bool = False) -> int:
     """Write the folder, or only propose when it already has patterns."""
+    if not _in_git_repo(root):
+        print(f"lekalo14 init: {root} is not a git repository; "
+              "init needs a git repository to list the project files")
+        return 1
     if (root / ".lekalo14" / "project.yaml").is_file():
         return _init_existing(root, upgrade)
     files = _propose_files(root)

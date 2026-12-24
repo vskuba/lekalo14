@@ -118,6 +118,9 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
     for fault in ratchet_faults:
         fault.category = "patterns"
     faults.extend(ratchet_faults)
+    for fault in faults:
+        if fault.category not in ("files", "structure"):
+            fault.category = "patterns"
     provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
     stopped = base is not None
     if result.losses:
@@ -138,7 +141,7 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         faults = [f for f in faults if not f.soft]
     else:
         soft = []
-    return Outcome(faults, soft, config, cache, stats, profile, True, lock,
+    return Outcome(_sorted(faults), _sorted(soft), config, cache, stats, profile, True, lock,
                    warnings_out, phase1_start, phase1_end)
 
 
