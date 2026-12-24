@@ -219,17 +219,13 @@ class ValidatorChild:
         if self._source_limit is not None:
             return self._source_limit
         limit = 1
-        for kind in ("validators", "helpers"):
-            folder = self.root / ".lekalo14" / kind
-            try:
-                entries = list(folder.glob("*.py"))
-            except OSError:
+        root_text = str(self.root).rstrip("/") + "/"
+        for key, (text, _error) in self.cache.texts.items():
+            if text is None or not key.startswith(root_text):
                 continue
-            for path in entries:
-                try:
-                    text = path.read_text(encoding="utf-8")
-                except (OSError, UnicodeError):
-                    continue
+            rel = key[len(root_text):]
+            if (rel.startswith(".lekalo14/validators/") or rel.startswith(".lekalo14/helpers/")) \
+                    and rel.endswith(".py"):
                 limit = max(limit, text.count("\n") + 1)
         self._source_limit = limit
         return limit
