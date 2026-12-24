@@ -63,8 +63,10 @@ def test_readme_shows_absolute_picture_addresses():
     assert readme.index("## Install") < readme.index("## How it is built")
     assert "pip install git+https://github.com/vskuba/lekalo14" in readme
     assert readme.index("card-light.svg") < readme.index("## Why")
+    assert readme.index("challenge-light.svg") < readme.index("card-light.svg")
+    assert "(#can-your-ai-break-the-lock)" in readme
     assert (readme.index("## How it works")
-            < readme.index("challenge-light.svg")
+            < readme.index("## Can your AI break the lock?")
             < readme.index("## One full pattern"))
 
 
