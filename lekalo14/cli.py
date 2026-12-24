@@ -130,21 +130,6 @@ def _not_checked(faults: list[Fault], place: str, cache: Cache, phase1_start: fl
     print("\n\n".join([head, "\n".join(str(fault) for fault in faults)]))
 
 
-def _load_phase(root: Path, cache: Cache):
-    """Read config and run phase one against the project's .lekalo14 only."""
-    config, config_errors = config_read(root, cache)
-    phase_errors = list(config_errors)
-    if config is not None:
-        phase_errors = check_system_config(root, config, cache) + phase_errors
-    return config, phase_errors
-
-
-def _phase_faults(phase_errors: list[Fault], profile: str) -> list[Fault]:
-    """The phase-one faults visible under one profile, in stable order."""
-    faults = [e for e in phase_errors if profile == "strict" or not e.soft]
-    return sorted(faults, key=lambda f: (f.file, f.line, f.name, f.expected))
-
-
 def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
                 end: float) -> list[str]:
     """Phase times and the three slowest validator children, when --time is asked."""
@@ -339,11 +324,11 @@ def _propose_files(root: Path) -> dict[str, str]:
     """Propose the files, or the starter folder until propose.py arrives."""
     try:
         from .propose import propose_files
-        return propose_files(root)
     except ImportError:
         print("propose.py has not arrived yet: the folder is written, "
               "the patterns come by hand for now")
         return _starter_files()
+    return propose_files(root)
 
 
 def _probe_files(files: dict[str, str]) -> list[Fault]:

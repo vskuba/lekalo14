@@ -59,8 +59,8 @@ def _file_listing(root: Path) -> tuple[list[str], list[str], Fault | None, list[
         return [], [], Fault(".", 1, "git", "a git repository",
                              "run git init or check the path"), []
     if run.returncode != 0:
-        return [], _walk_names(root), Fault(".", 1, "git", "a git repository",
-                                            "check that this is a git repository"), []
+        return [], [], Fault(".", 1, "git", "a git repository",
+                             "check that this is a git repository"), []
     entries = _git_entries(run.stdout)
     expected = sorted({name for name, mode in entries if _stands(root, name, mode)})
     gitlinks = sorted({name for name, mode in entries if mode == "160000"})
@@ -330,22 +330,3 @@ def _asks_content(matches: list[tuple[str, dict]], config: Config) -> bool:
 
 def _is_ignored(rel: str, config: Config) -> bool:
     return any(gap.match(rel) is not None for entry in config.ignore for gap in entry["files"])
-
-
-def _walk_names(root: Path) -> list[str]:
-    """Every path of a plain walk, links to folders as paths, without the git folder."""
-    names: list[str] = []
-    for base, dirs, files in os.walk(root, followlinks=False):
-        relative = Path(base).relative_to(root)
-        kept = []
-        for name in sorted(dirs):
-            if name == ".git":
-                continue
-            path = Path(base) / name
-            if path.is_symlink():
-                names.append((relative / name).as_posix())
-            else:
-                kept.append(name)
-        dirs[:] = kept
-        names.extend((relative / name).as_posix() for name in files)
-    return sorted(set(names))

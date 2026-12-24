@@ -613,24 +613,3 @@ def _probe_faults(child: ValidatorChild, name: str,
                             f"fix it ({error.get('expected', 'the child failed')})"))
         return faults
     return faults
-
-
-def judge_validator(root: Path, name: str, asks: list[tuple[str, str]],
-                    files: list[str], timeout: int,
-                    samples: list[tuple[dict, list[tuple[str, str]]]] | None = None,
-                    timings: list[tuple[str, float]] | None = None) -> list[Fault]:
-    """Ask one validator child about every file that needs it, in one process."""
-    start = time.perf_counter()
-    child = ValidatorChild(root, name, timeout).start()
-    try:
-        if samples:
-            probe = _probe_faults(child, name, samples,
-                                  f".lekalo14/validators/{name}.py")
-            if probe:
-                return probe
-        faults = ask_child(name, child, asks, files)
-    finally:
-        child.close()
-        if timings is not None:
-            timings.append((name, (time.perf_counter() - start) * 1000.0))
-    return faults

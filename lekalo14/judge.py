@@ -15,30 +15,6 @@ from .scanner import CannotTakeApart, take_apart
 from .view import Cache, ViewError, cache_places, cache_text, fixed_segment
 
 
-def _workers(count: int) -> int:
-    """At most one child per processor, never more children than validators."""
-    return max(1, min(count, os.cpu_count() or 1))
-
-
-def _validator_names(infos: list[FileInfo], config: Config) -> list[str]:
-    """Every validator any owned file may need, in first-seen order."""
-    names: list[str] = []
-    for info in infos:
-        if not info.matches or info.text is None or info.symlink_out:
-            continue
-        for name, _captures in info.matches:
-            for ask in config.patterns.get(name, {}).get("validators", []):
-                if ask["name"] not in names:
-                    names.append(ask["name"])
-    return names
-
-
-def _probe_run(child, name: str, samples):
-    """Run the BAD probes and return their faults."""
-    from .runner import probe_started
-    return probe_started(child, name, samples)
-
-
 def _place_workers(infos: list[FileInfo]) -> int:
     """One process per processor, only when the files to judge pay for the fork."""
     active = [info for info in infos
@@ -235,15 +211,6 @@ def _split_work(work: list, index: int, count: int) -> list:
     """One child's share of every ask, round-robin, keeping each key's order."""
     return [(key, asks[index::count], settings)
             for key, asks, settings in work]
-
-
-def _ask_share(name: str, child, share: list, files: list[str]):
-    """Ask one child's share and return per-key per-ask faults."""
-    from .runner import _ask_per_ask
-    per_key = {}
-    for key, asks, settings in share:
-        per_key[key] = _ask_per_ask(name, child, asks, files, settings)
-    return per_key
 
 
 def _merge_share(name: str, key, asks: list, answered: list) -> list:
