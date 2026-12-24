@@ -12,7 +12,7 @@ from .config import Config, Error, bad_literal
 from .files import FileInfo
 from .gaps import GAP, GapError, gaps_bind, gaps_path
 from .scanner import CannotTakeApart, take_apart
-from .view import Cache, ViewError, cache_places, cache_text, fixed_segment
+from .view import Cache, ViewError, cache_places, cache_text, fixed_segment, internal_parts
 
 
 def _place_workers(infos: list[FileInfo]) -> int:
@@ -449,10 +449,10 @@ def _validator_errors(error: Error, key, sources: dict, ambiguous: set[str]) -> 
 
 def _validator_samples(root: Path, validator: str, cache: Cache):
     """The BAD samples of one validator, read from the text already in the cache."""
-    if validator.startswith("internal."):
+    if (parts := internal_parts(validator))[0]:
         try:
             text = (Path(__file__).resolve().parent / ".lekalo14" / "validators"
-                    / f"{validator[len('internal.'):]}.py").read_text(encoding="utf-8")
+                    / f"{parts[1]}.py").read_text(encoding="utf-8")
         except OSError:
             return []
     else:

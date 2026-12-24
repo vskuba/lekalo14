@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .gaps import GAP, GapError, gaps_line, gaps_path
 from .read import Error, Text, YList, YMap, read_yaml
-from .view import Cache, cache_text, code_files, walk_lekalo14
+from .view import Cache, cache_text, code_files, internal_parts, walk_lekalo14
 
 
 @dataclass
@@ -812,15 +812,14 @@ def _validator_asks(value, file: str, name: str, errors: list[Error]) -> list[di
                                 "a validator name, or one name with its settings",
                                 "write: validators: [name] or validators: [{name: {setting: text}}]"))
             continue
-        if word.startswith("internal."):
-            bare = word[len("internal."):]
-            if not re.fullmatch(r"[a-z][a-z0-9_]*", bare):
+        if (parts := internal_parts(word))[0]:
+            if not re.fullmatch(r"[a-z][a-z0-9_]*", parts[1]):
                 errors.append(Error(file, line, name, "internal.<name>: letters a-z, digits, _",
                                     "write the name of a built-in validator"))
                 continue
             available = sorted(path.stem for path in SYSTEM_DIR.joinpath("validators").glob("*.py")) \
                 if SYSTEM_DIR.is_dir() else []
-            if bare not in available:
+            if parts[1] not in available:
                 errors.append(Error(file, line, name,
                                     f"an internal validator: {', '.join(available) or 'none'}",
                                     f"write one of: {', '.join(available)}"))
@@ -892,7 +891,7 @@ def _check_validators(config: Config, root: Path, errors: list[Error], cache: Ca
             continue
         for ask in pattern.get("validators", []):
             validator = ask["name"]
-            if validator.startswith("internal."):
+            if internal_parts(validator)[0]:
                 _check_settings(pattern, ask, root, errors, cache)
                 continue
             if _link_on_way(folder, f"{validator}.py"):
@@ -992,11 +991,10 @@ def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Error],
                     cache: Cache) -> None:
     """The settings of one ask fit the validator's function and the pattern's gaps."""
     full = ask["name"]
-    bare = full.removeprefix("internal.")
-    function = bare.rsplit("/", 1)[-1]
-    if full.startswith("internal."):
+    function = (parts := internal_parts(full))[1].rsplit("/", 1)[-1]
+    if parts[0]:
         try:
-            text = (SYSTEM_DIR / "validators" / f"{bare}.py").read_text(encoding="utf-8")
+            text = (SYSTEM_DIR / "validators" / f"{parts[1]}.py").read_text(encoding="utf-8")
         except OSError:
             return
     else:

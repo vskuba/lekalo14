@@ -14,7 +14,7 @@ from .config import Config, _code_hash, bad_literal, bad_rest, config_read
 from .files import (_contentless_paths, _owner, files_file_write, git_env,
                     git_run, list_files, matching_patterns)
 from .read import Error, _text_of_bytes
-from .view import cache_hash, cache_text, code_files
+from .view import cache_hash, cache_text, code_files, internal_parts
 
 
 @dataclass
@@ -277,14 +277,14 @@ def _ask_string(ask: dict) -> str:
 
 def _validator_hash(config: Config, name: str) -> str:
     """The sha256 of the validator file a demand asks about."""
-    if not name.startswith("internal."):
+    if not (parts := internal_parts(name))[0]:
         digest = config.code_hashes.get(f"validators/{name}.py")
         if digest is not None:
             return digest
         path = config.folder / "validators" / f"{name}.py"
     else:
         path = (Path(__file__).resolve().parent / ".lekalo14" / "validators"
-                / f"{name[len('internal.'):]}.py")
+                / f"{parts[1]}.py")
     try:
         return _code_hash("validators", path.read_text(encoding="utf-8"))
     except OSError:

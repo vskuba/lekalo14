@@ -7,7 +7,7 @@ import sys
 import types
 from pathlib import Path
 
-from .view import Cache, code_files
+from .view import Cache, code_files, internal_parts
 
 SYSTEM_VALIDATORS = Path(__file__).resolve().parent / ".lekalo14" / "validators"
 
@@ -64,14 +64,13 @@ class ChildSources:
         """Read the validator and every helper text without running project Python."""
         self.root = Path(root)
         self.name = name
-        self.internal = name.startswith("internal.")
+        self.internal, self.bare = internal_parts(name)
         self.validator_path: Path
         self.validator_source: str | None = None
         self.validator_error: BaseException | None = None
         self.helpers: list[tuple[str, Path, str | None, BaseException | None]] = []
         if self.internal:
-            bare = name[len("internal."):]
-            self.validator_path = SYSTEM_VALIDATORS / f"{bare}.py"
+            self.validator_path = SYSTEM_VALIDATORS / f"{self.bare}.py"
             self._read_validator(self.validator_path)
             return
         self.validator_path = self.root / ".lekalo14" / "validators" / f"{name}.py"
@@ -175,8 +174,7 @@ class ChildModules:
             return self.validator_module
         if self.sources.validator_error is not None:
             if self.sources.internal:
-                bare = self.sources.name[len("internal."):]
-                raise FileNotFoundError(f"internal.{bare} is missing from the package")
+                raise FileNotFoundError(f"internal.{self.sources.bare} is missing from the package")
             raise FileNotFoundError(
                 f".lekalo14/validators/{self.sources.name}.py is missing")
         if not self.sources.internal:
@@ -210,8 +208,7 @@ class ChildModules:
             parent = sys.modules[fresh_name.rpartition(".")[0]]
             setattr(parent, tail.rsplit(".", 1)[-1], state["module"])
         if self.sources.internal:
-            bare = self.sources.name[len("internal."):]
-            fullname = f"{package}.validators.{bare}"
+            fullname = f"{package}.validators.{self.sources.bare}"
         else:
             fullname = f"{package}.validators.{self.sources.name.replace('/', '.')}"
         module = types.ModuleType(fullname)
@@ -316,11 +313,9 @@ class ChildModules:
         """Compile and execute one validator source in a fresh module object."""
         if source is None:
             if internal:
-                bare = self.sources.name[len("internal."):]
-                raise FileNotFoundError(f"internal.{bare} is missing from the package")
+                raise FileNotFoundError(f"internal.{self.sources.bare} is missing from the package")
             raise FileNotFoundError(f".lekalo14/validators/{self.sources.name}.py is missing")
-        bare = self.sources.name[len("internal."):] if internal else self.sources.name.replace("/", ".")
-        fullname = f"{package}.validators.{bare}"
+        fullname = f"{package}.validators.{self.sources.bare if internal else self.sources.name.replace('/', '.')}"
         module = types.ModuleType(fullname)
         module.__file__ = str(path)
         module.__package__ = f"{package}.validators"

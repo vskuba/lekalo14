@@ -27,6 +27,12 @@ def code_files(folder: Path) -> list[Path]:
             if path.is_file() and not path.is_symlink()] if folder.is_dir() else []
 
 
+def internal_parts(name: str) -> tuple[bool, str]:
+    """Whether a validator name is internal, and its name without the internal prefix.
+    Search: internal validator prefix, internal validator name"""
+    return name.startswith("internal."), name.removeprefix("internal.")
+
+
 class ViewError(ValueError):
     """A place cannot be given, with the line and the Fix a validator author reads."""
 
