@@ -109,7 +109,7 @@ A stopped deploy says what stops it and what to do.
 
 <details><summary>The same as text</summary>
 
-```text
+```yaml
 STOPPED  the deploy will not pass: 1 error in 1 file
 files    3 files, 1 pattern, 0 validators, 0.0 s
 
@@ -139,7 +139,7 @@ A person sees the rule before and after, and decides:
 
 <details><summary>The same as text</summary>
 
-```text
+```yaml
 STOPPED  the deploy will not pass: the rules were changed, 1 rule is lost
 files    3 files, 1 pattern, 0 validators, 0.0 s: OK
 
@@ -322,7 +322,7 @@ channel:
 The AI begins a new channel with a single file, `channels/sms/settings.py`, and the check
 answers with all the others:
 
-```text
+```yaml
 channel sms, create these files in channels/sms/:
     sender.py           Sends one message
     webhook.py          Receives the answer of the service
@@ -336,7 +336,7 @@ another design pattern.
 
 `lekalo14 map channel` shows the whole set before the first file is written:
 
-```text
+```yaml
 channel: One way to reach a person
   sender      channels/{channel}/sender.py
   template+   channels/{channel}/{name}_template.py
@@ -380,14 +380,14 @@ other:
 2. In place of `description: TODO` write the entity which this pattern describes.
 3. `lekalo14 check` checks the project. No errors: ready. An error names the file, the line and how to repair it.
 
-   ```text
+   ```yaml
    OK      290 files, 7 patterns, 2 validators, 0.7 s
    lock    839 rules, 0 lost, 12 added since the last deploy (deployed)
    ```
 
    With errors, by the two patterns [above](#one-file-many-patterns):
 
-   ```text
+   ```yaml
    ERRORS  3 in 3 files; 7 files, 2 patterns, 1 validator, 0.2 s
    lock    16 rules, 0 lost, 0 added since 199b32fbcb89
 
@@ -413,7 +413,7 @@ other:
 `lekalo14 map <path>` says which patterns a file has and what they ask, also
 before the file exists:
 
-```text
+```yaml
 $ lekalo14 map app/payment_/pay.py
 app/payment_/pay.py  2 patterns, 2 demands
 
@@ -487,7 +487,7 @@ feature:
 
 Write these two files before the code. `lekalo14 map feature` shows the plan:
 
-```text
+```yaml
 feature: One feature of the shop
   screen?       shop/{feature}/screen.py
   rules         shop/{feature}/rules.py
@@ -499,7 +499,7 @@ feature: One feature of the shop
 
 The AI writes the first file, `shop/search/screen.py`, and the check says what is left:
 
-```text
+```yaml
 ERRORS  4 in 4 files; 9 files, 5 patterns, 0 validators, 0.1 s
 lock    8 rules, 0 lost, 1 added since 96b6b7f2f146
 
@@ -515,7 +515,7 @@ feature search, create these files in shop/search/:
 Describe the architecture you want, not the one you have. Every file in the wrong place and
 every file that is missing becomes an error:
 
-```text
+```yaml
 ERRORS  4 in 4 files; 8 files, 3 patterns, 0 validators, 0.1 s
 lock    5 rules, 0 lost, 0 added since 96b6b7f2f146
 

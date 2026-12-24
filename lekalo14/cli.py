@@ -510,8 +510,7 @@ def _map(root: Path, path: str | None) -> int:
     names, _expected, _error = list_files(root)
     infos, _own = assign(root, names, config)
     if path in config.designs:
-        for line in design_tree(path, config):
-            _out(line)
+        say("\n".join(design_tree(path, config)))
         return 0
     if path:
         rel = path

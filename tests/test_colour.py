@@ -7,6 +7,7 @@ import sys
 
 from lekalo14 import lekalo14_check
 from lekalo14.cli import main
+from lekalo14.colour import paint
 
 
 RULE = '''settings:
@@ -49,6 +50,16 @@ def test_project_files_are_violet_and_rule_files_are_blue(tmp_path, monkeypatch,
     out = _output(capsys, monkeypatch, ["init", str(fresh)], force=True)
     assert "\x1b[94m.lekalo14/patterns.yaml" in out
     assert "\x1b[94m.lekalo14/project.yaml" in out
+
+
+def test_a_tree_has_blue_names_and_violet_paths():
+    """A design pattern, one inside it and a choice; a plain sentence stays plain."""
+    tree = ("shop: The shop\n  cart+: One cart\n    rules?    a/{b}/rules.py or a/rules.py\n"
+            "    or notes  a/notes.md\nhint: a word\nnext: do it")
+    shown = paint(tree)
+    assert ANSI.sub("", shown) == tree
+    assert re.findall(r"\x1b\[94m(\w+)", shown) == ["shop", "cart", "rules", "notes"]
+    assert re.findall(r"\x1b\[38;5;141m([^\x1b]+)", shown) == ["a/{b}/rules.py", "a/rules.py", "a/notes.md"]
 
 
 def test_a_terminal_paints_but_a_pipe_does_not(tmp_path):

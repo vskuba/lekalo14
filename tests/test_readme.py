@@ -97,7 +97,7 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
     """The examples of check with errors and of map are what lekalo14 says about such a project."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     patterns = re.search(r"```yaml\n(python_file:\n.*?)```", readme, re.S).group(1)
-    shown = re.search(r"```text\n( *ERRORS.*?)\n *```", readme, re.S).group(1)
+    shown = re.search(r"```yaml\n( *ERRORS.*?)\n *```", readme, re.S).group(1)
     files = {
         ".lekalo14/project.yaml": "format: 1\n",
         ".lekalo14/patterns.yaml": patterns,
@@ -126,7 +126,7 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
     answer = re.sub(r"since [0-9a-f]{12}", "since 199b32fbcb89", answer)
     assert [line.strip() for line in shown.splitlines()] == [
         line.strip() for line in answer.splitlines()], done.stdout
-    asked = re.search(r"```text\n\$ lekalo14 map (\S+)\n(.*?)```", readme, re.S)
+    asked = re.search(r"```yaml\n\$ lekalo14 map (\S+)\n(.*?)```", readme, re.S)
     told = subprocess.run(
         [sys.executable, "-P", "-c", "from lekalo14.cli import main; raise SystemExit(main())",
          "map", asked.group(1)], cwd=tmp_path, capture_output=True, text=True, check=False)
@@ -137,8 +137,7 @@ def test_the_architecture_of_the_readme_answers_as_shown(tmp_path):
     """The plan, the first file of a new project and the errors of an old one are real."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     part = readme.split("## Give your project an architecture")[1]
-    patterns, designs = re.findall(r"```yaml\n(.*?)```", part, re.S)[:2]
-    plan, new, old = re.findall(r"```text\n(.*?)```", part, re.S)[:3]
+    patterns, designs, plan, new, old = re.findall(r"```yaml\n(.*?)```", part, re.S)[:5]
     whole = ["cart/screen", "cart/rules", "cart/rules_test", "cart/api/add_endpoint", "cart/api/add_schema"]
     wrong = ["cart/screen", "cart_rules", "cart/rules_test", "cart/api/add_endpoint", "helpers/add_schema"]
     for name, files, first, shown in (("new", whole, "search/screen", new), ("old", wrong, None, old)):

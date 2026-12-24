@@ -19,6 +19,8 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u
 _LINE_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\u2028\u2029\ud800-\udfff]")
 _CONSENT = re.compile(r"^ +(export )?LEKALO14_CONSENT=\S+.*$")
 _PLACE = re.compile(r"^( *(?:or )?)(\S+:\d+|\S+\.\w+)(  )")
+_TREE_ROW = re.compile(r"^( *(?:or )?)([a-z][a-z0-9_]*)([?+*]?  +)(\S*[/.]\S*(?: or \S+)*)$")
+_TREE_HEAD = re.compile(r"^( *(?:or )?)([a-z][a-z0-9_]*)([?+*]?: .*)$")
 _MAP_LINE = re.compile(r"^(.*?)(  \d+ patterns?, \d+ demands?)$")
 _NOTE_FILE = re.compile(
     r"(\.lekalo14/[\w./-]+|(?:[\w.-]+/)+[\w.-]+|"
@@ -44,7 +46,12 @@ def wanted() -> bool:
 def paint(text: str) -> str:
     """The same text with colour codes; without the codes it is the text again."""
     painted, in_rule, coming, column = [], False, False, len(_INDENT)
-    for line in text.split("\n"):
+    lines = text.split("\n")
+    for number, line in enumerate(lines):
+        if _in_tree(lines, number):
+            found = _TREE_HEAD.match(line)
+            painted.append(found.group(1) + _ink(found.group(2), BLUE) + found.group(3))
+            continue
         head = _RULE_HEAD.match(line)
         keep = _KEEP_HEAD.match(line)
         if keep:
@@ -59,6 +66,13 @@ def paint(text: str) -> str:
         in_rule = coming if not line else in_rule or bool(head)
         coming = False
     return "\n".join(painted)
+
+
+def _in_tree(lines: list[str], number: int) -> bool:
+    """Whether a line names a design pattern: files or another one stand under it."""
+    line, under = lines[number], "".join(lines[number + 1:number + 2])
+    return bool(_TREE_HEAD.match(line)) and len(under) - len(under.lstrip()) > len(line) - len(line.lstrip()) \
+        and (bool(_TREE_ROW.match(under)) or _in_tree(lines, number + 1))
 
 
 def _one_line(text: str) -> str:
@@ -105,6 +119,10 @@ def _line(line: str) -> str:
     mapped = _MAP_LINE.match(line)
     if mapped:
         return _file(mapped.group(1)) + mapped.group(2)
+    row = _TREE_ROW.match(line)
+    if row:
+        return row.group(1) + _ink(row.group(2), BLUE) + row.group(3) \
+            + " or ".join(_file(path) for path in row.group(4).split(" or "))
     place = _PLACE.match(line)
     if place:
         rest = _pattern(_quoted(line[place.end(2):]))
