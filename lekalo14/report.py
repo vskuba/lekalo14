@@ -17,6 +17,15 @@ from .files import (Cache, FileInfo, _contentless_paths, _is_ignored, assign,
 from .view import cache_text
 
 
+def isolation_works():
+    """Probe isolation only when a project has project Python to run."""
+    from . import isolation
+    return isolation.isolation_works()
+
+
+_ORIGINAL_ISOLATION_FUNCTIONS = {"isolation_works": isolation_works}
+
+
 @dataclass
 class Stats:
     """What one report judged: files, patterns that own a file, validators asked."""
@@ -79,6 +88,20 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
     if config is None:
         return Outcome([], [], None, cache, stats, profile, True,
                        phase1_start=phase1_start, phase1_end=phase1_end)
+    isolation_note = None
+    if _needs_isolation(root, config):
+        status = _isolation_call("isolation_works")()
+        cache.isolation = status
+        ok, reason = _isolation_state(status)
+        if not ok:
+            if base is not None:
+                return Outcome([Fault(
+                    ".lekalo14", 1, "check",
+                    f"validators need isolation on this machine, and it is not available: {reason}",
+                    "run without --base: the validators would run without isolation")],
+                    [], config, cache, stats, profile, False,
+                    phase1_start=phase1_start, phase1_end=phase1_end)
+            isolation_note = (f"validators ran without isolation: {reason}")
     if names is None:
         listing = list_files(root)
         names, expected, git_fault = listing
@@ -100,6 +123,8 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
     from .ratchet import (consent_matches, consent_value, ratchet_result,
                           unreadable_warning, warning_text)
     result = ratchet_result(root, base, config=config, names=names, cache=cache)
+    if isolation_note is not None and isolation_note not in result.notes:
+        result.notes.append(isolation_note)
     if result.after == 0:
         from .ratchet import list_checks
         result.after = len(list_checks(
@@ -141,6 +166,43 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         soft = []
     return Outcome(_sorted(faults), _sorted(soft), config, cache, stats, profile, True, lock,
                    warnings_out, phase1_start, phase1_end)
+
+
+def _isolation_call(name: str):
+    """Call the isolation function a test may have patched here or in isolation.py."""
+    original = _ORIGINAL_ISOLATION_FUNCTIONS.get(name)
+    local = globals().get(name)
+    if local is not None and local is not original:
+        return local
+    from . import isolation
+    return getattr(isolation, name)
+
+
+def _needs_isolation(root: Path, config: Config) -> bool:
+    """Whether this project can run validator or helper Python at all."""
+    folder = root / ".lekalo14"
+    for kind in ("validators", "helpers"):
+        directory = folder / kind
+        try:
+            if any(path.suffix == ".py" for path in directory.iterdir() if path.is_file()):
+                return True
+        except OSError:
+            continue
+    for pattern in config.patterns.values():
+        if pattern.get("builtin"):
+            continue
+        if pattern.get("validators"):
+            return True
+    return False
+
+
+def _isolation_state(status) -> tuple[bool, str]:
+    """Read ok and reason from a bool, a tuple or IsolationStatus."""
+    if isinstance(status, tuple):
+        reason = status[1] if len(status) > 1 else ""
+        return bool(status[0]), str(reason)
+    reason = getattr(status, "reason", "") if not isinstance(status, bool) else ""
+    return bool(status), str(reason)
 
 
 def _deploy_watch_note(config) -> str | None:

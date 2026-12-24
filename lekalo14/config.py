@@ -874,7 +874,8 @@ def _check_validator_file(path: Path, rel: str, name: str, errors: list[Fault],
                             "write the reason as the function docstring"))
     if probe:
         from .runner import probe_validator
-        errors.extend(probe_validator(root, name, samples, rel, timeout))
+        errors.extend(probe_validator(root, name, samples, rel, timeout,
+                                      isolation=cache.isolation))
 
 
 def _check_helper_file(path: Path, rel: str, name: str, errors: list[Fault],

@@ -1072,7 +1072,9 @@ def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
                 old_samples, old_error, _line = bad_literal(old_text)
                 if old_error is None and old_samples:
                     from .runner import _probe_old_samples
-                    weak_here = _probe_old_samples(now_root, name, old_samples, timeout)
+                    weak_here = _probe_old_samples(
+                        now_root, name, old_samples, timeout,
+                        isolation=cache.isolation if cache is not None else None)
                     weak.extend(weak_here)
                     caught = not weak_here
             elif kind == "helpers":
@@ -1093,7 +1095,8 @@ def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
                         continue
                     tested += 1
                     weak_here.extend(_probe_old_samples(
-                        now_root, user, old_samples, timeout))
+                        now_root, user, old_samples, timeout,
+                        isolation=cache.isolation if cache is not None else None))
                 weak.extend(weak_here)
                 if tested:
                     caught = not weak_here

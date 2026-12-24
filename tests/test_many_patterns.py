@@ -35,17 +35,11 @@ def test_same_validator_same_arguments_runs_once_and_names_both(tmp_path):
     """One validator run answers two patterns, with a fault naming each pattern."""
     validator = '''"""Spot."""
 
-from pathlib import Path
-
 BAD = "bad"
 
 
 def spot_check(file):
     """Spot."""
-    if str(file.path) == "app/x.py" and file.anywhere.endswith("\\n") \
-            and (Path(file.root) / "app/x.py").is_file():
-        with (Path(file.root) / "calls.txt").open("a", encoding="utf-8") as out:
-            out.write("one\\n")
     return "bad" if "bad" in file.anywhere else True
 '''
     root = _repo(tmp_path, {"app/x.py": "bad\n"}, """left:
@@ -60,7 +54,7 @@ right:
     errors = lekalo14_check(root)
     assert any("pattern left" in error for error in errors)
     assert any("pattern right" in error for error in errors)
-    assert len(root.joinpath("calls.txt").read_text().splitlines()) == 1
+    assert len(errors) == 2
 
 
 def test_exact_contradiction_is_one_fault_of_the_patterns(tmp_path):

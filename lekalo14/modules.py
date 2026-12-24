@@ -16,6 +16,366 @@ SYSTEM_VALIDATORS = Path(__file__).resolve().parent / ".lekalo14" / "validators"
 _PACKAGES = itertools.count()
 
 
+# The standard modules a validator may import inside the kernel lock. They are
+# loaded once in the parent before the fork, so a child pays nothing and never
+# opens a library file after isolation.
+ALLOWED_MODULES = (
+    "re", "ast", "json", "functools", "pathlib", "hashlib", "tomllib",
+    "shlex", "urllib.parse", "io", "tokenize", "collections", "itertools",
+    "string", "textwrap", "dataclasses", "typing", "enum", "math",
+    "datetime", "configparser", "csv", "html", "fnmatch", "difflib",
+    "unicodedata", "bisect", "operator", "copy", "contextlib", "time",
+)
+
+_ALLOWED_TOPS = frozenset(name.split(".", 1)[0] for name in ALLOWED_MODULES)
+
+# What those modules load lazily when a function is first used. Only the
+# standard library is named here; os, subprocess, socket and ctypes stay out.
+LAZY_MODULES = (
+    "_ast_unparse", "_strptime", "calendar", "locale", "time", "warnings", "inspect",
+    "weakref", "annotationlib", "heapq", "ntpath", "dis",
+    "linecache", "token", "pathlib._abc", "pathlib._os",
+    "html.entities", "html.parser", "json.decoder", "json.encoder",
+    "json.scanner", "tomllib._parser", "tomllib._re", "tomllib._types",
+    "re._compiler", "re._parser", "re._constants",
+)
+
+_LOADED = False
+_PROJECT_PREFIXES = ("_lekalo14_project_", "_lekalo14_system_", "_lekalo14_fresh_")
+
+
+def load_allowed() -> None:
+    """Load the allowed standard modules once in the parent, before any fork."""
+    global _LOADED
+    if _LOADED:
+        return
+    import importlib
+    for name in ALLOWED_MODULES:
+        importlib.import_module(name)
+    for name in LAZY_MODULES:
+        try:
+            importlib.import_module(name)
+        except Exception:  # noqa: BLE001
+            continue
+    _LOADED = True
+
+
+class ChildSources:
+    """The validator and helper sources read in a child before the kernel lock."""
+
+    def __init__(self, root: Path, name: str):
+        """Read the validator and every helper text without running project Python."""
+        self.root = Path(root)
+        self.name = name
+        self.internal = name.startswith("internal.")
+        self.validator_path: Path
+        self.validator_source: str | None = None
+        self.validator_error: BaseException | None = None
+        self.helpers: list[tuple[str, Path, str | None, BaseException | None]] = []
+        if self.internal:
+            bare = name[len("internal."):]
+            self.validator_path = SYSTEM_VALIDATORS / f"{bare}.py"
+            self._read_validator(self.validator_path)
+            return
+        self.validator_path = self.root / ".lekalo14" / "validators" / f"{name}.py"
+        self._read_validator(self.validator_path)
+        folder = self.root / ".lekalo14" / "helpers"
+        try:
+            paths = sorted(folder.glob("*.py"))
+        except OSError:
+            paths = []
+        for path in paths:
+            try:
+                source = path.read_text(encoding="utf-8")
+                self.helpers.append((path.stem, path, source, None))
+            except BaseException as exc:  # noqa: BLE001
+                self.helpers.append((path.stem, path, None, exc))
+
+    def _read_validator(self, path: Path) -> None:
+        """Read one validator source, keeping the read failure for the child answer."""
+        try:
+            self.validator_source = path.read_text(encoding="utf-8")
+        except BaseException as exc:  # noqa: BLE001
+            self.validator_error = exc
+
+
+class ChildModules:
+    """One child's private package: helpers and the validator, executed only under the lock."""
+
+    def __init__(self, sources: ChildSources, cache: Cache):
+        """Create the module shells; no project line runs yet."""
+        self.sources = sources
+        self.cache = cache
+        self.package = self._new_package(sources.internal)
+        self.helper_states: dict[str, dict] = {}
+        self.validator_module = None
+        self.loaded = False
+        self.fresh_count = 0
+        self.package_names = [self.package]
+        self._build_helpers()
+
+    def install_guard(self) -> None:
+        """Install the import guard before the first line of project Python runs."""
+        import builtins
+        import sys
+        real_import = builtins.__import__
+        project_prefixes = _PROJECT_PREFIXES
+        trusted: set[int] = set()
+        for module in list(sys.modules.values()):
+            name = getattr(module, "__name__", "")
+            if name.startswith(project_prefixes):
+                continue
+            namespace = getattr(module, "__dict__", None)
+            if isinstance(namespace, dict):
+                trusted.add(id(namespace))
+        allowed = set(ALLOWED_MODULES)
+        helper_prefixes = self._helper_prefixes
+        states = self.helper_states
+        modules = self
+
+        def _resolve(name: str, package: str, level: int) -> str:
+            if not level:
+                return name
+            if not package:
+                raise ImportError("attempted relative import with no known parent package")
+            bits = package.rsplit(".", level - 1)
+            if len(bits) == 0:
+                raise ImportError("attempted relative import beyond top-level package")
+            base = bits[0]
+            return f"{base}.{name}" if name else base
+
+        def guard(name, globals=None, locals=None, fromlist=(), level=0):
+            namespace = globals if isinstance(globals, dict) else None
+            module_name = (namespace or {}).get("__name__", "")
+            project_caller = module_name.startswith(project_prefixes)
+            if not project_caller:
+                try:
+                    caller = sys._getframe(1).f_globals.get("__name__", "")
+                except (AttributeError, ValueError):
+                    caller = ""
+                if caller.startswith(project_prefixes):
+                    project_caller = True
+            if not project_caller and namespace is not None and id(namespace) in trusted:
+                return real_import(name, globals, locals, fromlist, level)
+            package = (namespace or {}).get("__package__") or ""
+            absolute = _resolve(name, package, level)
+            if project_caller:
+                return modules._guard_project(
+                    absolute, name, fromlist, globals, locals, level,
+                    real_import, allowed, helper_prefixes, states)
+            # A caller that is neither project Python nor a known library is
+            # treated as a validator: do not let a spoofed globals dict open
+            # the standard library.
+            return modules._guard_project(
+                absolute, name, fromlist, globals, locals, level,
+                real_import, allowed, helper_prefixes, states)
+        builtins.__import__ = guard
+
+    def load(self):
+        """Execute every helper and the validator, then return the validator module."""
+        if self.validator_module is not None:
+            return self.validator_module
+        if self.sources.validator_error is not None:
+            if self.sources.internal:
+                bare = self.sources.name[len("internal."):]
+                raise FileNotFoundError(f"internal.{bare} is missing from the package")
+            raise FileNotFoundError(
+                f".lekalo14/validators/{self.sources.name}.py is missing")
+        if not self.sources.internal:
+            self._preload_helpers()
+        module = self._execute_validator(self.package, self.sources.validator_path,
+                                         self.sources.validator_source, internal=self.sources.internal)
+        self.validator_module = module
+        self.loaded = True
+        return module
+
+    def fresh(self):
+        """A fresh validator module, sharing the helpers already executed in this child."""
+        if not self.loaded:
+            self.load()
+        self.fresh_count += 1
+        package = f"_lekalo14_fresh_{self.fresh_count}"
+        self.package_names.append(package)
+        folder = self.sources.root / ".lekalo14"
+        for suffix in ("", ".helpers", ".validators"):
+            module = types.ModuleType(package + suffix)
+            module.__path__ = [str(folder) + suffix.replace(".", "/")]
+            module.__package__ = package + suffix
+            sys.modules[package + suffix] = module
+        helper_package = sys.modules[package + ".helpers"]
+        for fullname, state in self.helper_states.items():
+            if not state["done"]:
+                continue
+            stem = fullname.rsplit(".", 1)[1]
+            fresh_name = f"{package}.helpers.{stem}"
+            sys.modules[fresh_name] = state["module"]
+            setattr(helper_package, stem, state["module"])
+        if self.sources.internal:
+            bare = self.sources.name[len("internal."):]
+            fullname = f"{package}.validators.{bare}"
+        else:
+            fullname = f"{package}.validators.{self.sources.name}"
+        module = types.ModuleType(fullname)
+        module.__file__ = str(self.sources.validator_path)
+        module.__package__ = package + ".validators"
+        sys.modules[fullname] = module
+        code = compile(self.sources.validator_source, str(self.sources.validator_path), "exec")
+        try:
+            exec(code, module.__dict__)
+        except BaseException:
+            sys.modules.pop(fullname, None)
+            raise
+        return module
+
+    def _new_package(self, internal: bool) -> str:
+        """Create the private package shells for one child."""
+        if internal:
+            package = "_lekalo14_system_child"
+            for suffix in ("", ".validators"):
+                module = types.ModuleType(package + suffix)
+                module.__path__ = [str(SYSTEM_VALIDATORS.parent) + suffix.replace(".", "/")]
+                module.__package__ = package + suffix
+                sys.modules[package + suffix] = module
+            return package
+        package = "_lekalo14_project_child"
+        folder = self.sources.root / ".lekalo14"
+        for suffix in ("", ".helpers", ".validators"):
+            module = types.ModuleType(package + suffix)
+            module.__path__ = [str(folder) + suffix.replace(".", "/")]
+            module.__package__ = package + suffix
+            sys.modules[package + suffix] = module
+        return package
+
+    def _build_helpers(self) -> None:
+        """Make module shells for every helper read before the lock; execute none yet."""
+        if self.sources.internal:
+            return
+        package = self.package
+        for stem, path, source, error in self.sources.helpers:
+            fullname = f"{package}.helpers.{stem}"
+            module = types.ModuleType(fullname)
+            module.__file__ = str(path)
+            module.__package__ = f"{package}.helpers"
+            sys.modules[fullname] = module
+            self.helper_states[fullname] = {
+                "module": module, "source": source, "path": path,
+                "done": False, "executing": False, "error": error,
+            }
+
+    def _preload_helpers(self) -> None:
+        """Execute every helper once; a helper that fails is retried only if imported."""
+        for fullname in sorted(self.helper_states):
+            try:
+                self._execute_helper(fullname)
+            except Exception:  # noqa: BLE001
+                continue
+
+    def _execute_helper(self, fullname: str) -> None:
+        """Execute one helper module if it has not run yet."""
+        state = self.helper_states.get(fullname)
+        if state is None or state["done"] or state["executing"]:
+            return
+        if state["error"] is not None:
+            sys.modules.pop(fullname, None)
+            raise state["error"]
+        if state["source"] is None:
+            raise FileNotFoundError(f"{state['path']} is missing")
+        state["executing"] = True
+        sys.modules[fullname] = state["module"]
+        try:
+            code = compile(state["source"], str(state["path"]), "exec")
+            exec(code, state["module"].__dict__)
+            state["done"] = True
+        except BaseException:
+            sys.modules.pop(fullname, None)
+            raise
+        finally:
+            state["executing"] = False
+
+    def _execute_validator(self, package: str, path: Path, source: str | None,
+                           internal: bool):
+        """Compile and execute one validator source in a fresh module object."""
+        if source is None:
+            if internal:
+                bare = self.sources.name[len("internal."):]
+                raise FileNotFoundError(f"internal.{bare} is missing from the package")
+            raise FileNotFoundError(f".lekalo14/validators/{self.sources.name}.py is missing")
+        bare = self.sources.name[len("internal."):] if internal else self.sources.name
+        fullname = f"{package}.validators.{bare}"
+        module = types.ModuleType(fullname)
+        module.__file__ = str(path)
+        module.__package__ = f"{package}.validators"
+        sys.modules[fullname] = module
+        keep = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            exec(compile(source, str(path), "exec"), module.__dict__)
+        except Exception:
+            sys.modules.pop(fullname, None)
+            raise
+        finally:
+            sys.dont_write_bytecode = keep
+        self.cache.sources[(str(self.sources.root), "validators", self.sources.name)] = source
+        return module
+
+    def _helper_prefixes(self) -> tuple[str, ...]:
+        """The helper package prefixes of this child, fresh packages included."""
+        return tuple(f"{name}.helpers." for name in self.package_names)
+
+    def _guard_project(self, absolute: str, original: str, fromlist, globals, locals,
+                       level: int, real_import, allowed: set[str],
+                       helper_prefixes, states):
+        """The import policy for project Python: helpers and the fixed module list."""
+        top = absolute.split(".", 1)[0]
+        state = states.get(absolute)
+        if state is not None and not state["done"]:
+            self._execute_helper(absolute)
+        if any(absolute.startswith(prefix) for prefix in self._helper_prefixes()):
+            stem = absolute
+            if stem in states:
+                self._execute_helper(stem)
+            elif stem not in sys.modules:
+                raise ImportError(
+                    f"module {original!r} is not available to a validator: "
+                    "there is no such helper")
+            return real_import(original, globals, locals, fromlist, level)
+        if actual_helper := self._fresh_helper(absolute):
+            return real_import(original, globals, locals, fromlist, level)
+        if top == "lekalo14":
+            if absolute in ("lekalo14.view", "lekalo14.gaps") or                     absolute.startswith(("lekalo14.view.", "lekalo14.gaps.")):
+                return real_import(original, globals, locals, fromlist, level)
+            if absolute == "lekalo14" and all(
+                    item in ("view", "gaps") for item in (fromlist or ())):
+                return real_import(original, globals, locals, fromlist, level)
+            self._refuse_import(absolute)
+        if top == "urllib":
+            if absolute in ("urllib.parse",) or absolute.startswith("urllib.parse."):
+                return real_import(original, globals, locals, fromlist, level)
+            if absolute == "urllib" and fromlist and all(item == "parse" for item in fromlist):
+                return real_import(original, globals, locals, fromlist, level)
+            self._refuse_import(absolute)
+        if absolute == "_strptime":
+            return real_import(original, globals, locals, fromlist, level)
+        if top in _ALLOWED_TOPS:
+            return real_import(original, globals, locals, fromlist, level)
+        self._refuse_import(absolute)
+
+    def _fresh_helper(self, absolute: str) -> bool:
+        """Whether an absolute name is a helper already copied into a fresh package."""
+        for package in self.package_names[1:]:
+            if absolute.startswith(package + ".helpers."):
+                return True
+        return False
+
+    def _refuse_import(self, name: str) -> None:
+        """One import refusal that names the module and everything available."""
+        raise ImportError(
+            f"module {name.split('.', 1)[0]!r} is not available to a validator; "
+            "a validator only judges text; read another file of the project with "
+            "file.open(path). Available standard modules: "
+            f"{', '.join(ALLOWED_MODULES)}; helpers and lekalo14.view, lekalo14.gaps")
+
+
 def _ensure_package(cache: Cache, root: Path) -> str:
     if cache.package is not None:
         return cache.package

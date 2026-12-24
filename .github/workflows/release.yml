@@ -57,8 +57,20 @@ jobs:
           "$RUNNER_TEMP/clean/bin/lekalo14" init .
           "$RUNNER_TEMP/clean/bin/lekalo14" check --profile soft .
 
+  isolation-arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -e ".[dev]" && python -m pytest -q tests/test_isolation.py
+
   publish:
-    needs: [build, test]
+    needs: [build, test, isolation-arm]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

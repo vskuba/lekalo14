@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .config import Config, Fault, bad_literal
 from .files import FileInfo
-from .gaps import GAP, gaps_bind
+from .gaps import GAP, GapError, gaps_bind, gaps_path
 from .scanner import CannotTakeApart, take_apart
 from .view import Cache, ViewError, cache_places, cache_text, fixed_segment
 
@@ -130,6 +130,8 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
         else:
             items.extend((name, _split_work(work, index, count), index,
                           paths[index::count]) for index in range(count))
+    ignored = [raw for entry in config.ignore for raw in entry.get("files", [])]
+    snapshot = _read_snapshot(root, files, ignored, cache) if len(files) >= 16 else None
     answered: dict[str, list] = {}
     bad_answered: dict[str, list] = {}
     started_at: dict[str, float] = {}
@@ -142,7 +144,10 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                     name, share, index, bad_paths = next(pending)
                 except StopIteration:
                     break
-                child = ValidatorChild(root, name, config.timeout).start()
+                child = ValidatorChild(root, name, config.timeout,
+                                       isolation=cache.isolation,
+                                       ignored=ignored,
+                                       snapshot=snapshot).start()
                 started_at.setdefault(name, time.perf_counter())
                 live[pool.submit(_judge_one_validator, child, name, samples[name],
                                  share, files, bad_paths)] = (name, share, child, index)
@@ -164,6 +169,47 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                                                ambiguous or set()))
         faults.extend(bad_answered.get(name, []))
         cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
+
+
+def _read_snapshot(root: Path, files: list[str], ignored: list[str],
+                   cache) -> tuple[dict, dict]:
+    """The check's already-read texts for file.open, without ignored or foreign files."""
+    from .view import _key, read_data
+    matchers = []
+    for raw in ignored:
+        try:
+            matchers.append(gaps_path(raw))
+        except GapError:
+            pass
+    root = Path(root)
+    root_resolved = root.resolve()
+    texts: dict = {}
+    hashes: dict = {}
+    for rel in files:
+        if any(matcher.match(rel) is not None for matcher in matchers):
+            continue
+        if rel == ".git" or rel.startswith(".git/"):
+            continue
+        key = _key(root, rel)
+        if key not in cache.texts:
+            target = root / rel
+            if target.is_symlink() or not target.is_file():
+                continue
+            try:
+                resolved = target.resolve()
+                inside = resolved.relative_to(root_resolved).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if inside != rel:
+                continue
+            text, fault, digest = read_data(root, rel)
+            cache.texts[key] = (text, fault)
+            cache.hashes[key] = digest
+        if key in cache.texts:
+            texts[key] = cache.texts[key]
+        if key in cache.hashes:
+            hashes[key] = cache.hashes[key]
+    return texts, hashes
 
 
 def _work_bytes(work: list) -> int:

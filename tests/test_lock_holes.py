@@ -230,7 +230,7 @@ def test_core_hooks_path_runs_no_hook_during_a_check(tmp_path):
 
 
 def test_a_standard_module_name_in_the_root_does_not_shadow(tmp_path):
-    """A yaml.py in the project root does not replace yaml in a validator child."""
+    """A json.py in the project root does not replace json in a validator child."""
     import os
     import sys
     root = tmp_path / "proj"
@@ -238,7 +238,7 @@ def test_a_standard_module_name_in_the_root_does_not_shadow(tmp_path):
     subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
     (root / "tools").mkdir()
     (root / "tools/x.py").write_text(GOOD_FILE)
-    (root / "yaml.py").write_text(
+    (root / "json.py").write_text(
         f'open({str(tmp_path / "marker")!r}, "w").write("shadowed")\nraise RuntimeError\n')
     folder = root / ".lekalo14"
     (folder / "validators").mkdir(parents=True)
@@ -246,10 +246,10 @@ def test_a_standard_module_name_in_the_root_does_not_shadow(tmp_path):
     (folder / "patterns.yaml").write_text(
         'tool:\n  description: Tools.\n  files: "tools/{name}.py"\n'
         '  comment:\n    contain: "Search: *"\n  validators: [spot_check]\n'
-        'note:\n  description: A note.\n  files: "yaml.py"\n')
+        'note:\n  description: A note.\n  files: "json.py"\n')
     (folder / "validators/spot_check.py").write_text(
         '"""Spot."""\n\nBAD = "bad"\n\n\ndef spot_check(file):\n'
-        '    """Spot."""\n    import yaml\n    yaml.safe_load("a: 1")\n'
+        '    """Spot."""\n    import json\n    json.loads("{}")\n'
         '    return "bad" if "bad" in file.anywhere else True\n')
     _commit(root, "base")
     run = subprocess.run(

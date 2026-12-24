@@ -35,6 +35,9 @@ class Cache:
     package: str | None = None
     system_package: str | None = None
     timings: list[tuple[str, float]] = field(default_factory=list)
+    root_text: str | None = None
+    open_file: object | None = None
+    isolation: object | None = None
 
 
 def read_data(root: Path, rel: str) -> tuple[str | None, Fault | None, str | None]:
@@ -102,7 +105,11 @@ class FileView:
     __slots__ = ("_root", "_rel", "_cache", "_files")
 
     def __init__(self, root: Path, rel: str, cache: Cache, files: list[str]):
-        self._root = Path(_root_text(str(root), os.getcwd()))
+        if cache.root_text is not None:
+            root_text = cache.root_text
+        else:
+            root_text = _root_text(str(root), os.getcwd())
+        self._root = Path(root_text)
         self._rel = rel
         self._cache = cache
         self._files = files
@@ -223,6 +230,8 @@ class FileView:
 
     def open(self, rel: str) -> "FileView":
         """Another project file as the same kind of object."""
+        if self._cache.open_file is not None:
+            return self._cache.open_file(self, rel)
         raw = Path(rel)
         if raw.is_absolute() or ".." in raw.parts:
             raise ViewError(1, f"a path inside the project, not {rel!r}",
@@ -304,9 +313,12 @@ def _root_text(root: str, cwd: str) -> str:
 
 
 def _key(root: Path, rel: str) -> str:
-    """The cache key of one file: its resolved absolute path."""
+    """The cache key of one file: its resolved absolute path, without disk when already absolute."""
     parts = rel.split("/")
     if rel and not rel.startswith("/") and "\\" not in rel \
             and "." not in parts and ".." not in parts:
-        return _root_text(str(root), os.getcwd()) + "/" + rel
+        root_text = str(root)
+        if not Path(root_text).is_absolute():
+            root_text = _root_text(root_text, os.getcwd())
+        return root_text.rstrip("/") + "/" + rel
     return str((Path(root) / rel).resolve())
