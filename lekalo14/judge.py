@@ -11,8 +11,8 @@ from pathlib import Path
 from .config import Config, Error, bad_literal, validator_text
 from .files import FileInfo
 from .gaps import GAP, Gaps, gaps_bind
-from .scanner import CannotTakeApart, take_apart
-from .view import Cache, ViewError, cache_places, cache_text, fixed_segment, internal_parts
+from .scanner import CannotTakeApart
+from .view import Cache, ViewError, cache_places, fixed_segment
 
 
 def _place_workers(infos: list[FileInfo]) -> int:
@@ -237,17 +237,10 @@ def _judge_one_validator(child, name: str, samples, work: list,
 def _judge_failed(name: str, work: list, exc: BaseException):
     """One parent failure while working with a child, as one error for its validator."""
     from .runner import _unexpected_error
-    expected = _unexpected_error(exc)
-    answered = []
-    for index, (key, asks, _settings) in enumerate(work):
-        if index == 0:
-            per = ([Error(f".lekalo14/validators/{name}.py", 1, name, expected,
-                          "fix lekalo14: the check failed while working with the validator")]
-                   + [[] for _ in asks[1:]]) if asks else []
-        else:
-            per = [[] for _ in asks]
-        answered.append((key, per))
-    return answered, []
+    error = Error(f".lekalo14/validators/{name}.py", 1, name, _unexpected_error(exc),
+                  "fix lekalo14: the check failed while working with the validator")
+    return [(key, [[error] if number == 0 and place == 0 else [] for place in range(len(asks))])
+            for number, (key, asks, _settings) in enumerate(work)], []
 
 
 def _work_paths(work: list) -> list[str]:
@@ -270,8 +263,7 @@ def _validator_workers(work: list) -> int:
     """Several children only when the asks pay for the fork; never more than processors."""
     if _total_asks(work) < 40:
         return 1
-    size = sum(len(text) for _key, asks, _settings in work for _path, text in asks)
-    if size < 200_000:
+    if _work_bytes(work) < 200_000:
         return 1
     return max(1, min(8, os.cpu_count() or 1, _total_asks(work)))
 
@@ -351,7 +343,6 @@ def _judge_matches(root: Path, info: FileInfo, config: Config, cache: Cache,
     for name, captures in info.matches:
         pattern = config.patterns.get(name, {})
         fatal = False
-        pattern_failed = False
         for req in pattern.get("requirements", []):
             if fatal and req["place"] != "anywhere":
                 continue
@@ -367,12 +358,9 @@ def _judge_matches(root: Path, info: FileInfo, config: Config, cache: Cache,
                 key = (name, req["gap"].raw)
                 hits[key] = hits.get(key, 0) + 1
             if one:
-                pattern_failed = True
                 failed = True
             if stop:
                 fatal = True
-        if pattern_failed or fatal:
-            continue
     return failed
 
 
@@ -478,9 +466,7 @@ def _judge_one(root: Path, info: FileInfo, pattern: dict, req: dict,
             if place == "code" and place_text is None:
                 return [Error(info.path, 1, pattern["name"], "a file with code for code",
                               "use text in place of code for this file")], False, True
-    except CannotTakeApart as exc:
-        return [Error(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
-    except ViewError as exc:
+    except (CannotTakeApart, ViewError) as exc:
         return [Error(info.path, exc.line, pattern["name"], exc.expected, exc.fix)], False, True
     if place_text is None:
         return [], False, False

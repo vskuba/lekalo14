@@ -2,13 +2,11 @@
 from __future__ import annotations
 
 import errno
-import hashlib
 import json
 import os
 import re
 import select
 import signal
-import sys
 import threading
 import time
 from pathlib import Path
@@ -23,7 +21,7 @@ _ORIGINAL_ISOLATION_FUNCTIONS = {"isolate": isolate,
 from .modules import ChildModules, ChildSources, load_allowed
 from .read import Error
 from .scanner import CannotTakeApart
-from .view import Cache, FileView, ViewError, _key, read_data
+from .view import Cache, FileView, ViewError, _key, cache_put, read_data
 
 MAX_LINE = 4_000_000
 MAX_TEXT = 1_000_000
@@ -315,19 +313,7 @@ class ValidatorChild:
             raise _RemoteError(_view_error(
                 1, f"a path inside the project, not {rel!r}", "write a path from the project root"))
         canonical = raw.as_posix()
-        if canonical == ".git" or canonical.startswith(".git/"):
-            raise _RemoteError(_view_error(
-                1, f"a file of the project, not {rel!r}: .git is not served",
-                "read another file of the project with file.open(path)"))
-        for gap in self.ignored:
-            if gap.match(canonical) is not None:
-                raise _RemoteError(_view_error(
-                    1, f"a file of this check, not the ignored file {rel!r}",
-                    "read another file of the project with file.open(path)"))
-        if canonical not in {name for name in files if isinstance(name, str)}:
-            raise _RemoteError(_view_error(
-                1, f"a file of this check, not {rel!r}",
-                "read another file of the project with file.open(path)"))
+        self._refuse(rel, canonical, files)
         target = self.root / canonical
         try:
             resolved = target.resolve()
@@ -339,19 +325,7 @@ class ValidatorChild:
             raise _RemoteError(_view_error(
                 1, f"a path inside the project, not {rel!r}: the link leads outside the project",
                 "write a path from the project root")) from None
-        if resolved_rel == ".git" or resolved_rel.startswith(".git/"):
-            raise _RemoteError(_view_error(
-                1, f"a file of the project, not {rel!r}: .git is not served",
-                "read another file of the project with file.open(path)"))
-        for gap in self.ignored:
-            if gap.match(resolved_rel) is not None:
-                raise _RemoteError(_view_error(
-                    1, f"a file of this check, not the ignored file {rel!r}",
-                    "read another file of the project with file.open(path)"))
-        if resolved_rel not in {name for name in files if isinstance(name, str)}:
-            raise _RemoteError(_view_error(
-                1, f"a file of this check, not {rel!r}",
-                "read another file of the project with file.open(path)"))
+        self._refuse(rel, resolved_rel, files)
         if not target.is_file():
             raise _RemoteError(_file_missing(f"{rel}: no such file in the project"))
         with _PARENT_READ_LOCK:
@@ -371,6 +345,19 @@ class ValidatorChild:
             if text is None:
                 raise _RemoteError(_file_missing(f"{rel}: no such file in the project"))
             return text, canonical
+
+    def _refuse(self, rel: str, name: str, files: list[str]) -> None:
+        """Refuse a path of .git, an ignored one and one that is not in this check."""
+        if name == ".git" or name.startswith(".git/"):
+            expected = f"a file of the project, not {rel!r}: .git is not served"
+        elif any(gap.match(name) is not None for gap in self.ignored):
+            expected = f"a file of this check, not the ignored file {rel!r}"
+        elif name not in files:
+            expected = f"a file of this check, not {rel!r}"
+        else:
+            return
+        raise _RemoteError(_view_error(
+            1, expected, "read another file of the project with file.open(path)"))
 
     def _kill(self) -> None:
         """Stop the child and reap it so no process is left behind."""
@@ -573,7 +560,7 @@ def _child_start(root: Path, name: str, req_fd: int, resp_fd: int,
         if snapshot is not None:
             cache.texts, cache.hashes = snapshot
         sources = ChildSources(root, name)
-        modules = ChildModules(sources, cache)
+        modules = ChildModules(sources)
         if isolated:
             os.environ.clear()
             _limit_memory()
@@ -726,48 +713,36 @@ def _child_loop(root: Path, name: str, req_fd: int, resp_fd: int,
             try:
                 module = child_modules.load()
             except BaseException as exc:  # noqa: BLE001
-                load_error = _load_info(exc, root)
+                load_error = _error_info(exc, root, "load")
         if load_error is not None:
             payload = {"id": ident, "error": load_error}
         elif "batch" in request:
             answers = []
             for item in request["batch"]:
                 call_module = module
-                restore = None
+                kept = []
                 if item.get("fresh"):
                     if fresh_module is None and fresh_error is None:
                         try:
                             fresh_module = child_modules.fresh()
                         except BaseException as exc:  # noqa: BLE001
-                            fresh_error = _load_info(exc, root)
+                            fresh_error = _error_info(exc, root, "load")
                     if fresh_error is not None:
                         answers.append({"error": fresh_error})
                         continue
                     call_module = fresh_module
                     if item.get("text") is not None:
                         key = _key(root, item.get("file", ""))
-                        restore = (key, key in cache.texts, cache.texts.get(key),
-                                   key in cache.hashes, cache.hashes.get(key),
-                                   key in cache.places, cache.places.get(key))
+                        kept = [(store, {key: store[key]} if key in store else {})
+                                for store in (cache.texts, cache.hashes, cache.places)]
                 try:
                     answer = _answer_one(call_module, name, item,
                                          request.get("files", []), root, cache,
                                          ident, req_fd, resp_fd)
                 finally:
-                    if restore is not None:
-                        key, had_text, old_text, had_hash, old_hash, had_place, old_place = restore
-                        if had_text:
-                            cache.texts[key] = old_text
-                        else:
-                            cache.texts.pop(key, None)
-                        if had_hash:
-                            cache.hashes[key] = old_hash
-                        else:
-                            cache.hashes.pop(key, None)
-                        if had_place:
-                            cache.places[key] = old_place
-                        else:
-                            cache.places.pop(key, None)
+                    for store, old in kept:
+                        store.pop(key, None)
+                        store.update(old)
                 answers.append(answer)
             payload = {"id": ident, "answers": answers}
         else:
@@ -806,18 +781,9 @@ def _answer_one(module, name: str, item: dict, files: list[str], root: Path,
         else:
             rel = item.get("file", "")
             if item.get("text") is not None:
-                key = _key(root, rel)
-                text = item["text"]
-                if cache.texts.get(key) != (text, None) or key not in cache.hashes:
-                    cache.texts[key] = (text, None)
-                    data = text.encode("utf-8")
-                    cache.hashes[key] = hashlib.sha1(
-                        b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
-                    cache.places.pop(key, None)
-            else:
-                key = _key(root, rel)
-                if key not in cache.texts:
-                    raise RuntimeError(f"no text was sent for {rel}")
+                cache_put(cache, root, rel, item["text"])
+            elif _key(root, rel) not in cache.texts:
+                raise RuntimeError(f"no text was sent for {rel}")
             cache.open_file = _opener(cache, current_id, req_fd, resp_fd, root, files)
             view = FileView(root, rel, cache, files)
         names = ([item[0] for item in sample] + [".lekalo14/project.yaml"]
@@ -873,12 +839,7 @@ def _opener(cache: Cache, current_id, req_fd: int, resp_fd: int,
         canonical = reply.get("path") if isinstance(reply.get("path"), str) else rel
         if type(text) is not str or not isinstance(canonical, str):
             raise RuntimeError("the parent sent no text")
-        key = _key(root, canonical)
-        cache.texts[key] = (text, None)
-        data = text.encode("utf-8")
-        cache.hashes[key] = hashlib.sha1(
-            b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
-        cache.places.pop(key, None)
+        cache_put(cache, root, canonical, text)
         return FileView(root, canonical, cache, files)
     return open_file
 
@@ -903,17 +864,11 @@ def _sample_view(sample: list[list[str]]) -> FileView:
     root = Path("/lekalo14-sample")
     cache = Cache()
     cache.root_text = str(root)
-    texts: dict[str, str] = {}
-    for item in sample:
-        texts[item[0]] = item[1]
+    texts = {path: text for path, text in sample}
     texts[".lekalo14/project.yaml"] = "format: 1\n"
     names = [item[0] for item in sample] + [".lekalo14/project.yaml"]
     for rel, text in texts.items():
-        key = _key(root, rel)
-        cache.texts[key] = (text, None)
-        data = text.encode("utf-8")
-        cache.hashes[key] = hashlib.sha1(
-            b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+        cache_put(cache, root, rel, text)
 
     def open_sample(view, rel):
         """Open one sample file from memory with the same refusal words."""
@@ -932,24 +887,12 @@ def _sample_view(sample: list[list[str]]) -> FileView:
     return FileView(root, sample[0][0], cache, names)
 
 
-def _load_info(exc: BaseException, source_root: Path) -> dict:
-    """Turn a validator load exception into the parent's load error shape."""
-    if isinstance(exc, (ViewError, CannotTakeApart)):
-        return {"kind": "view", "line": exc.line, "expected": exc.expected, "fix": exc.fix}
-    line = _project_line(exc, source_root)
-    message = _denied_message(exc) or str(exc)
-    return {"kind": "load", "line": line,
-            "type": type(exc).__name__, "message": message}
-
-
-def _error_info(exc: BaseException, source_root: Path) -> dict:
+def _error_info(exc: BaseException, source_root: Path, kind: str = "exception") -> dict:
     """Turn an exception into a line, an expectation and a fix for the parent."""
     if isinstance(exc, (ViewError, CannotTakeApart)):
         return {"kind": "view", "line": exc.line, "expected": exc.expected, "fix": exc.fix}
-    line = _project_line(exc, source_root)
-    message = _denied_message(exc) or str(exc)
-    return {"kind": "exception", "line": line, "type": type(exc).__name__,
-            "message": message}
+    return {"kind": kind, "line": _project_line(exc, source_root), "type": type(exc).__name__,
+            "message": _denied_message(exc) or str(exc)}
 
 
 def _denied_message(exc: BaseException) -> str | None:

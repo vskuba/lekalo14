@@ -50,14 +50,18 @@ class Cache:
     texts: dict[str, tuple[str | None, Error | None]] = field(default_factory=dict)
     hashes: dict[str, str | None] = field(default_factory=dict)
     places: dict[str, Places | Exception] = field(default_factory=dict)
-    modules: dict[tuple[str, str, str], object] = field(default_factory=dict)
-    sources: dict[tuple[str, str, str], str] = field(default_factory=dict)
-    package: str | None = None
-    system_package: str | None = None
     timings: list[tuple[str, float]] = field(default_factory=list)
     root_text: str | None = None
     open_file: object | None = None
     isolation: object | None = None
+
+
+def blob_hash(data: bytes) -> str:
+    """The hash git gives to a file with these bytes.
+
+    Search: git blob hash, sha1 of a file
+    """
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
 
 
 def read_data(root: Path, rel: str) -> tuple[str | None, Error | None, str | None]:
@@ -66,7 +70,7 @@ def read_data(root: Path, rel: str) -> tuple[str | None, Error | None, str | Non
         data = (Path(root) / rel).read_bytes()
     except OSError:
         return None, Error(rel, 1, "read", "a readable file", "make the file readable"), None
-    digest = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    digest = blob_hash(data)
     text, reason = _text_of_bytes(data)
     if reason is not None:
         fix = "save the file as UTF-8" if reason == "UTF-8 text" else "save the file as text"
@@ -99,15 +103,28 @@ def cache_hash(cache: Cache, root: Path, rel: str) -> str | None:
     return cache.hashes[key]
 
 
+def cache_put(cache: Cache, root: Path, rel: str, text: str) -> None:
+    """Keep a text that came from another process instead of the disk."""
+    key = _key(root, rel)
+    if cache.texts.get(key) != (text, None) or key not in cache.hashes:
+        cache.texts[key] = (text, None)
+        cache.hashes[key] = blob_hash(text.encode("utf-8"))
+        cache.places.pop(key, None)
+
+
+def _unreadable(error: Error | None) -> ViewError:
+    """The read error of a file as a validator sees it."""
+    return ViewError(error.line, error.expected, error.fix) if error else \
+        ViewError(1, "a readable file", "make the file readable")
+
+
 def cache_places(cache: Cache, root: Path, rel: str) -> Places:
     """Take one file apart once in a check, and only when a place is asked for."""
     key = _key(root, rel)
     if key not in cache.places:
         text, error = cache_text(cache, root, rel)
         if error is not None or text is None:
-            cache.places[key] = ViewError(error.line if error else 1,
-                                          error.expected if error else "a readable file",
-                                          error.fix if error else "make the file readable")
+            cache.places[key] = _unreadable(error)
         else:
             try:
                 cache.places[key] = take_apart(rel, text)
@@ -175,9 +192,7 @@ class FileView:
         """The file as it is, line by line, without taking it apart."""
         text, error = cache_text(self._cache, self._root, self._rel)
         if error is not None or text is None:
-            raise ViewError(error.line if error else 1,
-                            error.expected if error else "a readable file",
-                            error.fix if error else "make the file readable")
+            raise _unreadable(error)
         return text
 
     def line(self, raw: str) -> int:
@@ -270,27 +285,7 @@ class FileView:
 
 def fixed_segment(raw: str) -> str | None:
     """The longest fixed text of a line, with no spaces and no gaps, or None."""
-    parts = []
-    last = 0
-    for match in GAP.finditer(raw):
-        if match.start() > last:
-            parts.append(raw[last:match.start()])
-        last = match.end()
-    if last < len(raw):
-        parts.append(raw[last:])
-    fixed = []
-    for part in parts:
-        run = []
-        for ch in part:
-            if ch.isspace():
-                if run:
-                    fixed.append("".join(run))
-                    run = []
-            else:
-                run.append(ch)
-        if run:
-            fixed.append("".join(run))
-    return max(fixed, key=len) if fixed else None
+    return max(GAP.sub(" ", raw).split(), key=len, default=None)
 
 
 def _place_lines(places) -> list[list[str]]:
