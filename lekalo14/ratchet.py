@@ -200,6 +200,8 @@ def _list_state(config: Config, names: Iterable[str],
     rules: dict[str, set[str]] = {}
     owners: dict[str, list[str]] = {}
     hashes: dict[str, str] = {}
+    lines: dict[int, str] = {}
+    asks: dict[int, tuple[str, str]] = {}
     records = {".lekalo14/debt.yaml", ".lekalo14/exceptions.yaml"}
     empty = set(without_content)
     for rel in names:
@@ -212,8 +214,11 @@ def _list_state(config: Config, names: Iterable[str],
             checks.add((rel, owner, "owner"))
             owners[rel].append(owner)
             for req in pattern.get("requirements", []):
-                kind = "not_contain" if req["never"] else "contain"
-                line = f"{kind} {req['place']}:{req['gap'].raw}"
+                line = lines.get(id(req))
+                if line is None:
+                    kind = "not_contain" if req["never"] else "contain"
+                    line = f"{kind} {req['place']}:{req['gap'].raw}"
+                    lines[id(req)] = line
                 checks.add((rel, owner, line))
                 rules[rel].add(line)
                 demands[rel].add(line)
@@ -222,11 +227,15 @@ def _list_state(config: Config, names: Iterable[str],
                 for setting, value in sorted(ask["settings"].items()):
                     checks.add((rel, owner,
                                 f"validator {ask['name']} {setting}={value}"))
-                rule = _ask_string(ask)
-                rules[rel].add(rule)
-                if ask["name"] not in hashes:
-                    hashes[ask["name"]] = _validator_hash(config, ask["name"])
-                demands[rel].add(f"{rule} sha256:{hashes[ask['name']]}")
+                pair = asks.get(id(ask))
+                if pair is None:
+                    rule = _ask_string(ask)
+                    if ask["name"] not in hashes:
+                        hashes[ask["name"]] = _validator_hash(config, ask["name"])
+                    pair = (rule, f"{rule} sha256:{hashes[ask['name']]}")
+                    asks[id(ask)] = pair
+                rules[rel].add(pair[0])
+                demands[rel].add(pair[1])
         for name, (value, _line) in config.debt.get(rel, {}).items():
             demands[rel].add(f"debt {name}={value}")
         for name in config.exceptions.get(rel, {}):
@@ -538,46 +547,52 @@ def _summary(result: RatchetResult) -> str:
 
 def _losses(base: Snapshot, now: Snapshot, cache=None):
     """Every demand a file had at the base and no longer has, plus moved files."""
-    targets = _content_targets(base, now)
-    now_names = set(now.names)
-    lost: list[tuple[str, str, str]] = []
-    owner_lost: dict[str, list[str]] = {}
-    moves: list[tuple[str, str, str, bool]] = []
     affected: set[str] = set()
-    for file in sorted(base.names):
-        base_rules = base.rule_demands.get(file, frozenset())
-        base_full = base.demands.get(file, frozenset())
-        base_owners = base.owners.get(file, ())
-        target = file if file in now_names else targets.get(file)
-        if target is None:
-            for req in sorted(base_rules):
-                lost.append((file, _req_owner(file, req, base.config), req))
-            if not base_rules:
-                for old in base_owners:
-                    owner_lost.setdefault(old, []).append(file)
-            continue
-        now_rules = now.rule_demands.get(target, frozenset())
-        now_full = now.demands.get(target, frozenset())
-        now_owners = now.owners.get(target, ())
-        missing = [old for old in base_owners if old not in now_owners]
-        added = [new for new in now_owners if new not in base_owners]
-        moved = bool(missing and added)
-        lost_here = sorted(base_rules - now_rules)
-        for req in lost_here:
-            owner = "" if moved else _req_owner(file, req, base.config)
-            lost.append((target, owner, req))
-        if moved:
-            moves.append((target, ", ".join(missing), ", ".join(added),
-                          not lost_here))
-        elif missing:
-            for old in missing:
-                owner_lost.setdefault(old, []).append(target)
-        if moved or (base_full - now_full):
-            affected.add(target)
-    losses = _group_losses(lost, now)
-    losses.extend(_move_losses(moves))
-    for pattern, files in sorted(owner_lost.items()):
-        losses.append(_check_loss_group(pattern, "owner", sorted(files), now))
+    losses: list[Loss] = []
+    targets: dict[str, str] = {}
+    if not (base.names == now.names
+            and base.rule_demands == now.rule_demands
+            and base.demands == now.demands
+            and base.owners == now.owners):
+        targets = _content_targets(base, now)
+        now_names = set(now.names)
+        lost: list[tuple[str, str, str]] = []
+        owner_lost: dict[str, list[str]] = {}
+        moves: list[tuple[str, str, str, bool]] = []
+        for file in sorted(base.names):
+            base_rules = base.rule_demands.get(file, frozenset())
+            base_full = base.demands.get(file, frozenset())
+            base_owners = base.owners.get(file, ())
+            target = file if file in now_names else targets.get(file)
+            if target is None:
+                for req in sorted(base_rules):
+                    lost.append((file, _req_owner(file, req, base.config), req))
+                if not base_rules:
+                    for old in base_owners:
+                        owner_lost.setdefault(old, []).append(file)
+                continue
+            now_rules = now.rule_demands.get(target, frozenset())
+            now_full = now.demands.get(target, frozenset())
+            now_owners = now.owners.get(target, ())
+            missing = [old for old in base_owners if old not in now_owners]
+            added = [new for new in now_owners if new not in base_owners]
+            moved = bool(missing and added)
+            lost_here = sorted(base_rules - now_rules)
+            for req in lost_here:
+                owner = "" if moved else _req_owner(file, req, base.config)
+                lost.append((target, owner, req))
+            if moved:
+                moves.append((target, ", ".join(missing), ", ".join(added),
+                              not lost_here))
+            elif missing:
+                for old in missing:
+                    owner_lost.setdefault(old, []).append(target)
+            if moved or (base_full - now_full):
+                affected.add(target)
+        losses = _group_losses(lost, now)
+        losses.extend(_move_losses(moves))
+        for pattern, files in sorted(owner_lost.items()):
+            losses.append(_check_loss_group(pattern, "owner", sorted(files), now))
     losses.extend(_pattern_losses(base, now, targets))
     extra = _extra_losses(base.config, now.config, cache)
     losses.extend(extra)
