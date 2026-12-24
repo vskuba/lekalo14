@@ -11,7 +11,7 @@ The same as text: [the fourteen principles](docs/principles.md).
 
 > A lekalo is a tailor's template: the shape a part is cut by and checked against.
 
-## Why
+## What problem does it solve?
 
 A project begins with documentation. The AI honestly tries to follow it and
 builds the project. The project grows, and so does the number of rules. In time

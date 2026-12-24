@@ -125,9 +125,9 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
 
 
 def test_the_pattern_of_why_judges_place_name_and_size(tmp_path):
-    """The few lines under Why do what the text says: the place, the name, the size."""
+    """The few lines under the problem do what the text says: the place, the name, the size."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    pattern = re.search(r"## Why\n.*?```yaml\n(.*?)```", readme, re.S).group(1)
+    pattern = re.search(r"## What problem does it solve\?\n.*?```yaml\n(.*?)```", readme, re.S).group(1)
     files = {
         ".lekalo14/project.yaml": "format: 1\n",
         ".lekalo14/patterns.yaml": pattern,
