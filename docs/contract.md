@@ -365,15 +365,20 @@ without any earlier description passes and says so. A commit is shown by its fir
 characters, in the lock line too.
 
 A lost check is listed in words, and the list ends with a permission code: the first 12
-hexadecimal digits of `sha256` over the resolved base commit, the sorted loss lines and,
-for every moved or loosened file, the sorted set of demands that judge it now. A demand
-is the same one the comparison counts: each line with its place, each validator with its
-arguments and the hash of its validator file, its debt and its exception. Because the
-present demands are part of the code, adding a demand and then removing it after a person
-permitted the change gives another code: no change that takes a demand away after the
-permission keeps the code. The list of changed validators and helpers holds both the old
-and the new text fingerprints, so another edit gives another code. The same losses and
-the same present demands give the same code on every machine.
+hexadecimal digits of `sha256` over the resolved base commit, the sorted loss lines,
+for every moved or loosened file the sorted set of demands that judge it now, and the
+whole content of the rules that now stand: every pattern in its read form, the
+exceptions, the debt, and the hash of every validator and helper. A comment or an order
+of keys in YAML changes nothing. A demand is the same one the comparison counts: each
+line with its place, each validator with its arguments and the hash of its validator
+file, its debt and its exception. Because the present demands are part of the code,
+adding a demand and then removing it after a person permitted the change gives another
+code: no change that takes a demand away after the permission keeps the code. Any later
+change of `.lekalo14/`, even a harmless one, needs a new code. The list of changed
+validators and helpers holds both the old and the new text fingerprints, so another edit
+gives another code. The same losses and the same present demands give the same code on
+every machine. The code is for exactly these rules: any later change of `.lekalo14/`
+needs a new one.
 The words are junior-readable: `app/pay.py: "Search: *" is no longer checked in its
 comments (pattern tool)`; a deleted file says `app/send.py is deleted: "Search: *" is no
 longer checked`; the same requirement lost on many files is one line with the number of
@@ -382,8 +387,8 @@ files and the first three.
 The warning is the last thing the command and the test print, never folded into a count.
 The command prints the losses as a `LOST` block after the statistics and the faults:
 each loss, then the two ways — put it back, or ask a person for the permission code —
-and the sentence that nothing — a new pattern, an exception, another base or an edit of
-`.lekalo14/` — clears the list. In the deploy the lock line says
+and the sentence `The code is for exactly these rules: any later change of .lekalo14/
+needs a new one.` In the deploy the lock line says
 `the deploy is stopped` and the command exits 1 until the consent fits.
 
 A person puts the code in the server's deploy settings; the deploy passes it as the

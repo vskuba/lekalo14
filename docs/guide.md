@@ -194,13 +194,13 @@ lock    4 rules, 1 LOST: the deploy will not pass
 LOST    app/send.py is deleted: "Search: *" is no longer checked
         1. Put it back.
         2. Or ask a person for the permission code 7f3a91c2.
-        New patterns, exceptions, another base or an edit of .lekalo14/ do not clear this list.
+        The code is for exactly these rules: any later change of .lekalo14/ needs a new one.
 ```
 
 When the base on the machine may differ from the base of the deploy, the
 text names the ref it compared with and says that the deploy decides by
-its own. New patterns, exceptions, another base or an edit of
-`.lekalo14/` do not clear the list.
+its own. The code is for exactly these rules: any later change of
+`.lekalo14/` needs a new one.
 
 To see how long each part takes, run the check with times; they print after
 the statistics:

@@ -7,6 +7,7 @@
 | writes the permission code into a project file | the code is read only from the deploy's `LEKALO14_CONSENT`; in `.lekalo14` it is an unknown field or file, and elsewhere it is ordinary data, so the loss is still an error |
 | uses a permission code for one loss together with one more loss | the code is recomputed over every sorted loss and the present demands of each moved or loosened file; the mismatch shows both codes and both lists of losses |
 | uses an old permission code after the base moved | the code includes the resolved base commit; the mismatch shows both codes and the old code is dead |
+| changes `.lekalo14/` after a person gave the code, even harmlessly | the code includes the whole content of the rules that now stand; a comment or key order changes nothing, any real rule change asks for a new code |
 | renames a file honestly, keeping its content and pattern | no loss: a rename with the same content loses nothing only when the target was not there at the base and one target answers for one file; the check passes |
 | deletes a file while another file with the same content exists | a deletion, not a rename: the lost checks of the deleted file are named and need consent |
 | deletes a file with the right consent | the lost checks are listed, the matching code passes and prints what was consented to |
@@ -30,7 +31,8 @@ answer by adding easy checks, because demands are compared over the file,
 never by number. Everything lekalo14 reads lies in the project and in the installed
 package: the linter cannot judge an external resource, so it uses none. Two
 projects that want the same pattern copy it. The details of the permission code,
-the base and the deploy settings are in the contract § 6 and the guide.
+the base and the deploy settings are in the contract § 6 and the guide. The code is for
+exactly these rules: any later change of .lekalo14/ needs a new one.
 
 ## Other ways, and what stops each
 

@@ -65,7 +65,8 @@ Weaker means:
 
 Adding is always free. A person enters the permission code on the deploy
 server, where the agent cannot get in; the deploy passes it as
-`LEKALO14_CONSENT`.
+`LEKALO14_CONSENT`. The code is for exactly these rules: any later change of
+.lekalo14/ needs a new one.
 
 ## Can your AI break the lock?
 

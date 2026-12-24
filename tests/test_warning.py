@@ -82,7 +82,7 @@ def test_deleted_file_line_and_warning_template(tmp_path, capsys):
         "        1. Put it back.",
         f"        2. Or ask a person for the permission code {result.code}.",
         f"        This check compared with {result.ref[:12]}; the deploy decides by its own base.",
-        "        New patterns, exceptions, another base or an edit of .lekalo14/ do not clear this list.",
+        "        The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
     ])
     assert out.rstrip().endswith(expected)
     message = warning_of(root)
@@ -102,13 +102,13 @@ def test_deploy_stops_until_consent_and_warning_is_not_a_pass(tmp_path, capsys, 
     assert "the deploy is stopped" not in local
     assert main(["check", "--base", "HEAD", str(root)]) == 1
     deploy = capsys.readouterr().out
-    assert deploy.splitlines()[-1] == "        New patterns, exceptions, another base or an edit of .lekalo14/ do not clear this list."
+    assert deploy.splitlines()[-1] == "        The code is for exactly these rules: any later change of .lekalo14/ needs a new one."
     assert "1 LOST: the deploy is stopped" in deploy
     stopped = "\n".join([
         'LOST    app/send.py is deleted: "Search: *" is no longer checked',
         "        1. Put it back.",
         f"        2. Or ask a person for the permission code {result.code}.",
-        "        New patterns, exceptions, another base or an edit of .lekalo14/ do not clear this list.",
+        "        The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
     ])
     assert stopped in deploy
     monkeypatch.setenv("LEKALO14_CONSENT", result.code)

@@ -282,8 +282,8 @@ def _lock_ways(lock: Lock, first_way: str) -> list[str]:
     if not lock.stopped:
         lines.append(f"        This check compared with {_short_ref(lock.result.ref)}; "
                      "the deploy decides by its own base.")
-    lines.append("        New patterns, exceptions, another base or an edit of .lekalo14/ "
-                 "do not clear this list.")
+    lines.append("        The code is for exactly these rules: any later change of "
+                 ".lekalo14/ needs a new one.")
     return lines
 
 

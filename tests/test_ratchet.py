@@ -280,12 +280,17 @@ def test_consent_code_is_stable_and_env_accepts_it(tmp_path, capsys, monkeypatch
 
 
 def test_consent_code_matches_manual_sha(tmp_path):
-    """The code is the first 12 hex over the resolved base, losses and present demands."""
+    """The code is the first 12 hex over the base, losses, demands and whole rules."""
     import hashlib
+    from lekalo14.config import config_read
+    from lekalo14.ratchet import _rules_detail
     root = project(tmp_path)
     rewrite(root, "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n")
     result = ratchet_result(root, "HEAD")
-    details = [loss.detail for loss in result.losses] + ["demands of tools/x.py: "]
+    config, errors = config_read(root)
+    assert errors == []
+    details = [loss.detail for loss in result.losses] + [
+        "demands of tools/x.py: ", _rules_detail(config)]
     body = result.resolved + "\n" + "\n".join(sorted(details))
     assert result.code == hashlib.sha256(body.encode()).hexdigest()[:12]
 
@@ -465,3 +470,48 @@ def test_list_checks_new_fields(tmp_path):
     checks = list_checks(config, ["tools/x.py"])
     assert ("tools/x.py", "tool", "owner") in checks
     assert ("tools/x.py", "tool", "contain comment:Search: *") in checks
+
+
+def test_permission_code_covers_harmless_rule_changes(tmp_path):
+    """The code follows the whole rule content, but not comments or YAML key order."""
+    root = project(tmp_path)
+    rewrite(root, "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n")
+    first = ratchet_result(root, "HEAD")
+    commented = ("# a new comment\n# and another one\ntool:\n"
+                 "  files: 'tools/{name}.py'\n  description: Tools.\n")
+    rewrite(root, commented)
+    assert ratchet_result(root, "HEAD").code == first.code
+    rewrite(root, "tool:\n  description: Tools changed.\n  files: 'tools/{name}.py'\n")
+    assert ratchet_result(root, "HEAD").code != first.code
+    rewrite(root, "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n")
+    root.joinpath(".lekalo14/validators").mkdir()
+    root.joinpath(".lekalo14/validators/unused.py").write_text(
+        '"""Unused."""\n\nBAD = "bad"\n\n\ndef unused(file):\n'
+        '    """Unused."""\n    return True\n')
+    assert ratchet_result(root, "HEAD").code != first.code
+
+
+def test_permission_code_covers_records_and_code_hashes(tmp_path):
+    """Exception reasons, debt values and helper hashes all change the code."""
+    root = project(tmp_path)
+    rewrite(root, "tool:\n  description: Tools.\n  files: 'tools/{name}.py'\n")
+    first = ratchet_result(root, "HEAD")
+    root.joinpath(".lekalo14/exceptions.yaml").write_text(
+        'tools/x.py:\n  "Search: *": because\n')
+    second = ratchet_result(root, "HEAD")
+    assert second.code != first.code
+    root.joinpath(".lekalo14/exceptions.yaml").write_text(
+        'tools/x.py:\n  "Search: *": another reason\n')
+    assert ratchet_result(root, "HEAD").code != second.code
+    root.joinpath(".lekalo14/exceptions.yaml").unlink()
+    root.joinpath(".lekalo14/debt.yaml").write_text(
+        'tools/x.py:\n  "Search: *": old\n')
+    third = ratchet_result(root, "HEAD")
+    root.joinpath(".lekalo14/debt.yaml").write_text(
+        'tools/x.py:\n  "Search: *": other\n')
+    assert ratchet_result(root, "HEAD").code != third.code
+    root.joinpath(".lekalo14/debt.yaml").unlink()
+    root.joinpath(".lekalo14/helpers").mkdir()
+    root.joinpath(".lekalo14/helpers/one_two.py").write_text(
+        '"""One."""\n\n\ndef one_two():\n    """One."""\n    return 1\n')
+    assert ratchet_result(root, "HEAD").code != first.code

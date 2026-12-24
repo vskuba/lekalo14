@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -267,6 +268,69 @@ def _validator_hash(config: Config, name: str) -> str:
         return "missing"
 
 
+def _rules_content(config: Config) -> str:
+    """The whole rule content in one canonical text, without comments, key order or lines."""
+    patterns = []
+    for name in sorted(config.patterns):
+        pattern = config.patterns[name]
+        requirements = sorted(
+            (req["place"], bool(req["never"]), str(req["gap"]))
+            for req in pattern.get("requirements", []))
+        validators = sorted(
+            (ask["name"], sorted((str(key), str(value))
+                                 for key, value in ask["settings"].items()))
+            for ask in pattern.get("validators", []))
+        patterns.append({
+            "name": pattern["name"],
+            "description": str(pattern.get("description", "")),
+            "files": [str(path) for path in pattern.get("files", [])],
+            "except": [str(path) for path in pattern.get("except", [])],
+            "requirements": requirements,
+            "validators": validators,
+            "builtin": bool(pattern.get("builtin")),
+        })
+    ignore = sorted(
+        ([str(path) for path in entry.get("files", [])],
+         str(entry.get("description", "")))
+        for entry in config.ignore)
+    exceptions = sorted(
+        (str(file), str(name), str(value[0]))
+        for file, entries in config.exceptions.items()
+        for name, value in entries.items())
+    debt = sorted(
+        (str(file), str(name), str(value[0]))
+        for file, entries in config.debt.items()
+        for name, value in entries.items())
+    code = []
+    for folder in ("validators", "helpers"):
+        base = config.folder / folder
+        files = []
+        if base.is_dir():
+            for path in sorted(base.rglob("*")):
+                if path.is_file():
+                    rel = path.relative_to(base).as_posix()
+                    files.append([rel, hashlib.sha256(path.read_bytes()).hexdigest()])
+        code.extend(files)
+    body = {
+        "format": config.format,
+        "profile": config.profile,
+        "timeout": config.timeout,
+        "patterns": patterns,
+        "ignore": ignore,
+        "exceptions": exceptions,
+        "debt": debt,
+        "code": code,
+    }
+    return json.dumps(body, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False)
+
+
+def _rules_detail(config: Config) -> str:
+    """The rule content as one detail line of the permission code."""
+    return "rules sha256:" + hashlib.sha256(
+        _rules_content(config).encode("utf-8")).hexdigest()
+
+
 def _commit_tree(data: bytes) -> str | None:
     """The tree a commit object names, or None when it does not say."""
     for line in data.split(b"\n"):
@@ -431,7 +495,8 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
     """Read both descriptions, compare their checks and fill the result."""
     old, old_errors = config_read(base_root)
     if old_errors or old is None:
-        _base_unreadable(result, ref, old_errors, explicit, base_root, root)
+        _base_unreadable(result, ref, old_errors, explicit, base_root, root,
+                         now=config)
         return
     now = config
     if now is None:
@@ -482,7 +547,8 @@ def _same_description(old: Config, now: Config) -> bool:
 
 
 def _base_unreadable(result: RatchetResult, ref: str, errors, explicit: bool,
-                     base_root: Path | None = None, root: Path | None = None) -> None:
+                     base_root: Path | None = None, root: Path | None = None,
+                     now: Config | None = None) -> None:
     """An unreadable earlier description is consensable with --base and a warning without."""
     prefix = str(base_root) + "/" if base_root is not None else ""
     cleaned = []
@@ -499,8 +565,12 @@ def _base_unreadable(result: RatchetResult, ref: str, errors, explicit: bool,
     if not explicit:
         fault.soft = True
     result.faults = [fault]
-    result.code = consent_code(result.resolved or ref,
-                               [f"unreadable base: {reason or 'the description is missing'}"])
+    details = [f"unreadable base: {reason or 'the description is missing'}"]
+    if now is None and root is not None:
+        now, _ = config_read(root)
+    if now is not None:
+        details.append(_rules_detail(now))
+    result.code = consent_code(result.resolved or ref, details)
     result.summary = f"checks: no base at {ref}"
 
 
@@ -521,6 +591,7 @@ def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
         if present is None:
             continue
         details.append(f"demands of {path}: " + " ; ".join(sorted(present)))
+    details.append(_rules_detail(now.config))
     result.code = consent_code(result.resolved or result.ref or "", details)
     result.faults = [loss.fault() for loss in result.losses]
     if result.losses:
@@ -1044,7 +1115,7 @@ def warning_text(result: RatchetResult, stopped: bool = False,
     lines.extend([
         "  1. Put it back.",
         f"  2. Or ask a person for the permission code {result.code}.",
-        "New patterns, exceptions, another base or an edit of .lekalo14/ do not clear this list.",
+        "The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
     ])
     if may_differ:
         lines.append(f"This check compared with {_short_ref(result.ref)}; the deploy decides by its own base.")
@@ -1064,7 +1135,7 @@ def unreadable_warning(result: RatchetResult, stopped: bool = False,
         lines.extend([
             "  1. Fix the earlier description on the base branch.",
             f"  2. Or ask a person for the permission code {result.code}.",
-            "New patterns, exceptions, another base or an edit of .lekalo14/ do not clear this list.",
+            "The code is for exactly these rules: any later change of .lekalo14/ needs a new one.",
         ])
     else:
         lines.append("Ask a person to fix the earlier description; the deploy decides by its own base.")
