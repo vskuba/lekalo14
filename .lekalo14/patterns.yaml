@@ -48,3 +48,9 @@ picture:
   files: "docs/img/{name}.svg"
   anywhere:
     not_contain: ["*<script*", "*<foreignObject*", "*href=*", "*@import*"]
+release:
+  description: The release to PyPI, which waits for a person
+  files: ".github/workflows/release.yml"
+  anywhere:
+    contain: ["environment: pypi", "needs: [build, test]"]
+    not_contain: ["*password*", "*secrets.*"]
