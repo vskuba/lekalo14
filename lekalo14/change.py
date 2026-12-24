@@ -18,7 +18,8 @@ def rules_change(before: dict[str, bytes], root: Path, details: list[str]) -> li
                if _meaning(lines) != _meaning(new.get(key, ("", []))[1])]
     # A new entry of the debt, the exceptions or the settings weakens too; a new pattern only adds.
     changed += [key for key in new if key not in old and key[0]]
-    changed.sort(key=lambda key: not any(f"pattern {key[1]}" in detail for detail in details))
+    changed.sort(key=lambda key: not any(
+        re.search(rf"\bpattern {re.escape(key[1])}(?=[\s:)])", detail) for detail in details))
     shown: list[str] = []
     for number, key in enumerate(changed):
         block = _block(key, old.get(key), new.get(key))
@@ -75,7 +76,7 @@ def _entries(files: dict[str, bytes]) -> dict[tuple[str, str], tuple[str, list[s
             continue
         shared = rel == ".lekalo14/patterns.yaml" or rel.startswith(".lekalo14/patterns/")
         key = None
-        for line in data.decode("utf-8", "replace").splitlines():
+        for line in data.decode("utf-8-sig", "replace").splitlines():
             match = _KEY.match(line)
             if match:
                 key = ("" if shared else rel, match.group(1).strip("\"'"))

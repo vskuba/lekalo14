@@ -551,14 +551,15 @@ def _broken_now(root: Path, names: list[str], old: Config, now: Config) -> list[
     """The lines that broke only the earlier rules: what to fix when a rule comes back."""
     from .files import Cache, assign
     from .judge import _parallel_place_checks
-    answers = []
+    checks = []
     for config in (old, now):
-        infos, _faults = assign(root, names, config)
-        answers.append(_parallel_place_checks(root, infos, config, Cache())[0])
-    known = {str(fault) for fault in answers[1]}
+        infos, faults = assign(root, names, config)
+        checks.append((*_parallel_place_checks(root, infos, config, Cache())[:1], faults))
+    known = {str(fault) for fault in (*checks[1][0], *checks[1][1])}
     known_debt = {(file, name) for book in (old.debt, old.exceptions)
                   for file, entries in book.items() for name in entries}
-    return [repair(fault, old) for fault in answers[0]
+    earlier = sorted((*checks[0][0], *checks[0][1]), key=lambda fault: (fault.file, fault.line))
+    return [repair(fault, old) for fault in earlier
             if str(fault) not in known and (fault.file, fault.name) not in known_debt]
 
 
@@ -1255,6 +1256,20 @@ def _keep(change: list[str], broken: list[str]) -> tuple[str, list[str]]:
     return first, fix
 
 
+def _keep_first(result) -> str:
+    """The first way when code changed: name the validator or helper to put back."""
+    if result.change:
+        return PUT_BACK
+    names = list(dict.fromkeys(
+        f"{loss.kind} {Path(loss.file).stem}" for loss in result.losses
+        if loss.kind in ("validator", "helper")))
+    if not names:
+        return PUT_BACK
+    if len(names) == 1:
+        return f"Keep the check: put the old {names[0]} back."
+    return "Keep the check: put the old " + ", ".join(names[:-1]) + f" and {names[-1]} back."
+
+
 def ways(first: str, code: str, command: str | None = None,
          change: list[str] | None = None, broken: list[str] | None = None) -> list[str]:
     """The two ways out of a lost rule; the line with the code can be copied as it is."""
@@ -1291,8 +1306,8 @@ def warning_text(result: RatchetResult, stopped: bool = False,
         lines.append(f"  {loss.detail}")
     for note in result.notes:
         lines.append(f"  {note}")
-    lines.extend(f"  {line}".rstrip() for line in ways(PUT_BACK, result.code, change=result.change,
-                                           broken=result.broken))
+    lines.extend(f"  {line}".rstrip() for line in ways(_keep_first(result), result.code,
+                                          change=result.change, broken=result.broken))
     if may_differ:
         lines.append(f"This check compared with {_short_ref(result.ref)}; the deploy decides by its own base.")
     return "\n".join(lines)

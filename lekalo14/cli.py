@@ -276,11 +276,12 @@ def _lock_block(lock: Lock) -> str:
 
 def _lock_ways(lock: Lock, first_way: str) -> list[str]:
     """The given code and the two ways out of the LOST block."""
-    from .ratchet import ways
+    from .ratchet import _keep_first, ways
+    first = _keep_first(lock.result) if first_way == PUT_BACK else first_way
     lines = [""]
     if lock.provided:
         lines += [f"         You gave {lock.provided}; this change needs {lock.result.code}.", ""]
-    lines += [f"         {line}".rstrip() for line in ways(first_way, lock.result.code, lock.command,
+    lines += [f"         {line}".rstrip() for line in ways(first, lock.result.code, lock.command,
                                                      lock.result.change, lock.result.broken)]
     if not lock.stopped:
         lines += ["", f"         This check compared with {_short_ref(lock.result.ref)}; "
