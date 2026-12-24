@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -684,3 +685,15 @@ def _fake_child(child: ValidatorChild, payload: bytes) -> ValidatorChild:
     child.req_w = req_w
     child.resp_r = resp_r
     return child
+
+
+def test_the_numbers_are_the_ones_of_the_kernel_headers():
+    """A wrong architecture or call number is seen here, not on the first ARM server."""
+    from lekalo14 import isolation
+    assert (isolation.ARCH_X86_64, isolation.ARCH_AARCH64) == (0xC000003E, 0xC00000B7)
+    header = Path("/usr/include/asm-generic/unistd.h")
+    if not header.exists():
+        pytest.skip("no kernel headers on this machine")
+    found = dict(re.findall(r"#define __NR(?:3264)?_(\w+) (\d+)", header.read_text()))
+    assert {name: number for name, (number, _why) in isolation.AARCH64.items()} == {
+        name: int(found[name]) for name in isolation.AARCH64}

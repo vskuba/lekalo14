@@ -21,8 +21,9 @@ import struct
 import sys
 import time
 
-ARCH_X86_64 = 0xC000003E
-ARCH_AARCH64 = 0xC00000B5
+# linux/audit.h: the ELF machine number with the marks "64 bit" and "little endian".
+ARCH_X86_64 = 0xC0000000 | 62
+ARCH_AARCH64 = 0xC0000000 | 183
 
 # The system calls a validator may make, with the reason for each number.
 # read/write: the protocol pipes. mmap/munmap/mprotect/brk/mremap/madvise:
@@ -218,8 +219,8 @@ def isolation_works() -> IsolationStatus:
     if status != 0 or message != "ok":
         return IsolationStatus(False, f"the kernel refused the filter on {machine}: "
                                       f"{message or 'the probe child died'}")
-    _filter(table, ARCHES[machine])
     return IsolationStatus(True, "")
+
 
 def _machine() -> str:
     """The machine name in the form the tables use."""

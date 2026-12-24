@@ -4,20 +4,32 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lekalo14"
-version = "0.1.0"
-description = "Declared file patterns and system patterns, lines, validators and helpers, checked by one command"
+version = "1.0.0"
+description = "Every file is cut from a pattern: rules for the files of a project that an AI agent can neither forget nor quietly weaken"
+keywords = ["linter", "ai-agents", "code-quality", "patterns", "deploy"]
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["PyYAML>=6"]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Quality Assurance",
+    "Programming Language :: Python :: 3",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "setuptools>=77"]
+
+[project.urls]
+Homepage = "https://github.com/vskuba/lekalo14"
+Documentation = "https://github.com/vskuba/lekalo14/blob/master/docs/guide.md"
+Changelog = "https://github.com/vskuba/lekalo14/blob/master/CHANGELOG.md"
+Issues = "https://github.com/vskuba/lekalo14/issues"
 
 [project.scripts]
 lekalo14 = "lekalo14.cli:main"

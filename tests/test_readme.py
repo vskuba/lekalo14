@@ -73,7 +73,8 @@ def test_readme_shows_absolute_picture_addresses():
     assert "<picture>" in readme
     assert "<img " in readme
     assert 'alt="Every file is cut from a pattern.' in readme
-    assert "pip install git+https://github.com/vskuba/lekalo14" in readme
+    assert "pip install lekalo14\n" in readme
+    assert not re.search(r"\]\((?!https://|#)", readme), "PyPI opens no relative link"
 
 
 def test_readme_pictures_parse_with_src_width_and_alt_only():
