@@ -4,7 +4,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/card-phone-dark.svg">
   <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/card-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/card-dark.svg">
-  <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/card-light.svg" width="100%" alt="Every file is cut from a pattern. The fourteen principles: 1. Every file has a pattern. 2. One file, one pattern. 3. A pattern is a few lines. 4. Every line has its place. 5. A link stands in the file. 6. Exact answers only. 7. A validator proves itself. 8. An error says what to do. 9. Rules never become weaker. 10. Only a person opens the lock. 11. No code judges itself. 12. System patterns come first. 13. Old debt only shrinks. 14. lekalo14 obeys itself.">
+  <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/card-light.svg" width="100%" alt="Every file is cut from a pattern. The fourteen principles: 1. Every file has a pattern. 2. One file, many patterns. Every pattern that names a file judges it. Demands only add up. 3. A pattern is a few lines. 4. Every line has its place. 5. A link stands in the file. 6. Exact answers only. 7. A validator proves itself. 8. An error says what to do. 9. Rules never become weaker. 10. Only a person opens the lock. 11. No code judges itself. 12. System patterns come first. 13. Old debt only shrinks. 14. lekalo14 obeys itself.">
 </picture>
 
 The same as text: [the fourteen principles](docs/principles.md).
@@ -145,6 +145,31 @@ with `path`, `root`, the four places, `find`, `line`, `open` and `files`; it
 returns `True` or the text of the error. A helper is one function in
 `.lekalo14/helpers/<name>.py`; the package ships no helpers and `init`
 writes none.
+
+## One file, many patterns
+
+Every pattern that names a file judges it; demands only add up. Each pattern
+uses its own gaps, and a fault names the pattern that asked:
+
+```yaml
+python_file:
+  description: A Python module
+  files: "app/**/*.py"
+  validators: [max_300_lines]
+
+payment:
+  description: A payment module
+  files: "app/payment_/*.py"
+  comment:
+    contain: "writes_log"
+```
+
+`app/payment_/pay.py` passes both: it has at most 300 lines and a comment with
+`writes_log`. An exception or debt names the file and the pattern, for example
+`"Search: * (pattern python_file)"`, so one pattern never silences another.
+The shortest path that names every file is `files: "**"`; a new empty pattern
+over old unowned files is named as a note with those files. No exact rule
+without guessing stops it, because adding a pattern is always free.
 
 ## Built-in validators
 

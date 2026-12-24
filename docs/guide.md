@@ -124,9 +124,12 @@ description: The app module
 place only
 ```
 
-`lekalo14 map <path>` says which patterns a file has and what they ask, also
-for a path that does not exist yet. Before writing a new file, run it on the
-path: it says which pattern the file belongs to and what the file must have.
+**One file, many patterns.** Demands only add up: every pattern that names a
+file judges it. `lekalo14 map <path>` says which patterns a file has and what
+each asks, with the sum of their demands, also for a path that does not exist
+yet. Before writing a new file, run it on the path: it says every pattern the
+file belongs to and what the file must have. An exception or debt names the
+file and the pattern, so one pattern never silences another.
 
 ```sh
 lekalo14 map

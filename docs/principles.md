@@ -1,7 +1,7 @@
 # Every file is cut from a pattern.
 
 1. **Every file has a pattern.** A file without one is an error.
-2. **One file, one pattern.** Two patterns of a project for one file are an error, like none.
+2. **One file, many patterns.** Every pattern that names a file judges it. Demands only add up.
 3. **A pattern is a few lines.** It is plain YAML and can be read aloud.
 4. **Every line has its place.** A rule looks in the comments, the code, the text, or anywhere.
 5. **A link stands in the file.** The pattern demands it, a validator checks where it leads.

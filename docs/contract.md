@@ -1,4 +1,4 @@
-# Contract — one file, one pattern, four places
+# Contract — one file, many patterns, four places
 
 > A project keeps its patterns, the exceptions to them and its settings as YAML files in
 > `.lekalo14/`, its validators and helpers as small Python functions in
@@ -65,7 +65,7 @@ tool:
 | Field | Means |
 |---|---|
 | `description` | the entity which this pattern describes; required |
-| `files`, `except` | the paths of the pattern; `files` is required. A file has one pattern of the project; system patterns may also name it, and every matching pattern is judged, system first. Two patterns of the project for one file are an error |
+| `files`, `except` | the paths of the pattern; `files` is required. Every pattern that names a file judges it, system first; demands only add up |
 | `comment` | every comment of the file, not only the first; in Python also module, class and function docstrings |
 | `code` | the program without comments and without the words inside quotes; quotes stay, empty |
 | `text` | the words inside quotes; in a file without code everything that is not a comment |
@@ -73,9 +73,12 @@ tool:
 | `validators` | names of validators in `.lekalo14/validators/<name>.py`; every name is asked about every file of the pattern |
 
 The place comes first, then `contain` and `not_contain` under it. A field takes one text
-or a list. Required: `description` and `files`. Everything lekalo14 reads lies in the project and in
-the installed package: the linter cannot judge an external resource, so it uses none. Two
-projects that want the same pattern copy it.
+or a list. Required: `description` and `files`. Every pattern is judged with its own
+captures of `{name}`; a fault names its pattern. Contradictory demands are exact: a
+`contain` and a `not_contain` with the same place and the same words are one fault of the
+two patterns, not of the file, and exceptions and debt cannot silence it. Everything
+lekalo14 reads lies in the project and in the installed package: the linter cannot judge
+an external resource, so it uses none. Two projects that want the same pattern copy it.
 
 The four places do not overlap. A character belongs to one of `comment`, `code` and
 `text`, or to none: comment marks, `<?php`, `#!` and Python docstring delimiters belong to
@@ -141,9 +144,10 @@ written as the thing itself with gaps:
 | `**` | any folders (paths only) |
 
 The name of the gap itself is in small letters. A path or a line needs fixed text besides
-the gaps, and two gaps never touch. A gap takes the shortest text up to what follows it. A
-line is judged like any other, however long: the match is linear in its length. Paths
-are compared letter for letter.
+the gaps, and two gaps never touch. The single path `**` names every file and is the one
+path without fixed text. A gap takes the shortest text up to what follows it. A line is
+judged like any other, however long: the match is linear in its length. Paths are
+compared letter for letter.
 
 ### 2.4 Links and submodules
 
@@ -284,7 +288,7 @@ tools/db_/db_read.py:1  Search: *: add the line
 
 The package does four things and nothing else:
 
-1. every file has one pattern of the project, and every system pattern that names it is judged too, system first;
+1. every file has a pattern, and every pattern that names it is judged, system first;
 2. what must be in a file is there, what must not be is not, in all four places;
 3. every validator answers `True`;
 4. the patterns themselves are right, and nobody softens them without a person's consent
@@ -311,7 +315,10 @@ tools/old_/old_import.py:
 ```
 
 A fault is named by what the pattern says: the line (`Search: *`, `# owner: *`), the
-validator name, the ownership of the file itself or the pattern field. `debt.yaml` lists
+validator name, the ownership of the file itself or the pattern field. When several
+patterns judge a file, the fault name carries its pattern, for example
+`Search: * (pattern tool)` or `tool: Search: *`; exceptions and debt stand per file and
+pattern, so an exception for one never silences another. `debt.yaml` lists
 in place of the reason what exactly is wrong: the text of the forbidden line or the line
 that is missing. A count would let a new fault take the place of a repaired one. An entry
 that nothing needs is an error in both.
@@ -321,10 +328,12 @@ needs a person. The package takes the files as they are now and compares, for ev
 of the base, the set of demands that judge it before and after. A demand is each
 `contain` / `not_contain` line with its place and text, each validator with its arguments
 and the hash of its validator file, its debt entry and its exception. The name of the
-owner is not a demand: a demand that a new owner still makes is kept. A change of owner
-is still a softening of its own and needs consent, worded as a move:
-`app/payment_/pay.py: moved from pattern tool to payment, every demand kept`. A demand
-that the new owner does not keep is listed separately, as before.
+owner is not a demand: a demand that another pattern still makes on the same file is
+kept. A change of owner is still a softening of its own and needs consent, worded as a
+move: `app/payment_/pay.py: moved from pattern tool to payment, every demand kept`.
+This includes a removed or narrowed pattern whose demand another pattern already makes:
+the demand is kept, the list still says a move, and a person still consents. A demand
+that no pattern keeps is listed separately, as before.
 
 Softer is all of this, and each is an error until a person consents:
 
@@ -345,7 +354,13 @@ Softer is all of this, and each is an error until a person consents:
 
 Adding is always free. A new pattern, even a softer one, and new files under it are no
 loss; the answer names every new pattern, its file count, and says when it demands nothing.
-A rename with the same content loses nothing only when the target was not there at the
+A new pattern over files that already had a pattern loses nothing whatever it says. A wide
+empty pattern (`files: "**"`) that first covers files which had no pattern weakens the
+first principle; the lock names it as a note,
+`pattern X now covers files that had no pattern and demands nothing: a.py, b.py`, with the
+exact newly covered files that were an error before. No exact rule without guessing stops
+it: adding a pattern is free, and the note is the honest answer. A rename with the same
+content loses nothing only when the target was not there at the
 base, one target answers for one file, and the same pattern still keeps every demand. A
 file renamed to another owner is still the same file when its content matches: it is
 listed as moved, and every demand the new owner does not keep is listed on its new path.
@@ -427,7 +442,7 @@ the setting is absent.
 
 | `only` | What it checks |
 |---|---|
-| `files` | every file has one project pattern, and every system pattern naming it is judged |
+| `files` | every file has a pattern, and every pattern that names it is judged |
 | `structure` | the rules and validators |
 | `patterns` | the YAML files themselves: blind or dead lines, validators, helpers, exceptions, debt, the ratchet |
 
@@ -439,7 +454,7 @@ any `only`.
 |---|---|
 | `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing |
 | `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--pay`: removes paid debt from the record |
-| `lekalo14 map [path]` | patterns, their files, and marks a pattern that checks only the place; for a path: its pattern and what it requires; may show unused validators and helpers and which validators use a helper |
+| `lekalo14 map [path]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper |
 
 ### 7.1 What init finds out by itself
 
