@@ -138,6 +138,10 @@ pattern `check --base` prints a note that no pattern watches the file that
 starts lekalo14; it is a note, never an error, and it goes away as soon as a
 pattern has `contain` with the words `lekalo14 check` in `code` or `anywhere`.
 
+Put the check in the deploy script before anything that runs project code — install,
+build, tests and migrations. That code is not isolated; only the validator children
+are locked.
+
 ## When something is unclear
 
 ```sh

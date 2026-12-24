@@ -241,6 +241,10 @@ the reason, but `check --base` stops in words before any project Python runs and
 1. A project without validators or helpers neither probes nor prints the note. No
 option or environment variable turns isolation off; only the check's own probe decides.
 
+The check must stand in the deploy script before anything that runs project code —
+install, build, tests and migrations. That code is not isolated; only the validator
+children are.
+
 Each line of the text is its own error, printed as the text alone after
 the file and the line. A good text says what is wrong and what to do:
 `the value '1.0.0' stands also in app/other.py on line 1: remove it from one
