@@ -1,0 +1,294 @@
+"""Import at the top of patterns.yaml: paths, files, names, order and the lock."""
+import subprocess
+
+from lekalo14 import lekalo14_check
+from lekalo14.change import rules_change
+from lekalo14.cli import main
+from lekalo14.config import config_read, resolve_imports
+from lekalo14.ratchet import ratchet_result
+
+TOOL = '''tool:
+  description: Tools.
+  files: "tools/{name}.py"
+  comment:
+    contain: "Search: *"
+'''
+PAY = '''payment:
+  description: Payments.
+  files: "pay/{name}.py"
+  comment:
+    contain: "Pay: *"
+'''
+
+
+def _project(tmp_path, patterns, files=None, extra=None, commit=False):
+    """A project with a .lekalo14 folder, optional extra files and a base commit."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    for name, text in (files or {}).items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    folder = root / ".lekalo14"
+    folder.mkdir()
+    (folder / "project.yaml").write_text("format: 1\n")
+    (folder / "patterns.yaml").write_text(patterns)
+    for name, text in (extra or {}).items():
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    if commit:
+        _commit(root, "base")
+    return root
+
+
+def _commit(root, message):
+    """Stage everything and commit it."""
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                    "commit", "-qm", message], cwd=root, check=True)
+
+
+def _errors(root):
+    """The errors of the project reader, as text."""
+    _config, errors = config_read(root)
+    return [str(error) for error in errors]
+
+
+def test_import_is_first_a_list_of_texts_and_a_reserved_word(tmp_path):
+    """import at the top is a list; elsewhere it must move up; a pattern named import is an error."""
+    good = _project(tmp_path / "good", "import:\n  - payment/patterns.yaml\n",
+                    extra={"payment/patterns.yaml": PAY})
+    config, errors = config_read(good)
+    assert errors == [] and "payment" in config.patterns
+    not_first = _project(tmp_path / "not-first", TOOL + "import:\n  - payment/patterns.yaml\n",
+                         extra={"payment/patterns.yaml": PAY})
+    assert any("move it up" in error for error in _errors(not_first)), _errors(not_first)
+    scalar = _project(tmp_path / "scalar", "import: payment/patterns.yaml\n",
+                      extra={"payment/patterns.yaml": PAY})
+    assert any("list of one or more texts" in error for error in _errors(scalar)), _errors(scalar)
+    empty = _project(tmp_path / "empty", "import: []\n")
+    assert any("list of one or more texts" in error for error in _errors(empty)), _errors(empty)
+    reserved = _project(tmp_path / "reserved", "import:\n  - payment/patterns.yaml\n",
+                        extra={"payment/patterns.yaml": "import:\n  description: Bad.\n"
+                                                         "  files: 'x/*.py'\n"})
+    assert any("reserved" in error or "may not import" in error for error in _errors(reserved)), _errors(reserved)
+
+
+def test_import_path_is_counted_from_the_folder_and_says_why(tmp_path):
+    """Every bad import path has its own error with the import line and a repair."""
+    cases = {
+        "absolute": "/payment/patterns.yaml",
+        "up": "../payment/patterns.yaml",
+        "star": "payment/*.yaml",
+        "gap": "payment/{name}.yaml",
+        "address": "https://example.org/patterns.yaml",
+        "backslash": "payment\\patterns.yaml",
+        "suffix": "payment/patterns.yml",
+        "known": "project.yaml",
+        "validator": "validators/spot.yaml",
+        "helper": "helpers/spot.yaml",
+    }
+    root = _project(tmp_path, "import:\n  - placeholder\n", extra={"payment/patterns.yaml": PAY})
+    for label, path in cases.items():
+        root.joinpath(".lekalo14/patterns.yaml").write_text(f"import:\n  - {path}\n")
+        errors = _errors(root)
+        assert any(".lekalo14/patterns.yaml:2" in error for error in errors), (label, errors)
+        assert any(path.split("/")[-1] in error or path in error for error in errors), (label, errors)
+
+
+def test_a_missing_file_and_the_same_file_twice_are_errors_at_the_import(tmp_path):
+    """A missing import names its line; the same path twice is one error."""
+    missing = _project(tmp_path / "missing", "import:\n  - payment/patterns.yaml\n")
+    errors = _errors(missing)
+    assert any(".lekalo14/patterns.yaml:2" in error and "payment/patterns.yaml" in error
+               for error in errors), errors
+    twice = _project(tmp_path / "twice", "import:\n  - payment/patterns.yaml\n"
+                                         "  - payment/patterns.yaml\n",
+                     extra={"payment/patterns.yaml": PAY})
+    errors = _errors(twice)
+    assert any("same file" in error or "twice" in error for error in errors), errors
+
+
+def test_an_imported_file_may_not_import_and_must_hold_a_pattern(tmp_path):
+    """An imported file is patterns only, cannot import, and cannot be empty."""
+    nested = _project(tmp_path / "nested", "import:\n  - payment/patterns.yaml\n",
+                      extra={"payment/patterns.yaml": "import:\n  - other/patterns.yaml\n"})
+    assert any("may not import" in error for error in _errors(nested)), _errors(nested)
+    empty = _project(tmp_path / "empty", "import:\n  - payment/patterns.yaml\n",
+                     extra={"payment/patterns.yaml": "{}\n"})
+    errors = _errors(empty)
+    assert any(".lekalo14/payment/patterns.yaml" in error and "at least one pattern" in error
+               for error in errors), errors
+
+
+def test_an_unread_yaml_file_is_named_and_old_form_still_works(tmp_path):
+    """An unread yaml is an error with the agreed words; the old folder form is still read."""
+    new = _project(tmp_path / "new", "import:\n  - payment/patterns.yaml\n",
+                   extra={"payment/patterns.yaml": PAY, "spare/patterns.yaml": TOOL})
+    errors = _errors(new)
+    assert any(".lekalo14/spare/patterns.yaml" in error
+               and "nobody reads it; import it or remove it" in error for error in errors), errors
+    old = tmp_path / "old" / "proj"
+    (old / ".lekalo14/patterns").mkdir(parents=True)
+    (old / ".lekalo14/project.yaml").write_text("format: 1\n")
+    (old / ".lekalo14/patterns/payment.yaml").write_text(PAY)
+    config, errors = config_read(old)
+    assert errors == [] and "payment" in config.patterns
+    both = _project(tmp_path / "both", "import:\n  - payment/patterns.yaml\n",
+                    extra={"payment/patterns.yaml": PAY, "patterns/tool.yaml": TOOL})
+    assert any(".lekalo14/patterns/tool.yaml" in error
+               and "nobody reads it; import it or remove it" in error
+               for error in _errors(both)), _errors(both)
+
+
+def test_one_pattern_name_in_two_files_names_both_files_and_lines(tmp_path):
+    """A repeated pattern name reports both real files and both lines."""
+    root = _project(tmp_path, "import:\n  - payment/patterns.yaml\n" + TOOL,
+                    extra={"payment/patterns.yaml": PAY.replace("payment:", "tool:")})
+    errors = _errors(root)
+    joined = "\n".join(errors)
+    assert ".lekalo14/patterns.yaml:2" in joined or ".lekalo14/patterns.yaml:3" in joined, errors
+    assert ".lekalo14/payment/patterns.yaml:1" in joined, errors
+    assert "keep one pattern" in joined or "one definition" in joined, errors
+
+
+def test_import_only_patterns_yaml_is_fine_and_reader_returns_real_places(tmp_path):
+    """patterns.yaml may hold only import; the reader returns each name with its real file and line."""
+    root = _project(tmp_path, "import:\n  - payment/patterns.yaml\n",
+                    extra={"payment/patterns.yaml": PAY})
+    config, errors = config_read(root)
+    assert errors == [] and list(config.patterns) == ["payment"]
+    pattern = config.patterns["payment"]
+    assert pattern["file"] == ".lekalo14/payment/patterns.yaml"
+    assert pattern["line"] == 1
+    entries = resolve_imports(root / ".lekalo14/patterns.yaml", root, root / ".lekalo14", [])
+    assert [(name, file, line) for name, _body, file, line in entries] == [
+        ("payment", ".lekalo14/payment/patterns.yaml", 1)]
+
+
+def test_import_order_does_not_change_judging_or_messages(tmp_path):
+    """Two imports in either order give the same errors in the same order."""
+    files = {"a/x.py": "x = 1\n", "b/y.py": "y = 1\n"}
+    extras = {"a/patterns.yaml": "a:\n  description: A.\n  files: 'a/*.py'\n",
+              "b/patterns.yaml": "b:\n  description: B.\n  files: 'b/*.py'\n"}
+    one = _project(tmp_path / "one", "import:\n  - a/patterns.yaml\n  - b/patterns.yaml\n",
+                   files=files, extra=extras)
+    two = _project(tmp_path / "two", "import:\n  - b/patterns.yaml\n  - a/patterns.yaml\n",
+                   files=files, extra=extras)
+    assert [str(e) for e in lekalo14_check(one)] == [str(e) for e in lekalo14_check(two)]
+    assert list(config_read(one)[0].patterns) == list(config_read(two)[0].patterns)
+
+
+def test_errors_and_map_name_the_real_imported_file_and_line(tmp_path, capsys):
+    """A broken imported pattern, map and --profile name the real file and line."""
+    root = _project(tmp_path, "import:\n  - payment/patterns.yaml\n",
+                    extra={"payment/patterns.yaml": PAY + "bad:\n  description: Bad.\n"
+                                                       "  files: 'pay/*.py'\n  junk: 1\n"})
+    assert any(".lekalo14/payment/patterns.yaml:7" in error for error in _errors(root)), _errors(root)
+    assert main(["map", str(root)]) == 1
+    assert ".lekalo14/payment/patterns.yaml:7" in capsys.readouterr().out
+    profile = _project(tmp_path / "profile", "import:\n  - payment/patterns.yaml\n",
+                       extra={"payment/patterns.yaml": PAY})
+    profile.joinpath(".lekalo14/project.yaml").write_text("format: 1\nprofile: wrong\n")
+    errors = _errors(profile)
+    assert any(".lekalo14/project.yaml:2" in error for error in errors), errors
+
+
+def test_lock_move_between_files_keeps_rules_and_the_code(tmp_path):
+    """Moving a pattern into an imported file changes neither losses nor the consent code."""
+    root = _project(tmp_path, TOOL, commit=True)
+    base = root / ".lekalo14/patterns.yaml"
+    base.write_text("import:\n  - payment/patterns.yaml\n")
+    (root / ".lekalo14/payment").mkdir()
+    (root / ".lekalo14/payment/patterns.yaml").write_text(TOOL)
+    result = ratchet_result(root, "HEAD")
+    assert result.losses == [] and result.errors == [], (result.losses, result.errors)
+    assert main(["check", "--base", "HEAD", str(root)]) == 0
+    # The permission code is the same for the same rules.
+    old = {".lekalo14/patterns.yaml": TOOL.encode()}
+    assert rules_change(old, root, []) == []
+
+
+def test_lock_removing_an_import_loses_every_rule_of_that_file(tmp_path):
+    """Removing an import and its file loses the rules and names the imported file."""
+    root = _project(tmp_path, "import:\n  - payment/patterns.yaml\n",
+                    extra={"payment/patterns.yaml": PAY}, commit=True)
+    root.joinpath(".lekalo14/patterns.yaml").write_text(TOOL)
+    (root / ".lekalo14/payment/patterns.yaml").unlink()
+    result = ratchet_result(root, "HEAD")
+    assert any("Pay: *" in loss.detail for loss in result.losses), result.losses
+    assert main(["check", "--base", "HEAD", str(root)]) == 1
+
+
+def test_lock_a_gone_import_file_stops_and_is_never_zero_lost(tmp_path, capsys):
+    """A new import whose file is missing stops the check and never reports zero lost."""
+    root = _project(tmp_path, "import:\n  - payment/patterns.yaml\n",
+                    extra={"payment/patterns.yaml": PAY}, commit=True)
+    (root / ".lekalo14/payment/patterns.yaml").unlink()
+    result = ratchet_result(root, "HEAD")
+    assert result.errors or result.losses
+    assert main(["check", "--base", "HEAD", str(root)]) == 1
+    out = capsys.readouterr().out
+    assert "0 lost" not in out and "STOPPED" in out, out
+
+
+def test_lock_old_form_and_new_imports_compare_equal(tmp_path):
+    """The old folder form and new imports compare equal when the rules are equal."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / ".lekalo14/patterns").mkdir(parents=True)
+    (root / ".lekalo14/project.yaml").write_text("format: 1\n")
+    (root / ".lekalo14/patterns/payment.yaml").write_text(PAY)
+    _commit(root, "old form")
+    (root / ".lekalo14/patterns/payment.yaml").unlink()
+    (root / ".lekalo14/payment").mkdir()
+    (root / ".lekalo14/payment/patterns.yaml").write_text(PAY)
+    (root / ".lekalo14/patterns.yaml").write_text("import:\n  - payment/patterns.yaml\n")
+    result = ratchet_result(root, "HEAD")
+    assert result.losses == [] and result.errors == [], (result.losses, result.errors)
+    assert main(["check", "--base", "HEAD", str(root)]) == 0
+
+
+def test_lock_a_moved_and_weakened_pattern_names_both_files(tmp_path):
+    """A pattern moved and weakened shows BEFORE in the old file and AFTER in the new one."""
+    root = _project(tmp_path, TOOL, commit=True)
+    (root / ".lekalo14/payment").mkdir()
+    (root / ".lekalo14/payment/patterns.yaml").write_text(
+        TOOL.split("  comment:")[0])
+    (root / ".lekalo14/patterns.yaml").write_text("import:\n  - payment/patterns.yaml\n")
+    shown = "\n".join(rules_change(
+        {".lekalo14/patterns.yaml": TOOL.encode()}, root,
+        ['tools/x.py: "Search: *" is no longer checked in its comments (pattern tool)']))
+    assert "BEFORE, .lekalo14/patterns.yaml:" in shown, shown
+    assert "AFTER, .lekalo14/payment/patterns.yaml:" in shown, shown
+    assert main(["check", "--base", "HEAD", str(root)]) == 1
+
+
+def test_lost_rule_output_puts_lines_back_into_the_imported_file(tmp_path, capsys):
+    """The lost-rule message names the imported file as the place to put lines back."""
+    root = _project(tmp_path, "import:\n  - payment/patterns.yaml\n",
+                    files={"pay/a.py": '"""Pay: x\n"""\n'},
+                    extra={"payment/patterns.yaml": PAY}, commit=True)
+    (root / ".lekalo14/payment/patterns.yaml").write_text(PAY.split("  comment:")[0])
+    assert main(["check", "--base", "HEAD", str(root)]) == 1
+    out = capsys.readouterr().out
+    assert "Put the lines marked + back into .lekalo14/payment/patterns.yaml:" in out, out
+    assert "BEFORE, .lekalo14/payment/patterns.yaml:" in out, out
+    assert "AFTER, .lekalo14/payment/patterns.yaml:" in out, out
+
+
+def test_init_writes_no_import(tmp_path, capsys):
+    """init writes a plain patterns.yaml and never adds an import."""
+    root = tmp_path / "fresh"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "master"], cwd=root, check=True)
+    (root / "app").mkdir()
+    (root / "app/x.py").write_text('"""App."""\n')
+    _commit(root, "base")
+    assert main(["init", str(root)]) == 0
+    text = (root / ".lekalo14/patterns.yaml").read_text()
+    assert "import:" not in text
+    assert "patterns.yaml" in capsys.readouterr().out
