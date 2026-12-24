@@ -120,6 +120,8 @@ def test_a_link_to_a_file_inside_is_read_through(tmp_path):
 links:
   description: Root files.
   files: "{name}.py"
+  anywhere:
+    contain: "Search: *"
 """)
     infos, faults = assign(root, list_files(root)[0], config)
     info = next(i for i in infos if i.path == "link.py")

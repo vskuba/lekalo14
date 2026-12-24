@@ -214,7 +214,7 @@ def assign(root: Path, names: list[str], config: Config,
             faults.append(Fault(rel, 1, "files", f"a pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))
         if not gitlink and _has_content(absolute, link) \
-                and (_asks_content(info.matches, config) or link == "file"):
+                and _asks_content(info.matches, config):
             if cache is not None:
                 text, fault = cache_text(cache, root, rel)
             else:
