@@ -153,7 +153,7 @@ def isolation_works() -> IsolationStatus:
             False,
             f"isolation needs Linux on x86_64 or aarch64; "
             f"this is {sys.platform} on {platform.machine()}")
-    machine, _table_for_machine = chosen
+    machine, table = chosen
     read_fd, write_fd = os.pipe()
     try:
         pid = _fork()
@@ -187,6 +187,7 @@ def isolation_works() -> IsolationStatus:
     if status != 0 or message != "ok":
         return IsolationStatus(False, f"the kernel refused the filter on {machine}: "
                                       f"{message or 'the probe child died'}")
+    _filter(table, ARCHES[machine])
     return IsolationStatus(True, "")
 
 

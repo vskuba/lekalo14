@@ -646,7 +646,7 @@ def _answer_one(module, name: str, item: dict, files: list[str], root: Path,
         names = ([item[0] for item in sample] + [".lekalo14/project.yaml"]
                  if sample is not None else files)
         _set_child_dirs(Path(view.root), names,
-                        key=("files", id(files)) if sample is None else None)
+                        key=("files",) if sample is None else None)
         result = func(view, **(item.get("settings") or {}))
     except BaseException as exc:  # noqa: BLE001
         return {"error": _error_info(exc, root)}
