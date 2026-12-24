@@ -120,15 +120,17 @@ def test_a_heavy_caller_keeps_its_children_light(tmp_path):
                             stdout=subprocess.PIPE, text=True,
                             env={"PYTHONPATH": str(Path(__file__).parents[1]),
                                  "PATH": "/usr/bin:/bin"})
-    peak = 0
+    peak, seen = 0, False
     while proc.poll() is None:
         for child in _children_of(proc.pid):
-            peak = max(peak, _rss(child))
+            if _is_report_child(child):
+                seen = True
+                peak = max(peak, _rss(child))
         time.sleep(0.005)
     out, _err = proc.communicate()
     assert proc.returncode == 0 and "DONE" in out
     # The report child's own peak stays far under the caller's 300 MB.
-    assert peak < 150 * 1024 * 1024
+    assert seen and peak < 150 * 1024 * 1024
 
 
 def test_a_phase_one_fault_stops_before_git(tmp_path, monkeypatch):
@@ -148,6 +150,15 @@ def test_a_phase_one_fault_stops_before_git(tmp_path, monkeypatch):
     monkeypatch.setattr(ratchet, "ratchet_result", stop)
     outcome = report_module.check_outcome(root)
     assert outcome.faults and not outcome.checked
+
+
+def _is_report_child(pid):
+    """Whether the child has already run its own interpreter, not the caller's fork only."""
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        return False
+    return any(b"_child_main" in part for part in argv)
 
 
 def _children_of(pid):
