@@ -195,12 +195,12 @@ def _read_folder(root: Path, folder: Path, origin: str = "project",
     errors: list[Fault] = []
     raw: dict[str, object] = {}
     pattern_sources = _read_sources(root, folder, errors, raw)
+    _check_entries(root, folder, errors)
     if not pattern_sources:
         if not errors:
             errors.append(Fault(_rel(root, folder / "patterns.yaml"), 1, "patterns",
                                 "at least one pattern", "add patterns.yaml or patterns/<topic>.yaml"))
         return None, errors
-    _check_entries(root, folder, errors)
     if errors and not raw.get("project.yaml"):
         return None, errors
     return _build_config(root, folder, raw, pattern_sources, errors, origin, validate,
@@ -237,24 +237,37 @@ def _read_sources(root: Path, folder: Path, errors: list[Fault],
 
 
 def _check_entries(root: Path, folder: Path, errors: list[Fault]) -> None:
-    """Only the files of the contract may sit in .lekalo14."""
-    allowed_entries = {"project.yaml", "patterns.yaml",
-                       "exceptions.yaml", "debt.yaml",
-                       "validators", "helpers"}
+    """Only the files and folders of the contract may sit in .lekalo14."""
+    allowed_files = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml"}
+    allowed_dirs = {"patterns", "validators", "helpers"}
     for entry in sorted(folder.iterdir(), key=lambda p: p.name):
         if entry.name == "shared" and entry.is_dir():
             errors.append(Fault(_rel(root, entry), 1, "lekalo14",
                                 "no .lekalo14/shared", "copy the pattern into the project"))
             continue
-        if not entry.is_file() or entry.name in allowed_entries:
+        if entry.is_file() and entry.name in allowed_files:
             continue
-        if entry.name in REMOVED_FILES:
+        if entry.is_dir() and entry.name in allowed_dirs:
+            if entry.name == "patterns":
+                _check_pattern_entries(root, entry, errors)
+            continue
+        if entry.is_file() and entry.name in REMOVED_FILES:
             expected, fix = REMOVED_FILES[entry.name]
             errors.append(Fault(_rel(root, entry), 1, "lekalo14", expected, fix))
             continue
         errors.append(Fault(_rel(root, entry), 1, "lekalo14",
                             "only the files of the contract in .lekalo14",
                             "move it out or name it as the contract says"))
+
+
+def _check_pattern_entries(root: Path, folder: Path, errors: list[Fault]) -> None:
+    """Only .lekalo14/patterns/<topic>.yaml is read; every other entry is an error."""
+    for path in sorted(folder.rglob("*")):
+        if path.is_file() and path.parent == folder and path.suffix == ".yaml":
+            continue
+        errors.append(Fault(_rel(root, path), 1, "patterns",
+                            "only patterns/<topic>.yaml",
+                            "move it out or name it as patterns/<topic>.yaml"))
 
 
 def _build_config(root: Path, folder: Path, raw: dict[str, object],
@@ -707,9 +720,8 @@ def _check_validators(config: Config, root: Path, errors: list[Fault], cache: Ca
                 errors.append(Fault(rel, 1, "validators", "no __init__.py in validators",
                                     "remove it: validators are loaded one file at a time"))
             elif entry.is_dir():
-                if entry.name != "__pycache__":
-                    errors.append(Fault(rel, 1, "validators", "only validator files",
-                                        "move it out of .lekalo14/validators"))
+                errors.append(Fault(rel, 1, "validators", "only validator files",
+                                    "move it out of .lekalo14/validators"))
             elif entry.suffix != ".py":
                 errors.append(Fault(rel, 1, "validators", "copies named <name>.py",
                                     "remove it or rename it"))
@@ -812,9 +824,8 @@ def _check_helpers(config: Config, root: Path, errors: list[Fault], cache: Cache
             errors.append(Fault(rel, 1, "helpers", "no __init__.py in helpers",
                                 "remove it: helpers are loaded one file at a time"))
         elif entry.is_dir():
-            if entry.name != "__pycache__":
-                errors.append(Fault(rel, 1, "helpers", "only helper files",
-                                    "move it out of .lekalo14/helpers"))
+            errors.append(Fault(rel, 1, "helpers", "only helper files",
+                                "move it out of .lekalo14/helpers"))
         elif entry.suffix != ".py":
             errors.append(Fault(rel, 1, "helpers", "copies named <name>.py",
                                 "remove it or rename it"))
