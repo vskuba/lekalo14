@@ -7,24 +7,11 @@ import sys
 import time
 from pathlib import Path
 
-from dataclasses import dataclass
-
 from .config import Fault, config_read
-from .files import (Cache, _contentless_paths, assign, git_run,
-                    list_files, matching_patterns)
+from .files import Cache, assign, git_run, list_files, matching_patterns
 from .ratchet import _count, _short_ref
-from .report import (Stats, _fault_entry, check_system_config, fault_value,
-                     lekalo14_report)
-
-@dataclass
-class Lock:
-    """What the second line and the LOST block say about the base."""
-
-    result: object
-    stopped: bool
-    permitted: bool
-    provided: str | None
-    unreadable: bool = False
+from .report import (Lock, Stats, _fault_entry, check_outcome,
+                     check_system_config, fault_value, lekalo14_report)
 
 
 def main(argv=None) -> int:
@@ -59,62 +46,22 @@ def _check(root: Path, args) -> int:
     if args.pay:
         _pay(root)
     cache = Cache()
+    stats = Stats()
     start = time.perf_counter()
-    phase1_start = time.perf_counter()
-    config, phase_errors = _load_phase(root, cache)
-    phase1_end = time.perf_counter()
-    profile = args.profile or (config.profile if config is not None else "soft")
-    if phase_errors:
-        visible = _phase_faults(phase_errors, profile)
-        if visible:
-            _not_checked(visible, ".lekalo14/", cache, phase1_start, phase1_end,
-                         bool(getattr(args, "time", False)))
-            return 1
-    listing = list_files(root)
-    names, expected, git_fault = listing
-    gitlinks = getattr(listing, "gitlinks", None) or []
-    if git_fault is not None:
-        _not_checked([git_fault], ".", cache, phase1_start, phase1_end,
+    outcome = check_outcome(root, profile=args.profile, only=args.only,
+                            base=args.base, cache=cache, stats=stats,
+                            changed=args.changed)
+    end = time.perf_counter()
+    if not outcome.checked:
+        _not_checked(outcome.faults, outcome.stop_place, cache,
+                     outcome.phase1_start, outcome.phase1_end,
                      bool(getattr(args, "time", False)))
         return 1
-    stats = Stats()
-    faults = lekalo14_report(root, config=config, profile="strict", only=args.only,
-                             cache=cache, names=names, ratchet=False, stats=stats,
-                             expected=expected, gitlinks=gitlinks)
-    soft, faults = _soft_split(faults, profile, config)
-    lock = None
-    if not args.only:
-        from .ratchet import list_checks, ratchet_result
-        result = ratchet_result(root, args.base, config=config, names=names, cache=cache)
-        if result.after == 0:
-            result.after = len(list_checks(
-                config, names, without_content=_contentless_paths(root, names, cache)))
-        if result.ref is None and args.base is not None:
-            result.ref = args.base
-        faults.extend(_result_faults(result, args.base))
-        faults, lock = _ratchet_answer(result, faults, args.base)
-        if args.base is not None and config is not None:
-            note = _deploy_watch_note(config)
-            if note and note not in result.notes:
-                result.notes.append(note)
-    if args.changed:
-        faults = _changed_only(root, faults)
-    end = time.perf_counter()
-    return _finish_check(faults, soft, profile, lock, args, stats, start, end,
-                         cache, phase1_start, phase1_end)
-
-
-def _deploy_watch_note(config) -> str | None:
-    """The note when no pattern asks the code to keep the lekalo14 command."""
-    import re
-    for pattern in config.patterns.values():
-        for req in pattern.get("requirements", []):
-            if req.get("place") not in ("code", "anywhere") or req.get("never"):
-                continue
-            if re.search(r"\blekalo14 check\b", req["gap"].raw):
-                return None
-    return ("no pattern watches the file that starts lekalo14; an example stands "
-            "at the end of .lekalo14/patterns.yaml")
+    faults, soft, lock = outcome.faults, outcome.soft, outcome.lock
+    if lock is not None:
+        faults, lock = _ratchet_answer(lock.result, faults, args.base)
+    return _finish_check(faults, soft, outcome.profile, lock, args, stats, start, end,
+                         cache, outcome.phase1_start, outcome.phase1_end)
 
 
 def _finish_check(faults: list[Fault], soft: list[Fault], profile: str, lock,
@@ -187,25 +134,6 @@ def _phase_faults(phase_errors: list[Fault], profile: str) -> list[Fault]:
     return sorted(faults, key=lambda f: (f.file, f.line, f.name, f.expected))
 
 
-def _soft_split(faults: list[Fault], profile: str, config):
-    """Separate soft warnings from the faults the chosen profile reports."""
-    if profile != "soft":
-        return [], faults
-    soft = [f for f in faults if f.soft]
-    kept = [f for f in faults if not f.soft and not _forgiven_by_debt(f, config)]
-    return soft, kept
-
-
-def _result_faults(result, base: str | None) -> list[Fault]:
-    """The ratchet faults that belong in the main list for this base."""
-    if base is None and result.status in ("lost", "unreadable-base"):
-        return []
-    faults = list(result.faults)
-    for fault in faults:
-        fault.category = "patterns"
-    return faults
-
-
 def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
                 end: float) -> list[str]:
     """Phase times and the three slowest validator children, when --time is asked."""
@@ -214,14 +142,6 @@ def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
     for name, ms in sorted(cache.timings, key=lambda item: item[1], reverse=True)[:3]:
         lines.append(f"time: validator {name} {ms:.1f} ms")
     return lines
-
-
-def _forgiven_by_debt(fault: Fault, config) -> bool:
-    """Whether soft debt forgives exactly this fault."""
-    if getattr(fault, "system", False):
-        return False
-    _name, entry = _fault_entry(config.debt.get(fault.file, {}), fault.name)
-    return entry is not None and entry[0] == fault_value(fault)
 
 
 def _ratchet_answer(result, faults, base):
@@ -306,24 +226,6 @@ def _lock_ways(lock: Lock, first_way: str) -> list[str]:
     lines.append("        The code is for exactly these rules: any later change of "
                  ".lekalo14/ needs a new one.")
     return lines
-
-
-def _changed_only(root: Path, faults: list[Fault]) -> list[Fault]:
-    names, _expected, git_fault = list_files(root)
-    if git_fault is not None:
-        return faults
-    try:
-        diff = git_run(root, "diff", "--name-only", "-z", "HEAD", "--")
-        untracked = git_run(root, "ls-files", "-z", "--others", "--exclude-standard", "--")
-        if diff.returncode != 0:
-            return faults
-    except OSError:
-        return faults
-    changed = {os.fsdecode(p) for p in diff.stdout.split(b"\0") if p}
-    changed |= {os.fsdecode(p) for p in untracked.stdout.split(b"\0") if p}
-    if any(path.startswith(".lekalo14/") for path in changed):
-        return faults
-    return [f for f in faults if f.file in changed or f.category == "patterns"]
 
 
 def _pay(root: Path) -> None:

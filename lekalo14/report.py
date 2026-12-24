@@ -2,17 +2,18 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 import sys
+import time
 import warnings
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from dataclasses import dataclass
-
 from .config import Config, Fault, config_read
-from .files import (Cache, FileInfo, _is_ignored, assign, list_files,
-                    matching_patterns)
+from .files import (Cache, FileInfo, _contentless_paths, _is_ignored, assign,
+                    git_run, list_files, matching_patterns)
 from .view import cache_text
 
 
@@ -25,10 +26,151 @@ class Stats:
     validators: int = 0
 
 
+@dataclass
+class Lock:
+    """What the second line and the LOST block say about the base."""
+
+    result: object
+    stopped: bool
+    permitted: bool
+    provided: str | None
+    unreadable: bool = False
+
+
+@dataclass
+class Outcome:
+    """Everything one check found, before any caller prints it."""
+
+    faults: list[Fault]
+    soft: list[Fault]
+    config: Config | None
+    cache: Cache
+    stats: Stats
+    profile: str
+    checked: bool
+    lock: Lock | None = None
+    warnings: list[str] = field(default_factory=list)
+    phase1_start: float = 0.0
+    phase1_end: float = 0.0
+    stop_place: str = ".lekalo14/"
+
+
+def check_outcome(root, config: Config | None = None, profile: str | None = None,
+                  only: str | None = None, base: str | None = None,
+                  cache: Cache | None = None, names: list[str] | None = None,
+                  stats: Stats | None = None, expected: list[str] | None = None,
+                  gitlinks: list[str] | None = None,
+                  changed: bool = False) -> Outcome:
+    """The one order: config and phase one, files, requirements, ratchet, filters."""
+    root = Path(root)
+    cache = cache or Cache()
+    stats = stats if stats is not None else Stats()
+    phase1_start = time.perf_counter()
+    config, errors = _config_phase(root, config, cache)
+    phase1_end = time.perf_counter()
+    profile = profile or (config.profile if config is not None else "soft")
+    visible = _visible_errors(errors, profile)
+    if visible:
+        return Outcome(_sorted(visible), [], config, cache, stats, profile, False,
+                       phase1_start=phase1_start, phase1_end=phase1_end)
+    if config is None:
+        return Outcome([], [], None, cache, stats, profile, True,
+                       phase1_start=phase1_start, phase1_end=phase1_end)
+    if names is None:
+        listing = list_files(root)
+        names, expected, git_fault = listing
+        if git_fault is not None:
+            return Outcome([git_fault], [], config, cache, stats, profile, False,
+                           phase1_start=phase1_start, phase1_end=phase1_end,
+                           stop_place=".")
+        if gitlinks is None:
+            gitlinks = getattr(listing, "gitlinks", None)
+    if getattr(config, "system_only", False):
+        names = [name for name in names if name.startswith(".lekalo14/")]
+    faults = _report_own(root, names, config, profile, cache, stats, expected,
+                         gitlinks or [])
+    if only:
+        faults = [f for f in faults if f.category in _only_categories(only)]
+    result = None
+    lock = None
+    warnings_out: list[str] = []
+    if not only:
+        from .ratchet import (consent_matches, consent_value, ratchet_result,
+                              unreadable_warning, warning_text)
+        result = ratchet_result(root, base, config=config, names=names, cache=cache)
+        if result.after == 0:
+            from .ratchet import list_checks
+            result.after = len(list_checks(
+                config, names, without_content=_contentless_paths(root, names, cache)))
+        if result.ref is None and base is not None:
+            result.ref = base
+        if base is None and result.status == "lost":
+            warnings_out.append(warning_text(result, may_differ=True))
+        elif base is None and result.status == "unreadable-base":
+            warnings_out.append(unreadable_warning(result))
+        if base is None and result.status in ("lost", "unreadable-base"):
+            result.faults = []
+        for fault in result.faults:
+            fault.category = "patterns"
+        faults.extend(result.faults)
+        provided = consent_value(os.environ.get("LEKALO14_CONSENT"))
+        stopped = base is not None
+        if result.losses:
+            lock = Lock(result, stopped, consent_matches(result, provided), provided)
+        elif result.status == "unreadable-base":
+            lock = Lock(result, stopped, stopped and consent_matches(result, provided),
+                        provided, unreadable=True)
+        else:
+            lock = Lock(result, stopped, False, provided)
+        if base is not None and config is not None:
+            note = _deploy_watch_note(config)
+            if note and note not in result.notes:
+                result.notes.append(note)
+    if changed:
+        faults = _changed_only(root, faults)
+    if profile == "soft":
+        soft = [f for f in faults if f.soft]
+        faults = [f for f in faults if not f.soft]
+    else:
+        soft = []
+    return Outcome(faults, soft, config, cache, stats, profile, True, lock,
+                   warnings_out, phase1_start, phase1_end)
+
+
+def _deploy_watch_note(config) -> str | None:
+    """The note when no pattern asks the code to keep the lekalo14 command."""
+    for pattern in config.patterns.values():
+        for req in pattern.get("requirements", []):
+            if req.get("place") not in ("code", "anywhere") or req.get("never"):
+                continue
+            if re.search(r"\blekalo14 check\b", req["gap"].raw):
+                return None
+    return ("no pattern watches the file that starts lekalo14; an example stands "
+            "at the end of .lekalo14/patterns.yaml")
+
+
+def _changed_only(root: Path, faults: list[Fault]) -> list[Fault]:
+    names, _expected, git_fault = list_files(root)
+    if git_fault is not None:
+        return faults
+    try:
+        diff = git_run(root, "diff", "--name-only", "-z", "HEAD", "--")
+        untracked = git_run(root, "ls-files", "-z", "--others", "--exclude-standard", "--")
+        if diff.returncode != 0:
+            return faults
+    except OSError:
+        return faults
+    changed = {os.fsdecode(p) for p in diff.stdout.split(b"\0") if p}
+    changed |= {os.fsdecode(p) for p in untracked.stdout.split(b"\0") if p}
+    if any(path.startswith(".lekalo14/") for path in changed):
+        return faults
+    return [f for f in faults if f.file in changed or f.category == "patterns"]
+
+
 def lekalo14_report(root, config: Config | None = None, profile: str | None = None,
                     only: str | None = None, base: str | None = None,
                     cache: Cache | None = None, names: list[str] | None = None,
-                    ratchet: bool = True, stats: Stats | None = None,
+                    stats: Stats | None = None,
                     expected: list[str] | None = None,
                     gitlinks: list[str] | None = None) -> list[Fault]:
     """Report every fault of a project, in a fresh child when called plain."""
@@ -37,59 +179,35 @@ def lekalo14_report(root, config: Config | None = None, profile: str | None = No
         faults, _warnings = _report_child(root, profile, only, base)
         return faults
     return _report_impl(root, config=config, profile=profile, only=only, base=base,
-                        cache=cache, names=names, ratchet=ratchet, stats=stats,
+                        cache=cache, names=names, stats=stats,
                         expected=expected, gitlinks=gitlinks)
 
 
 def _report_impl(root, config: Config | None = None, profile: str | None = None,
                  only: str | None = None, base: str | None = None,
                  cache: Cache | None = None, names: list[str] | None = None,
-                 ratchet: bool = True, stats: Stats | None = None,
+                 stats: Stats | None = None,
                  expected: list[str] | None = None,
                  gitlinks: list[str] | None = None) -> list[Fault]:
     """The report itself, in this process."""
-    root = Path(root)
-    cache = cache or Cache()
-    config, errors = _report_config(root, config, profile, cache)
-    if errors:
-        return errors
-    if config is None:
-        return []
-    profile = profile or config.profile
-    if names is None:
-        listing = list_files(root)
-        names, expected, git_fault = listing
-        if git_fault is not None:
-            return [git_fault]
-        if gitlinks is None:
-            gitlinks = getattr(listing, "gitlinks", None)
-    if getattr(config, "system_only", False):
-        names = [name for name in names if name.startswith(".lekalo14/")]
-    faults = _report_own(root, names, config, profile, cache, stats, expected,
-                         gitlinks or [])
-    if not only and ratchet:
-        faults = _report_ratchet(root, base, config, names, cache, faults)
-    for fault in faults:
-        if fault.category not in ("files", "structure"):
-            fault.category = "patterns"
-    if only:
-        faults = [f for f in faults if f.category in _only_categories(only)]
-    if profile == "soft":
-        faults = [f for f in faults if not f.soft]
-    return _sorted(faults)
+    return check_outcome(root, config=config, profile=profile, only=only, base=base,
+                         cache=cache, names=names, stats=stats,
+                         expected=expected, gitlinks=gitlinks).faults
 
 
-def _report_config(root: Path, config: Config | None, profile: str | None,
-                   cache: Cache):
+def _config_phase(root: Path, config: Config | None, cache: Cache):
     """Read config and phase one only when the caller has not already done it."""
     if config is not None:
         return config, []
     config, errors = config_read(root, cache)
     if config is not None:
         errors = check_system_config(root, config, cache) + errors
-    if (profile or "soft") == "soft":
-        errors = [e for e in errors if not e.soft]
-    return config, _sorted(errors)
+    return config, errors
+
+
+def _visible_errors(errors: list[Fault], profile: str) -> list[Fault]:
+    """The phase-one faults a profile reports, in stable order."""
+    return _sorted([e for e in errors if profile == "strict" or not e.soft])
 
 
 def _report_own(root: Path, names: list[str], config: Config, profile: str,
@@ -129,17 +247,6 @@ def _judged_mismatch(names: list[str], infos: list[FileInfo],
                   f"every file git knows judged ({len(expected)} files, judged {len(judged)})",
                   "fix lekalo14: it skipped files")]
 
-
-def _report_ratchet(root: Path, base: str | None, config: Config, names: list[str],
-                    cache: Cache, faults: list[Fault]) -> list[Fault]:
-    """Add the ratchet faults when the check is comparing descriptions."""
-    from .ratchet import ratchet_result
-    result = ratchet_result(root, base, config=config, names=names, cache=cache)
-    if base is None and result.status in ("lost", "unreadable-base"):
-        result.faults = []
-    for fault in result.faults:
-        fault.category = "patterns"
-    return faults + result.faults
 
 def check_system_config(root: Path, config: Config,
                         cache: Cache | None = None) -> list[Fault]:
@@ -295,17 +402,9 @@ def _report_child(root, profile: str | None, only: str | None,
 def _child_main(root, profile: str | None, only: str | None,
                 base: str | None) -> None:
     """Answer one plain report as JSON on stdout, faults and warnings."""
-    faults = _report_impl(root, profile=profile, only=only, base=base)
-    warnings_out: list[str] = []
-    if not only:
-        from .ratchet import ratchet_result, unreadable_warning, warning_text
-        result = ratchet_result(root)
-        if result.status == "lost":
-            warnings_out.append(warning_text(result, may_differ=True))
-        elif result.status == "unreadable-base":
-            warnings_out.append(unreadable_warning(result))
-    print(json.dumps({"faults": [asdict(fault) for fault in faults],
-                      "warnings": warnings_out}))
+    outcome = check_outcome(root, profile=profile, only=only, base=base)
+    print(json.dumps({"faults": [asdict(fault) for fault in outcome.faults],
+                      "warnings": outcome.warnings}))
 
 
 def lekalo14_check(root, profile: str | None = None, only: str | None = None) -> list[str]:

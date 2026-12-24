@@ -491,7 +491,7 @@ def test_a_file_that_vanishes_during_the_check_is_a_fault(tmp_path):
     config_of(root, 'app:\n  description: App.\n  files: "app/{name}.py"\n  anywhere:\n    contain: "Magic"\n')
     names, _expected, _fault = list_files(root)
     (root / "app/x.py").unlink()
-    errors = [str(error) for error in lekalo14_report(root, names=names, ratchet=False)]
+    errors = [str(error) for error in lekalo14_report(root, names=names)]
     assert any("app/x.py:1  read: expected a file that stays while the check runs. "
                "Fix: run the check again" in error for error in errors)
 
