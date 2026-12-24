@@ -479,17 +479,29 @@ def _null_stdio() -> None:
 
 
 def _limit_memory() -> None:
-    """Cap the child's address space, simple and readable when it eats memory."""
+    """Cap what the child can allocate, on top of the mappings it inherited."""
     try:
         import resource
         soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-        target = MEMORY_LIMIT
+        target = _address_space_bytes() + MEMORY_LIMIT
         if hard != resource.RLIM_INFINITY:
             target = min(target, hard)
         if soft == resource.RLIM_INFINITY or soft > target:
             resource.setrlimit(resource.RLIMIT_AS, (target, hard))
     except Exception:  # noqa: BLE001
         pass
+
+
+def _address_space_bytes() -> int:
+    """The child's inherited virtual address space, before the kernel lock."""
+    try:
+        with open("/proc/self/status", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("VmSize:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
 
 
 def _set_child_dirs(root: Path, names: list[str], key=None) -> None:
