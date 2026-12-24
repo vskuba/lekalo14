@@ -168,7 +168,7 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
             for fault in _merge_share(name, key, asks, shares):
                 faults.extend(_validator_faults(fault, key, sources or {},
                                                ambiguous or set()))
-        for index in sorted(bad_answered.get(name, {}), reverse=True):
+        for index in sorted(bad_answered.get(name, {})):
             faults.extend(bad_answered[name][index])
         cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
 
