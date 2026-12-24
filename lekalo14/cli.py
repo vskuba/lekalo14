@@ -371,7 +371,7 @@ def _debt_map(faults: list[Fault]) -> dict[str, dict[str, str]]:
 def _write_debt(root: Path, debt: dict[str, dict[str, str]]) -> None:
     """Write the old faults into debt.yaml."""
     import yaml
-    write_file(root, ".lekalo14/debt.yaml", yaml.safe_dump(debt, sort_keys=True), replace=True)
+    write_file(root, ".lekalo14/debt.yaml", yaml.safe_dump(debt, sort_keys=True))
 
 
 def _init_summary(config, infos, written: list[str], debt: dict) -> None:

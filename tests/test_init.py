@@ -91,3 +91,22 @@ def test_init_puts_a_deep_leftover_in_other(tmp_path):
     assert not any(error.startswith(".agents/.gitignore")
                    for error in lekalo14_check(root))
     assert main(["check", "--profile", "soft", str(root)]) == 0
+
+
+def test_init_leaves_an_existing_debt_file_alone(tmp_path):
+    """init never changes an existing debt.yaml, and says it left it alone."""
+    import contextlib
+    import io
+    root = tmp_path / "existing"
+    build(root, missing="j")
+    folder = root / ".lekalo14"
+    folder.mkdir()
+    debt = folder / "debt.yaml"
+    before = "# mine\nkeep.py:\n  'x': 'y'\n"
+    debt.write_text(before)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        code = main(["init", str(root)])
+    assert code == 0
+    assert debt.read_text() == before
+    assert "left alone: .lekalo14/debt.yaml" in out.getvalue()
