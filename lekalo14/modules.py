@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import ast
-import hashlib
 import importlib.util
-import itertools
 import sys
 import types
 from pathlib import Path
@@ -13,7 +11,6 @@ from .view import Cache
 
 SYSTEM_VALIDATORS = Path(__file__).resolve().parent / ".lekalo14" / "validators"
 
-_PACKAGES = itertools.count()
 
 
 # The standard modules a validator may import inside the kernel lock. They are
@@ -398,178 +395,6 @@ class ChildModules:
             "a validator only judges text; read another file of the project with "
             "file.open(path). Available standard modules: "
             f"{', '.join(ALLOWED_MODULES)}; helpers and lekalo14.view, lekalo14.gaps")
-
-
-def _ensure_package(cache: Cache, root: Path) -> str:
-    if cache.package is not None:
-        return cache.package
-    folder = Path(root).resolve() / ".lekalo14"
-    tag = hashlib.sha256(f"{folder}|{id(cache)}|{next(_PACKAGES)}".encode()).hexdigest()[:16]
-    package = f"_lekalo14_project_{tag}"
-    for name, path in ((package, folder), (package + ".helpers", folder / "helpers"),
-                       (package + ".validators", folder / "validators")):
-        module = types.ModuleType(name)
-        module.__path__ = [str(path)]
-        module.__package__ = name
-        sys.modules[name] = module
-    cache.package = package
-    return package
-
-
-def _preload_helpers(cache: Cache, root: Path) -> None:
-    """Load every existing helper before a validator so one helper has one module per check."""
-    folder = root / ".lekalo14" / "helpers"
-    if not folder.is_dir():
-        return
-    for path in sorted(folder.rglob("*.py")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        name = path.relative_to(folder).with_suffix("").as_posix()
-        try:
-            load_module(cache, root, "helpers", name)
-        except Exception:  # noqa: BLE001
-            continue
-
-
-def _ensure_system_package(cache: Cache) -> str:
-    """The private package the built-in validators load under, once per cache."""
-    if getattr(cache, "system_package", None):
-        return cache.system_package
-    folder = Path(__file__).resolve().parent / ".lekalo14"
-    tag = hashlib.sha256(f"{folder}|{id(cache)}|{next(_PACKAGES)}".encode()).hexdigest()[:16]
-    package = f"_lekalo14_system_{tag}"
-    for name, path in ((package, folder), (package + ".validators", folder / "validators")):
-        module = types.ModuleType(name)
-        module.__path__ = [str(path)]
-        module.__package__ = name
-        sys.modules[name] = module
-    cache.system_package = package
-    return package
-
-
-def _execute(cache: Cache, root: Path, kind: str, name: str, path: Path,
-             fullname: str, package_name: str | None = None) -> object:
-    """Execute one file once from its source and remember that exact source."""
-    source = path.read_text(encoding="utf-8")
-    module = types.ModuleType(fullname)
-    module.__file__ = str(path)
-    module.__package__ = package_name or fullname.rpartition(".")[0]
-    sys.modules[fullname] = module
-    keep = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        exec(compile(source, str(path), "exec"), module.__dict__)
-    except Exception:
-        sys.modules.pop(fullname, None)
-        raise
-    finally:
-        sys.dont_write_bytecode = keep
-    cache.sources[(str(Path(root).resolve()), kind, name)] = source
-    return module
-
-
-def load_module(cache: Cache, root: Path, kind: str, name: str):
-    """Load one validator or helper once in a check, as a module of the private package."""
-    root = Path(root).resolve()
-    if name.startswith("internal."):
-        bare = name[len("internal."):]
-        key = (str(root), kind, name)
-        if key in cache.modules:
-            return cache.modules[key]
-        path = SYSTEM_VALIDATORS / f"{bare}.py"
-        if not path.is_file():
-            raise FileNotFoundError(f"internal.{bare} is missing from the package")
-        package = _ensure_system_package(cache)
-        fullname = f"{package}.{kind}.{bare}"
-        module = _execute(cache, root, kind, name, path, fullname)
-        cache.modules[key] = module
-        return module
-    if kind == "validators":
-        _preload_helpers(cache, root)
-    key = (str(root), kind, name)
-    if key in cache.modules:
-        return cache.modules[key]
-    path = root / ".lekalo14" / kind / f"{name}.py"
-    if not path.is_file():
-        raise FileNotFoundError(f".lekalo14/{kind}/{name}.py is missing")
-    package = _ensure_package(cache, root)
-    fullname = f"{package}.{kind}.{name.replace('/', '.')}"
-    if kind == "helpers":
-        _helper_packages(package, root, name)
-    existing = sys.modules.get(fullname)
-    if existing is not None and getattr(existing, "__file__", None) \
-            and Path(existing.__file__).resolve() == path.resolve():
-        cache.modules[key] = existing
-        return existing
-    package_name = f"{package}.{kind}" if kind == "validators" else fullname.rpartition(".")[0]
-    module = _execute(cache, root, kind, name, path, fullname, package_name)
-    cache.modules[key] = module
-    return module
-
-
-def _helper_packages(package: str, root: Path, name: str) -> None:
-    """Create package shells for the folders of one helper name."""
-    folder = root / ".lekalo14" / "helpers"
-    parts = name.split("/")[:-1]
-    for depth in range(1, len(parts) + 1):
-        fullname = f"{package}.helpers." + ".".join(parts[:depth])
-        if fullname in sys.modules:
-            continue
-        module = types.ModuleType(fullname)
-        module.__path__ = [str(folder.joinpath(*parts[:depth]))]
-        module.__package__ = fullname
-        sys.modules[fullname] = module
-        parent = sys.modules[fullname.rpartition(".")[0]]
-        setattr(parent, parts[depth - 1], module)
-
-
-def _fresh_module(cache: Cache, root: Path, kind: str, name: str):
-    """One fresh validator module per child, sharing the already fresh helpers."""
-    root = Path(root).resolve()
-    key = (str(root), kind, name)
-    if key not in cache.sources:
-        load_module(cache, root, kind, name)
-    package = f"_lekalo14_fresh_{next(_PACKAGES)}"
-    keep = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        pkg = types.ModuleType(package)
-        pkg.__path__ = [str(root / ".lekalo14")]
-        pkg.__package__ = package
-        sys.modules[package] = pkg
-        helper_pkg = types.ModuleType(package + ".helpers")
-        helper_pkg.__path__ = [str(root / ".lekalo14" / "helpers")]
-        helper_pkg.__package__ = package + ".helpers"
-        sys.modules[package + ".helpers"] = helper_pkg
-        for (one_root, one_kind, one_name), helper in list(cache.modules.items()):
-            if one_root != str(root) or one_kind != "helpers":
-                continue
-            _helper_packages(package, root, one_name)
-            fullname = f"{package}.helpers.{one_name.replace('/', '.')}"
-            sys.modules[fullname] = helper
-            parent = sys.modules[fullname.rpartition(".")[0]]
-            setattr(parent, one_name.rsplit("/", 1)[-1], helper)
-        validator_pkg = types.ModuleType(package + ".validators")
-        validator_pkg.__path__ = [str(root / ".lekalo14" / "validators")]
-        validator_pkg.__package__ = package + ".validators"
-        sys.modules[package + ".validators"] = validator_pkg
-        if name.startswith("internal."):
-            bare = name.removeprefix("internal.")
-            source = cache.sources[key]
-            fullname = f"{package}.validators.{bare}"
-            path = str(SYSTEM_VALIDATORS / f"{bare}.py")
-        else:
-            source = cache.sources[key]
-            fullname = f"{package}.validators.{name.replace('/', '.')}"
-            path = str(root / ".lekalo14" / "validators" / f"{name}.py")
-        module = types.ModuleType(fullname)
-        module.__file__ = path
-        module.__package__ = package + ".validators"
-        sys.modules[fullname] = module
-        exec(compile(source, path, "exec"), module.__dict__)
-        return module
-    finally:
-        sys.dont_write_bytecode = keep
 
 
 def validator_uses(root: Path, validator: str, helper: str) -> bool:
