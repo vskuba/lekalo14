@@ -359,18 +359,17 @@ def _span_at(text: str, lang: Language, index: int, end: int):
         line_end = text.find("\n", index, end)
         line_end = end if line_end == -1 else line_end
         return (Span("comment", index, line_end, index + len(marker), line_end), line_end)
-    quote = _quote_at(text, lang, index, end)
-    if quote is not None:
-        opener, closer = quote
-        close_at = _find_close(text, index + len(opener), closer, end, opener, lang)
+    opener = _quote_at(text, lang, index, end)
+    if opener is not None:
+        close_at = _find_close(text, index + len(opener), end, opener, lang)
         if close_at == -1:
             raise CannotTakeApart(_line_of(text, index), "a closed quote",
                                   f"close the {opener!r} string")
         span = None
         if lang.code:
-            span = Span("string", index, close_at + len(closer),
+            span = Span("string", index, close_at + len(opener),
                         index + len(opener), close_at)
-        return span, close_at + len(closer)
+        return span, close_at + len(opener)
     return None
 
 
@@ -466,27 +465,23 @@ def _quote_at(text: str, lang: Language, index: int, end: int):
             continue
         if not lang.code and not _quote_allowed(text, index):
             continue
-        closer = opener
-        return opener, closer
+        return opener
     return None
 
 
 def _quote_allowed(text: str, index: int) -> bool:
-    if index == 0 or text[index - 1] in " \t\r\n:=,([{-":
-        return True
-    return False
+    return index == 0 or text[index - 1] in " \t\r\n:=,([{-"
 
 
-def _find_close(text: str, start: int, closer: str, end: int, opener: str,
-                lang: Language) -> int:
+def _find_close(text: str, start: int, end: int, opener: str, lang: Language) -> int:
     index = start
     literal = (lang is SHELL and opener == "'") or (lang is TOML and opener == "\'\'\'")
     doubled = lang is SQL or (lang is YAML and opener == "'")
     while index < end:
-        if doubled and text.startswith(closer + closer, index):
-            index += len(closer) * 2
+        if doubled and text.startswith(opener * 2, index):
+            index += len(opener) * 2
             continue
-        if text.startswith(closer, index):
+        if text.startswith(opener, index):
             return index
         if not literal and not doubled and text[index] == "\\":
             index += 2
@@ -518,34 +513,25 @@ def _heredoc(text: str, index: int, end: int, spans: list[Span]) -> int:
 
 def _python_span(token, starts: list[int], text: str, docs: set[tuple[int, int]]):
     kind = token.type
+    if kind not in (_COMMENT, _STRING, _FSTRING_START, _FSTRING_MIDDLE, _FSTRING_END):
+        return None
+    start = starts[token.start[0] - 1] + token.start[1]
+    end = starts[token.end[0] - 1] + token.end[1]
     if kind == _COMMENT:
-        if token.start[0] == 1 and text.startswith("#!"):
-            return None
-        start = starts[token.start[0] - 1] + token.start[1]
-        end = starts[token.end[0] - 1] + token.end[1]
-        return Span("comment", start, end, start + 1, end)
-    if kind in (_FSTRING_START, _FSTRING_MIDDLE, _FSTRING_END):
-        start = starts[token.start[0] - 1] + token.start[1]
-        end = starts[token.end[0] - 1] + token.end[1]
-        if kind == _FSTRING_START:
-            return Span("string", start, end, end, end)
-        if kind == _FSTRING_MIDDLE:
-            return Span("string", start, end, start, end)
-        return Span("string", start, end, start, start)
-    if kind == _STRING:
-        start = starts[token.start[0] - 1] + token.start[1]
-        end = starts[token.end[0] - 1] + token.end[1]
-        if _FSTRING_START == -1:
-            fstring = _python_fstring_spans(text, start, end)
-            if fstring is not None:
-                return fstring
-        quote_start = _python_quote_start(text, start, end)
-        quote_end = _python_quote_end(text, start, end)
-        if quote_start is None or quote_end is None:
-            return None
-        doc = (token.start[0], token.start[1]) in docs
-        return Span("comment" if doc else "string", start, end, quote_start, quote_end)
-    return None
+        first = token.start[0] == 1 and text.startswith("#!")
+        return None if first else Span("comment", start, end, start + 1, end)
+    if kind != _STRING:  # of an f-string only the middle is words
+        return Span("string", start, end, end if kind == _FSTRING_START else start,
+                    start if kind == _FSTRING_END else end)
+    if _FSTRING_START == -1:
+        fstring = _python_fstring_spans(text, start, end)
+        if fstring is not None:
+            return fstring
+    quote_start = _python_quote_start(text, start, end)
+    quote_end = _python_quote_end(text, start, end)
+    if quote_start is None or quote_end is None:
+        return None
+    return Span("comment" if token.start in docs else "string", start, end, quote_start, quote_end)
 
 
 def _python_fstring_spans(text: str, start: int, end: int):
@@ -700,7 +686,6 @@ def _python_quote_start(text: str, start: int, end: int):
 
 
 def _python_quote_end(text: str, start: int, end: int):
-    index = end
     if text.endswith('"""', start, end) or text.endswith("'''", start, end):
         return end - 3
     if end > start and text[end - 1] in "\"'":

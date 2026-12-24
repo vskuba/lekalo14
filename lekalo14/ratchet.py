@@ -614,7 +614,7 @@ def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
                  weak: Iterable[Error] = ()) -> None:
     """Sort the losses, count the checks and compute the permission code."""
     if losses and not result.resolved:
-        result.resolved = _git_stdout(root, "rev-parse", "--verify", f"{result.ref or ""}^{{commit}}")
+        result.resolved = _git_stdout(root, "rev-parse", "--verify", f"{result.ref}^{{commit}}")
     result.losses = sorted(losses, key=lambda item: (item.file, item.line, item.detail))
     result.before = len(base.checks)
     result.after = len(now.checks)

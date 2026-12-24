@@ -7,11 +7,10 @@ from __future__ import annotations
 
 import ast
 import os
-import subprocess
 from pathlib import Path
 
-from .propose_groups import propose_groups
-from .propose_lines import _builtin, _read, _sources, _stands_source, propose_lines, propose_model
+from .files import list_files
+from .propose_lines import _builtin, _read, _sources, _stands_source, propose_model
 from .scanner import CannotTakeApart, take_apart
 
 TEST_FILE = 'tests/test_lekalo14.py'
@@ -65,21 +64,14 @@ def _is_check_test(path, text):
 
 def _tracked_files(root):
     """The tracked files of a git checkout, in a stable order."""
-    clean = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
-    try:
-        done = subprocess.run(
-            ['git', '-c', 'core.fsmonitor=false', '-C', str(root), 'ls-files', '-z',
-             '--cached', '--others', '--exclude-standard'],
-            env=clean, capture_output=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        out = []
-        for base, dirs, names in os.walk(root):
-            dirs[:] = sorted(d for d in dirs if d not in {'.git', '__pycache__'})
-            for name in sorted(names):
-                out.append(Path(base, name).relative_to(root).as_posix())
-        return sorted(out)
-    names = sorted(part.decode('utf-8') for part in done.stdout.split(b'\0') if part)
-    return [name for name in names if (Path(root) / name).is_file()]
+    names, _expected, error = list_files(Path(root))
+    if error is None:
+        return [name for name in names if (Path(root) / name).is_file()]
+    out = []
+    for base, dirs, names in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in {'.git', '__pycache__'})
+        out.extend(Path(base, name).relative_to(root).as_posix() for name in names)
+    return sorted(out)
 
 def _patterns_yaml(root, patterns):
     """Write patterns.yaml by hand, each pattern with its count on the line above."""
