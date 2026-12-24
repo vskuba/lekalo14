@@ -69,20 +69,21 @@ class YamlError(Exception):
         self.line, self.expected, self.fix = line, expected, fix
 
 
-def read_yaml(path: Path):
+def read_yaml(path: Path, name: str | None = None):
     """Read one YAML file; return (value, errors) with the parser's own reason."""
+    label = name or str(path)
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        return None, [Error(str(path), 1, "yaml", f"a readable file ({type(exc).__name__})",
+        return None, [Error(label, 1, "yaml", f"a readable file ({type(exc).__name__})",
                             "make the file readable")]
     for error in _slip_scan(path, text, _COMMENT_SLIPS):
-        return None, [Error(str(path), error.line, "yaml", error.expected, error.fix)]
-    value, error = _parse_text(path, text)
+        return None, [Error(label, error.line, "yaml", error.expected, error.fix)]
+    value, error = _parse_text(path, text, label)
     if error is not None or not isinstance(value, (dict, type(None))):
         # Only a file that cannot be read is searched for a slip: a file YAML accepts is never blamed.
         for error in _slip_scan(path, text, _SLIPS):
-            return None, [Error(str(path), error.line, "yaml", error.expected, error.fix)]
+            return None, [Error(label, error.line, "yaml", error.expected, error.fix)]
     return (value, []) if error is None else (None, [error])
 
 
@@ -97,16 +98,17 @@ def _text_of_bytes(data: bytes) -> tuple[str | None, str | None]:
     return text.replace("\r\n", "\n").replace("\r", "\n"), None
 
 
-def _parse_text(path: Path, text: str):
+def _parse_text(path: Path, text: str, name: str | None = None):
     """The value of a YAML text, or the error with the parser's own reason."""
+    label = name or str(path)
     try:
         return _parse_events(yaml.parse(text)), None
     except YamlError as error:
-        return None, Error(str(path), error.line, "yaml", error.expected, error.fix)
+        return None, Error(label, error.line, "yaml", error.expected, error.fix)
     except yaml.YAMLError as exc:
         line = getattr(getattr(exc, "problem_mark", None), "line", 0) + 1
         reason = getattr(exc, "problem", None) or type(exc).__name__
-        return None, Error(str(path), line, "yaml", f"valid YAML: {reason}", "", raw=True)
+        return None, Error(label, line, "yaml", f"valid YAML: {reason}", "", raw=True)
 
 
 def _quote(value: str) -> str:

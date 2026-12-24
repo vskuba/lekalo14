@@ -237,10 +237,7 @@ def _read_folder(root: Path, folder: Path, origin: str = "project",
 
 def _read_pattern_yaml(path: Path, root: Path, errors: list[Error]):
     """Read one YAML file and name its errors by the path inside the project."""
-    value, file_errors = read_yaml(path)
-    rel = _rel_raw(root, path)
-    for error in file_errors:
-        error.file = rel
+    value, file_errors = read_yaml(path, _rel_raw(root, path))
     errors.extend(file_errors)
     return value
 

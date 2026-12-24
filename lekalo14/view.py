@@ -194,11 +194,7 @@ class FileView:
             if segment is not None and segment not in self.anywhere:
                 raise ViewError(1, f"a line matching {raw!r}", f"add the line {raw!r}")
             try:
-                places = self._places()
-                candidates = [places.comment.splitlines()]
-                if places.code is not None:
-                    candidates.append(places.code.splitlines())
-                candidates.append(places.text.splitlines())
+                candidates = _place_lines(self._places())
             except Exception:  # noqa: BLE001
                 candidates = []
             for number, raw_line in enumerate(self.anywhere.splitlines(), 1):
@@ -226,11 +222,7 @@ class FileView:
         segment = fixed_segment(raw)
         if segment is not None and segment not in self.anywhere:
             return []
-        places = self._places()
-        place_lines = [places.comment.splitlines()]
-        if places.code is not None:
-            place_lines.append(places.code.splitlines())
-        place_lines.append(places.text.splitlines())
+        place_lines = _place_lines(self._places())
         raw_lines = self.anywhere.splitlines()
         found = []
         for index, raw_line in enumerate(raw_lines):
@@ -299,6 +291,12 @@ def fixed_segment(raw: str) -> str | None:
         if run:
             fixed.append("".join(run))
     return max(fixed, key=len) if fixed else None
+
+
+def _place_lines(places) -> list[list[str]]:
+    """The comment, code and text lines of one taken-apart file."""
+    code = [] if places.code is None else [places.code.splitlines()]
+    return [places.comment.splitlines(), *code, places.text.splitlines()]
 
 
 def _find_regex(raw: str) -> tuple[re.Pattern[str], int]:
