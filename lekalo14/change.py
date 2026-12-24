@@ -73,15 +73,20 @@ def _present(root: Path) -> dict[str, bytes]:
 def _entries(files: dict[str, bytes]) -> dict[tuple[str, str], tuple[str, list[str]]]:
     """Every top entry with its file and its lines; a pattern is the same one in any file."""
     entries: dict[tuple[str, str], tuple[str, list[str]]] = {}
+    known = {".lekalo14/project.yaml", ".lekalo14/exceptions.yaml", ".lekalo14/debt.yaml"}
     for rel, data in sorted(files.items()):
         if not rel.endswith(".yaml"):
             continue
-        shared = rel == ".lekalo14/patterns.yaml" or rel.startswith(".lekalo14/patterns/")
+        shared = rel not in known
         key = None
         for line in data.decode("utf-8-sig", "replace").splitlines():
             match = _KEY.match(line)
             if match:
-                key = ("" if shared else rel, match.group(1).strip("\"'"))
+                name = match.group(1).strip("\"'")
+                if name == "import":
+                    key = None
+                    continue
+                key = ("" if shared else rel, name)
                 entries[key] = (rel, [])
             if key is not None and line.strip() and not line.startswith("#"):
                 entries[key][1].append(line)

@@ -66,12 +66,12 @@ def test_removed_files_are_named_as_removed(tmp_path):
 
 
 def test_patterns_split_and_single_form_are_not_both(tmp_path):
-    """patterns.yaml and patterns/ together are one error, not two patterns."""
+    """An unimported patterns/ file beside patterns.yaml is an unread file, not a second form."""
     root = project(tmp_path, CODE, {"tools/x.py": GOOD})
     (root / ".lekalo14/patterns").mkdir()
     (root / ".lekalo14/patterns/other.yaml").write_text(
         "other:\n  description: Other.\n  files: 'other/**'\n")
-    assert any("one of patterns.yaml or patterns/" in e for e in lekalo14_check(root))
+    assert any("nobody reads it; import it or remove it" in e for e in lekalo14_check(root))
 
 
 def test_patterns_split_only_reads_each_topic(tmp_path):

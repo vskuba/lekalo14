@@ -219,8 +219,10 @@ def _parse_events(events):
     return None
 
 
-def _build(event, iterator):
+def _build(event, iterator, depth: int = 0):
     line = event.start_mark.line + 1 if hasattr(event, "start_mark") else 1
+    if depth > 200:
+        raise YamlError(line, "YAML nesting is too deep", "keep the YAML shallow")
     if isinstance(event, yaml.ScalarEvent):
         if event.anchor is not None:
             raise YamlError(line, "no anchor", "write the value in place, not by reference")
@@ -238,7 +240,7 @@ def _build(event, iterator):
             nxt = next(iterator)
             if isinstance(nxt, yaml.SequenceEndEvent):
                 break
-            value, iterator = _build(nxt, iterator)
+            value, iterator = _build(nxt, iterator, depth + 1)
             out.append(value)
         return out, iterator
     if isinstance(event, yaml.MappingStartEvent):
@@ -250,7 +252,7 @@ def _build(event, iterator):
             nxt = next(iterator)
             if isinstance(nxt, yaml.MappingEndEvent):
                 break
-            key, iterator = _build(nxt, iterator)
+            key, iterator = _build(nxt, iterator, depth + 1)
             if not isinstance(key, str):
                 raise YamlError(line, "a text key", "write keys as plain words")
             if str(key) in out:
@@ -258,7 +260,7 @@ def _build(event, iterator):
                 raise YamlError(key.line, "one value per key",
                                 f"keep the one on line {first}, or remove this line")
             out.key_lines[str(key)] = key.line
-            value, iterator = _build(next(iterator), iterator)
+            value, iterator = _build(next(iterator), iterator, depth + 1)
             if isinstance(value, Text) and value == "":
                 raise YamlError(key.line, "a value after the colon",
                                 "write the value, or remove the line")
