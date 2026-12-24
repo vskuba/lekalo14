@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lekalo14"
-version = "1.2.0"
+version = "1.2.1"
 description = "Every file is cut from a pattern: rules for the files of a project that an AI agent can neither forget nor quietly weaken"
 keywords = ["linter", "ai-agents", "code-quality", "patterns", "deploy"]
 readme = "README.md"
