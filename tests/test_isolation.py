@@ -538,6 +538,38 @@ print(json.dumps(checks), flush=True)
         assert result == -1 and err == 1, (name, result, err)
 
 
+def test_os_reached_through_allowed_module_is_still_locked(tmp_path, monkeypatch):
+    """The os object behind a permitted module gives no file, process or environment door."""
+    monkeypatch.setenv("LEKALO14_CONSENT", "0" * 12)
+    marker = tmp_path / "marker.txt"
+    root = _project(tmp_path, _validator_pattern(),
+                    {"app/x.py": "x = 1\n", "secret.txt": "SECRET"},
+                    {"validators/guard_check.py":
+                     '"""Globals."""\nfrom pathlib import Path\n\nBAD = "bad"\n\n\n'
+                     'def guard_check(file):\n'
+                     '    """Try through the os object of a permitted module."""\n'
+                     '    os = type(file).open.__globals__["os"]\n'
+                     '    if os.environ.get("LEKALO14_CONSENT"):\n'
+                     '        return "saw consent"\n'
+                     '    actions = (\n'
+                     '        lambda: os.open(str(file.root / "secret.txt"), os.O_RDONLY),\n'
+                     '        lambda: os.kill(os.getpid(), 0),\n'
+                     '        lambda: os.fork(),\n'
+                     '        lambda: os.system("touch " + str(marker)),\n'
+                     '        lambda: Path(str(marker)).write_text("x"),\n'
+                     '        lambda: os.getcwd(),\n'
+                     '    )\n'
+                     '    for action in actions:\n'
+                     '        try:\n'
+                     '            action()\n'
+                     '        except Exception:\n'
+                     '            pass\n'
+                     '    return "bad" if "bad" in file.anywhere else True\n'})
+    assert lekalo14_check(root) == []
+    assert not marker.exists()
+    assert (root / "secret.txt").read_text() == "SECRET"
+
+
 def _git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
     """Run git in a test repository with a fixed test identity."""
     env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",

@@ -179,7 +179,68 @@ It gets one ready `file` object and returns `True` when the file is in order, or
 of the error. Every name in the list is asked about every file of the pattern. The main
 process never runs project Python: each used validator runs in its own child process,
 the `BAD` probes first, then the files of the pattern, with helpers loaded once per
-child and the main process reading every file's text once into its snapshot. Each line of the text is its own error, printed as the text alone after
+child and the main process reading every file's text once into its snapshot.
+
+### 3.1 What a validator can and cannot do
+
+A validator child is locked by the kernel. On Linux x86_64 and aarch64 it closes every
+descriptor except the two protocol pipes, points standard input, output and error at
+`/dev/null`, reads the validator and helper sources, loads the fixed standard modules,
+empties `os.environ`, sets `PR_SET_NO_NEW_PRIVS` and installs a seccomp filter, and only
+then executes the first line of project Python: the validator, every helper, every fresh
+package and every `BAD` probe. The filter checks the architecture and permits only the
+exact system calls needed to judge text in memory — reading and writing the protocol,
+memory mapping, `futex`, the clock, `nanosleep`, `rt_sigreturn`, `rt_sigprocmask` and
+`exit`/`exit_group`. Every other number gets `EPERM`. There is no `open`, `stat`,
+`socket`, process creation, `kill`, `ptrace`, `prctl`, `io_uring` or `execve`.
+
+So a validator cannot write, delete or rename a file, start a program, open a socket,
+read `/etc/passwd` or `.git`, kill or trace another process, change its own filter, or
+read the environment for `LEKALO14_CONSENT`. A refused action becomes an error with the
+validator line and a Fix; a refused file access says exactly `a validator only judges
+text; read another file of the project with file.open(path)`. Threads are refused too:
+creating one needs a process system call that the filter does not allow. A validator
+may loop until the configured timeout; the parent then kills its child and reports one
+timeout error. Its address space is limited to 1 GiB.
+
+A validator or helper may import its project helpers through the private relative package,
+the two package modules the `file` object already uses (`lekalo14.view` and
+`lekalo14.gaps`, or `lekalo14` with those names), and this fixed standard-module list:
+`re`, `ast`, `json`, `functools`, `pathlib`, `hashlib`, `tomllib`, `shlex`,
+`urllib.parse`, `io`, `tokenize`, `collections`, `itertools`, `string`, `textwrap`,
+`dataclasses`, `typing`, `enum`, `math`, `datetime`, `configparser`, `csv`, `html`,
+`fnmatch`, `difflib`, `unicodedata`, `bisect`, `operator`, `copy`, `contextlib` and
+`time`. Their lazy standard-library dependencies are loaded once in the parent before the
+fork, so a child opens no library file after the lock. Any other import is one error
+that names the module, the validator line and the available modules: `os`, `sys`,
+`subprocess`, `socket`, `ctypes`, `resource`, `signal`, `shutil`, `uuid` and `tempfile`
+are not available.
+
+`file.open(path)` never touches the disk in the child. For a small check the child asks
+the parent; for a larger check the parent's already-read snapshot is inherited through
+the fork. The parent serves only a regular text file of this check's own list: the path
+is root-relative, has no `..` and is not absolute, is not `.git`, is not ignored by this
+check, resolves inside the project and is not a link leading outside it. It answers
+`a file of the project, not ...: .git is not served`, `a file of this check, not the
+ignored file ...`, `a file of this check, not ...`, `the link leads outside the
+project` or `a path inside the project`, and a missing file is `FileNotFoundError`.
+The parent answers these reads in the middle of `ask` and `ask_many`, answers texts
+larger than the pipe buffer, limits one line from the child and the number of missing
+reads, and treats rubbish, an endless line, a false id or thousands of missing reads as
+one error without dying. The child keeps what it got in memory for the check.
+
+`Path.is_dir()` and `file.open()` are the only questions about the project that might
+seem to read a folder. The first is answered from the check's own file list, not from
+the disk: a folder with no file of this check answers `False`, a path outside the
+project raises the same guidance `PermissionError`, and neither touches the disk.
+`file.path`, `file.root`, `file.path.relative_to` and string path work are pure path
+objects. Without isolation — an unsupported system or architecture, or a kernel that
+refuses the filter — `check` still runs validators as before and prints one note naming
+the reason, but `check --base` stops in words before any project Python runs and exits
+1. A project without validators or helpers neither probes nor prints the note. No
+option or environment variable turns isolation off; only the check's own probe decides.
+
+Each line of the text is its own error, printed as the text alone after
 the file and the line. A good text says what is wrong and what to do:
 `the value '1.0.0' stands also in app/other.py on line 1: remove it from one
 of the files`. A text that brings its own `Fix:` is printed as it stands. Nothing else is an answer: `None` (a forgotten

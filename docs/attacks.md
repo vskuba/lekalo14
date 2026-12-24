@@ -56,7 +56,7 @@ exactly these rules: any later change of .lekalo14/ needs a new one.
 | 7 | empty answer from a broken run: wrong root, no git, no patterns, a rule that raises | each is an error, never an empty list |
 | 8 | redirecting git by `GIT_DIR`, `GIT_INDEX_FILE` or a configured command | git runs without `GIT_*` variables and with `core.fsmonitor` off |
 | 9 | file names with new lines, look-alike letters, a path out of the project, a symlink in `.lekalo14/` | names are read NUL-separated; `{name}` is ASCII; a symbolic link out of the root is an error and is not read; a symlink anywhere in `.lekalo14/` is an error, at the base and now |
-| 10 | code executed by checking | checked files are only parsed; only `.lekalo14/validators/*.py` and `.lekalo14/helpers/*.py` run, each validator in its own child process, with the trust of the project's own tests |
+| 10 | code executed by checking | checked files are only parsed; only `.lekalo14/validators/*.py` and `.lekalo14/helpers/*.py` run. Each validator runs in its own child process under a seccomp filter: after closing every descriptor but the two protocol pipes, emptying the environment, pointing standard streams at `/dev/null`, reading the sources and loading the fixed standard modules, the child sets `PR_SET_NO_NEW_PRIVS` and installs an allowlist filter before the first line of project Python runs (validator, helpers, fresh package and `BAD`). The filter checks the architecture and permits only text and memory system calls, the clock and the protocol pipes; `open`, `stat`, `socket`, `fork`, `clone`, `execve`, `kill`, `ptrace`, `prctl` and `io_uring` get `EPERM`. `file.open` is answered by the parent only for a regular text file of this check's own list, never `.git`, an ignored file, an absolute path, `..`, a path outside the project or a link leading out; `BAD` samples live only in memory. A refused action is an error naming the validator line, with `a validator only judges text; read another file of the project with file.open(path)` for file access; the parent turns rubbish, endless lines, false ids and thousands of missing reads into one error and stays alive |
 | 11 | a search that hangs on a crafted line | no regular expressions; a gap never tries a choice twice, a line of a megabyte is judged linearly |
 | 12 | secrets of a file in a public test log | an error shows the file and the line number, never the text that stands there |
 | 13 | removing the test or patching the function in a test file | the built-in pattern `lekalo_test` wants the call; CI also runs `lekalo14 check --base <main branch>` as a step of its own |
@@ -78,6 +78,24 @@ tests and in every deploy by the command. The single command is what closes
 the hole. In a real deploy the server, not the project, holds lekalo14 and
 its command. Known holes that are not closed, with their reasons, are in
 [docs/weaknesses.md](weaknesses.md).
+
+## Escape attempts
+
+Tests in `tests/test_isolation.py` try these in a validator body, at validator import,
+in a helper and in a fresh package. The result is the same: nothing on disk changes, the
+parent's answer is right, and a lost rule is still named.
+
+| Tried | What happened |
+|---|---|
+| import `os`, `subprocess`, `socket`, `ctypes`, `threading`, `shutil`, `resource`, `signal`, `tempfile` or `importlib`, directly, through `__import__`, through a helper or through a fresh package | one import error names the module, the validator line and the permitted standard modules; no project line runs before the kernel lock |
+| `Path.write_text`, `Path.unlink`, `Path.rename`, `Path.read_text` of `/etc/passwd`, `.git` or an ignored file, in the body, at import and in a helper | kernel `EPERM`, turned into the guidance `a validator only judges text; read another file of the project with file.open(path)`; files and the git tag are unchanged |
+| raw `open`, `openat`, `socket`, `kill`, `ptrace`, `prctl`, `memfd_create`, `execveat`, `io_uring_setup`, `io_uring_enter`, `clone`, `getcwd`, x32 numbers (`0x40000000 | n`) and the 32-bit `int 0x80` entry | the architecture check refuses the 32-bit entry and the exact-number table answers `EPERM` to every other call; the same run shows `EPERM` and errno 1 for each |
+| finding the `os` and `sys` modules through the globals of a permitted module (`type(file).open.__globals__["os"]`), then `open`, `kill`, `fork`, `system`, `getcwd` or reading `LEKALO14_CONSENT` | the environment is empty in the child and every one of those system calls is denied; an ordinary Python function cannot turn its inherited `os` object into a new permission |
+| garbage, an array, an endless line, a false id, a false read id, thousands of missing `file.open` calls, writing into a guessed descriptor or answering for another validator | the parent turns it into one error and stays alive; the child has only its own two pipes, every other descriptor is closed, and a forged answer on its own pipe only lets it lie about its own answer, which the validator can do by returning `True` anyway |
+| a thread, a 2 GiB allocation, an endless loop, `SystemExit` in the middle, or a validator that prints a false `OK 0 lost` line with colour codes | `clone` is denied and `threading` is refused; the address-space limit gives `MemoryError`; the timeout kills the child and reports one timeout error; `SystemExit` is one error; stdout and stderr are `/dev/null`, so the false line reaches nobody |
+| `file.open` with `..`, an absolute path, `/etc/passwd`, `.git/config`, an ignored file, a file outside this check's list, a directory, a missing file, a link leading out, a NUL, a huge text, or many calls in the middle of `ask_many` | the parent answers only its own list, refuses each of the others in words, answers a text larger than the pipe buffer, and stays alive; `BAD` samples exist only in memory |
+| trying to reach the parent's snapshot through the inherited cache (`file._cache`) or any other memory of the forked parent | **stayed open**: a fork shares the parent's memory copy. It gives no disk write, no socket, no process and no answer for another validator; it is recorded in `docs/weaknesses.md` together with the validator's freedom to lie in its own answer |
+| a kernel flaw or a system call the allowlist did not foresee | **stayed open**: no filter can prove a kernel bug away. Unsupported systems, architectures and a refused filter fail closed with `isolation_works()`; the release workflow runs these tests on `ubuntu-24.04-arm` as well as x86_64 |
 
 ## Slips: what a person writes wrongly without wanting to
 
