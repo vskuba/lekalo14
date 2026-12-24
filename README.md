@@ -52,7 +52,8 @@ pip install git+https://github.com/vskuba/lekalo14
 ```
 
 Python 3.11 or newer; the only dependency is PyYAML. Linux and macOS work;
-on Windows the command stops in words. A later release
+on Windows the command stops in words. The lock with validators needs Linux on the
+deploy server: there the kernel holds every validator in isolation. A later release
 installs as `pip install lekalo14`. Then:
 
 ```bash
