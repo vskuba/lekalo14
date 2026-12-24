@@ -13,12 +13,37 @@ The same as text: [the fourteen principles](docs/principles.md).
 
 ## Why
 
-An AI agent that wants the easy way does not repair the code. It makes the rule weaker.
+A project begins with documentation. The AI honestly tries to follow it and
+builds the project. The project grows, and so does the number of rules. In time
+some of them contradict each other. `CLAUDE.md` cannot hold everything about the
+project, so it is split into many files and links.
 
-lekalo14 checks every file of your project against the rules you wrote in `.lekalo14/`.
-It also compares the rules with the last version that was deployed.
-If a rule is missing, the deploy stops.
-Only a person can allow it, on the deploy server, where the agent cannot get in.
+And then one day the AI tells you:
+
+> "I did not look there…"
+>
+> "Well, I thought it would be better this way…"
+
+What now? You can argue with it, of course, and say a lot of words to each other.
+That will not solve the problem.
+
+**A mechanical check will.** The code stands in the right place. The file has the
+right name. It never grows over the limit. Whatever you like, in a few lines:
+
+```yaml
+tool:
+  description: One command
+  files: "app/{topic}_/{topic}_{name}.py"     # the place and the name
+  validators: [max_300_lines]                 # the size
+```
+
+The AI cannot forget a rule any more: the check reminds it at once and names the
+file, the line and what is wrong.
+
+And it cannot cheat :) The easy way is not to repair the code but to make the rule
+weaker. So lekalo14 also compares the rules with the last version that was
+deployed. If a rule is missing, the deploy stops. Only a person can allow it, on
+the deploy server, where the AI cannot get in.
 
 ## Install
 

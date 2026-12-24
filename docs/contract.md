@@ -37,7 +37,8 @@ The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "
 unknown or repeated key, an empty value, an anchor or a tag is an error with file and line.
 A comment stands on a line of its own: in `contain: # *` YAML takes the line for a comment
 and the requirement would vanish in silence, so a `#` after a value outside quotes is an
-error, and where quotes are missing the error says so. Wherever a list is allowed, one
+error, and where quotes are missing the error says so; after a closed `[list]` nothing can
+vanish, and the comment may stand there. Wherever a list is allowed, one
 value may stand without the list.
 
 ## 2. Patterns

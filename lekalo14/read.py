@@ -155,10 +155,18 @@ def _fix_colon_inside(match):
     return None
 
 
+def _fix_comment(match):
+    """Quote a plain value before a `#`; a closed list or mapping ends where it is seen to end."""
+    value = match.group(2)
+    if (value[0], value[-1]) in (("[", "]"), ("{", "}")):
+        return None
+    return f'{match.group(1)}"{value} # {match.group(3)}"'.rstrip()
+
+
 # A `#` after an unquoted value: YAML reads on without a word and drops the rest as a comment.
 _COMMENT_SLIPS = (
     (r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)(\S[^\"']*?)\s+#\s*(.*)$", "a value before the #",
-     lambda m: f'{m.group(1)}"{m.group(2)} # {m.group(3)}"'.rstrip()),
+     _fix_comment),
     (r"^(\s*(?:-\s*)?[^#\s][^:]*:\s*)#\s*(.*)$", "a value before the #",
      lambda m: f'{m.group(1)}"{m.group(2)}"'),
 )

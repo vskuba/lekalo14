@@ -5,6 +5,8 @@ import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
+from lekalo14 import lekalo14_check
+
 
 class _ImgCollector(HTMLParser):
     """Every <img> and <source> address in the README, with their attributes."""
@@ -120,3 +122,30 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
         [sys.executable, "-P", "-c", "from lekalo14.cli import main; raise SystemExit(main())",
          "map", asked.group(1)], cwd=tmp_path, capture_output=True, text=True, check=False)
     assert (told.returncode, told.stdout) == (0, asked.group(2))
+
+
+def test_the_pattern_of_why_judges_place_name_and_size(tmp_path):
+    """The few lines under Why do what the text says: the place, the name, the size."""
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    pattern = re.search(r"## Why\n.*?```yaml\n(.*?)```", readme, re.S).group(1)
+    files = {
+        ".lekalo14/project.yaml": "format: 1\n",
+        ".lekalo14/patterns.yaml": pattern,
+        ".lekalo14/validators/max_300_lines.py": (
+            '"""At most 300 lines."""\n\nBAD = "x\\n" * 301\n\n\n'
+            'def max_300_lines(file):\n    """True, or what is wrong."""\n'
+            '    return len(file.anywhere.splitlines()) <= 300 or "more than 300 lines"\n'),
+        "app/mail_/mail_send.py": "x = 1\n",
+        "app/mail_/send.py": "x = 1\n",
+        "mail_send.py": "x = 1\n",
+        "app/mail_/mail_long.py": "x = 1\n" * 301,
+    }
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    faults = " ".join(str(fault) for fault in lekalo14_check(tmp_path))
+    for wrong in ("app/mail_/send.py", "mail_send.py:1", "app/mail_/mail_long.py"):
+        assert wrong in faults, faults
+    assert "app/mail_/mail_send.py" not in faults
