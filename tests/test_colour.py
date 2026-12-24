@@ -58,7 +58,8 @@ def test_a_terminal_paints_but_a_pipe_does_not(tmp_path):
     pipe = _subprocess_output(root, terminal=False)
     assert "\x1b[" in terminal
     assert "\x1b[" not in pipe
-    assert ANSI.sub("", terminal) == pipe
+    equal = [re.sub(r"\d+\.\d s", "0.0 s", text) for text in (ANSI.sub("", terminal), pipe)]
+    assert equal[0] == equal[1]
 
 
 def test_no_color_and_dumb_terminal_stop_paint_while_force_color_paints_a_pipe(tmp_path):
