@@ -494,39 +494,56 @@ def test_raw_syscalls_are_refused_after_isolate(tmp_path):
         pytest.skip("kernel isolation is not available on this machine")
     code = r'''
 import ctypes, json, sys
-from lekalo14.isolation import isolate
+from lekalo14.isolation import _table, isolate
+machine, table = _table()
+allowed = {number for number, _why in table.values()}
 pid = __import__("os").getpid()
 isolate()
 libc = ctypes.CDLL(None, use_errno=True)
 libc.syscall.restype = ctypes.c_long
 
-def call(number, *args):
+X86_64 = dict(open=2, openat=257, socket=41, kill=62, prctl=157, memfd=319, io_uring_setup=425,
+              io_uring_enter=426, execveat=322, x32_open=0x40000002, ptrace=101, getcwd=79, clone=56)
+AARCH64 = dict(openat=56, socket=198, kill=129, prctl=167, memfd=279, io_uring_setup=425,
+               io_uring_enter=426, execveat=281, ptrace=117, getcwd=17, clone=220)
+NUMBERS = {"x86_64": X86_64, "aarch64": AARCH64}[machine]
+
+def call(name, *args):
+    number = NUMBERS.get(name, name)
+    if isinstance(number, str):
+        return [-1, 1]  # this machine has no such call
     ctypes.set_errno(0)
     result = libc.syscall(ctypes.c_long(number), *args)
     return [int(result), int(ctypes.get_errno())]
 
 checks = {
-    "open": call(2, ctypes.c_char_p(b"/etc/passwd"), ctypes.c_int(0)),
-    "openat": call(257, ctypes.c_int(-100), ctypes.c_char_p(b"/etc/passwd"),
+    "open": call("open", ctypes.c_char_p(b"/etc/passwd"), ctypes.c_int(0)),
+    "openat": call("openat", ctypes.c_int(-100), ctypes.c_char_p(b"/etc/passwd"),
                    ctypes.c_int(0)),
-    "socket": call(41, ctypes.c_int(2), ctypes.c_int(1), ctypes.c_int(0)),
-    "kill": call(62, ctypes.c_long(pid), ctypes.c_int(0)),
-    "prctl": call(157, ctypes.c_int(38), ctypes.c_long(1), ctypes.c_long(0),
+    "socket": call("socket", ctypes.c_int(2), ctypes.c_int(1), ctypes.c_int(0)),
+    "kill": call("kill", ctypes.c_long(pid), ctypes.c_int(0)),
+    "prctl": call("prctl", ctypes.c_int(38), ctypes.c_long(1), ctypes.c_long(0),
                   ctypes.c_long(0), ctypes.c_long(0)),
-    "memfd": call(319, ctypes.c_char_p(b"x"), ctypes.c_int(0)),
-    "io_uring_setup": call(425, ctypes.c_uint(2), ctypes.c_void_p(0)),
-    "io_uring_enter": call(426, ctypes.c_int(0), ctypes.c_uint(0),
+    "memfd": call("memfd", ctypes.c_char_p(b"x"), ctypes.c_int(0)),
+    "io_uring_setup": call("io_uring_setup", ctypes.c_uint(2), ctypes.c_void_p(0)),
+    "io_uring_enter": call("io_uring_enter", ctypes.c_int(0), ctypes.c_uint(0),
                            ctypes.c_uint(0), ctypes.c_uint(0), ctypes.c_void_p(0),
                            ctypes.c_size_t(0)),
-    "execveat": call(322, ctypes.c_int(-100), ctypes.c_char_p(b"/bin/true"),
+    "execveat": call("execveat", ctypes.c_int(-100), ctypes.c_char_p(b"/bin/true"),
                      ctypes.c_void_p(0), ctypes.c_void_p(0), ctypes.c_int(0)),
-    "x32_open": call(0x40000002, ctypes.c_char_p(b"/etc/passwd"), ctypes.c_int(0)),
-    "ptrace": call(101, ctypes.c_int(16), ctypes.c_long(0), ctypes.c_long(0),
+    "x32_open": call("x32_open", ctypes.c_char_p(b"/etc/passwd"), ctypes.c_int(0)),
+    "ptrace": call("ptrace", ctypes.c_int(16), ctypes.c_long(0), ctypes.c_long(0),
                    ctypes.c_long(0)),
-    "getcwd": call(79, ctypes.c_char_p(b"/tmp/x"), ctypes.c_size_t(64)),
-    "clone": call(56, ctypes.c_ulong(0), ctypes.c_void_p(0), ctypes.c_void_p(0),
+    "getcwd": call("getcwd", ctypes.c_char_p(b"/tmp/x"), ctypes.c_size_t(64)),
+    "clone": call("clone", ctypes.c_ulong(0), ctypes.c_void_p(0), ctypes.c_void_p(0),
                   ctypes.c_void_p(0), ctypes.c_void_p(0)),
 }
+# uretprobe and uprobe of x86: the kernel shows them to no filter; see docs/weaknesses.md
+if machine == "x86_64":
+    allowed |= {335, 336}
+for number in range(600):  # every number that is not in the list, whatever its name
+    if number not in allowed:
+        checks[f"number {number}"] = call(number, *[ctypes.c_long(0)] * 6)
 print(json.dumps(checks), flush=True)
 '''
     env = {**os.environ, "PYTHONPATH": str(REPO), "HOME": str(tmp_path)}
