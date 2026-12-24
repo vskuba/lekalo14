@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from .colour import say
+from .colour import _one_line, say
 from .config import Fault, config_read
 from .files import (Cache, WriteRefused, assign, files_file_remove,
                     files_file_write, git_run, list_files, matching_patterns)
@@ -162,7 +162,7 @@ def _notes(lock: Lock, width: int, faults: list[Fault]) -> list[str]:
         notes.append(f"new pattern {name}: {_count(count, 'file')}{tail}")
     if lock.provided and not lock.result.losses and not lock.unreadable and not faults:
         notes.append(f"{lock.provided} has no loss to consent to")
-    return [f"{'note':<{width}}{note}" for note in notes]
+    return [f"{'note':<{width}}{_one_line(note)}" for note in notes]
 
 
 def _counts(stats: Stats, start: float, end: float) -> str:
@@ -205,7 +205,7 @@ def _time_lines(cache: Cache, phase1_start: float, phase1_end: float,
     lines = [f"time: phase 1 {(phase1_end - phase1_start) * 1000:.1f} ms",
              f"time: phase 2 {(end - phase1_end) * 1000:.1f} ms"]
     for name, ms in sorted(cache.timings, key=lambda item: item[1], reverse=True)[:3]:
-        lines.append(f"time: validator {name} {ms:.1f} ms")
+        lines.append(f"time: validator {_one_line(str(name))} {ms:.1f} ms")
     return lines
 
 
@@ -237,8 +237,8 @@ def _lock_line(lock: Lock, explicit: bool) -> str:
     else:
         permitted = 0
     middle = f"0 lost, {permitted} permitted" if permitted else "0 lost"
-    return (f"{'lock':<8}{rules}, {middle}, {result.added} added "
-            f"{_since(result, explicit)}")
+    return _one_line(f"{'lock':<8}{rules}, {middle}, {result.added} added "
+                     f"{_since(result, explicit)}")
 
 
 def _since(result, explicit: bool) -> str:
@@ -257,20 +257,20 @@ def _lock_block(lock: Lock) -> str:
     if lock.permitted and result.losses:
         lines = [f"permitted  {loss.detail}" for loss in result.losses]
         lines.append(f"{'':>11}with the permission code {result.code}")
-        return "\n".join(lines)
+        return "\n".join(_one_line(line) for line in lines)
     if lock.permitted and lock.unreadable:
         lines = [f"permitted  the earlier description at {_short_ref(result.ref)} cannot be read"]
         lines.append(f"{'':>11}with the permission code {result.code}")
-        return "\n".join(lines)
+        return "\n".join(_one_line(line) for line in lines)
     if result.losses and not lock.permitted:
         lines = [f"{'LOST':<9}{loss.detail}" for loss in result.losses]
         lines.extend(_lock_ways(lock, PUT_BACK))
-        return "\n".join(lines)
+        return "\n".join(_one_line(line) for line in lines)
     if lock.unreadable and not lock.permitted:
         reason = result.faults[0].expected if result.faults else "the description is missing"
         lines = [f"{'LOST':<9}the earlier description at {_short_ref(result.ref)} cannot be read: {reason}"]
         lines.extend(_lock_ways(lock, "Fix the earlier description on the base branch."))
-        return "\n".join(lines)
+        return "\n".join(_one_line(line) for line in lines)
     return ""
 
 
@@ -321,11 +321,16 @@ def _in_git_repo(root: Path) -> bool:
     return run.returncode == 0 and run.stdout.strip() == b"true"
 
 
+def _out(text: object) -> None:
+    """One line through say, with every control character of project data escaped."""
+    say(_one_line(str(text)))
+
+
 def _init(root: Path, upgrade: bool = False) -> int:
     """Write the folder, or only propose when it already has patterns."""
     if not _in_git_repo(root):
-        print(f"lekalo14 init: {root} is not a git repository; "
-              "init needs a git repository to list the project files")
+        _out(f"lekalo14 init: {root} is not a git repository; "
+             "init needs a git repository to list the project files")
         return 1
     if (root / ".lekalo14" / "project.yaml").is_file():
         return _init_existing(root, upgrade)
@@ -333,13 +338,13 @@ def _init(root: Path, upgrade: bool = False) -> int:
     check_errors = _probe_files(files)
     if check_errors:
         for fault in check_errors:
-            print(fault)
+            _out(fault)
         return 1
     written = _write_files(root, files)
     config, errors = config_read(root)
     if errors or config is None:
         for fault in errors:
-            print(fault)
+            _out(fault)
         return 1
     names, _expected, _fault = list_files(root)
     cache = Cache()
@@ -350,13 +355,13 @@ def _init(root: Path, upgrade: bool = False) -> int:
         try:
             _write_debt(root, debt)
         except (FileExistsError, WriteRefused):
-            print("left alone: .lekalo14/debt.yaml")
+            _out("left alone: .lekalo14/debt.yaml")
         else:
             written.append(".lekalo14/debt.yaml")
         config, errors = config_read(root)
         if errors or config is None:
             for fault in errors:
-                print(fault)
+                _out(fault)
             return 1
     _init_summary(config, infos, written, debt)
     return 0
@@ -368,20 +373,20 @@ def _init_existing(root: Path, upgrade: bool) -> int:
         config, errors = config_read(root)
         if errors:
             for fault in errors:
-                print(fault)
+                _out(fault)
             return 1
-        print("the newest format is in use")
+        _out("the newest format is in use")
         return 0
     config, errors = config_read(root)
     if errors or config is None:
         for fault in errors:
-            print(fault)
+            _out(fault)
         return 1
     names, _expected, _fault = list_files(root)
     infos, _own = assign(root, names, config)
     for info in infos:
         if info.owner is None:
-            print(f"no pattern for {info.path}")
+            _out(f"no pattern for {info.path}")
     return 0
 
 
@@ -390,7 +395,7 @@ def _propose_files(root: Path) -> dict[str, str]:
     try:
         from .propose import propose_files
     except ImportError:
-        print("propose.py has not arrived yet: the folder is written, "
+        _out("propose.py has not arrived yet: the folder is written, "
               "the patterns come by hand for now")
         return _starter_files()
     return propose_files(root)
@@ -417,7 +422,7 @@ def _write_files(root: Path, files: dict[str, str]) -> list[str]:
         try:
             files_file_write(root, rel, text)
         except (FileExistsError, WriteRefused):
-            print(f"left alone: {rel}")
+            _out(f"left alone: {rel}")
             continue
         written.append(rel)
     return written
@@ -443,11 +448,11 @@ def _init_summary(config, infos, written: list[str], debt: dict) -> None:
                    if not pattern.get("builtin"))
     covered = sum(1 for info in infos
                   if info.owner and not config.patterns[info.owner].get("builtin"))
-    print(f"wrote: {', '.join(written) if written else 'nothing'}")
-    print(f"patterns: {patterns}, files: {covered}")
-    print(f"debt: {sum(len(entries) for entries in debt.values())} old error(s)")
-    print(f"TODO: {len(config.todo_faults)} wait for a person")
-    print("next: answer the TODO descriptions, then run lekalo14 check")
+    _out(f"wrote: {', '.join(written) if written else 'nothing'}")
+    _out(f"patterns: {patterns}, files: {covered}")
+    _out(f"debt: {sum(len(entries) for entries in debt.values())} old error(s)")
+    _out(f"TODO: {len(config.todo_faults)} wait for a person")
+    _out("next: answer the TODO descriptions, then run lekalo14 check")
 
 
 def _starter_files() -> dict[str, str]:
@@ -483,7 +488,7 @@ def _map(root: Path, path: str | None) -> int:
     config, errors = config_read(root)
     if errors or config is None:
         for fault in errors:
-            print(fault)
+            _out(fault)
         return 1
     names, _expected, _fault = list_files(root)
     infos, _own = assign(root, names, config)
@@ -496,25 +501,25 @@ def _map(root: Path, path: str | None) -> int:
                 pass
         matches = matching_patterns(rel, config)
         if not matches:
-            print(f"no pattern for {path}")
+            _out(f"no pattern for {path}")
             return 1
         shown = [(name, pattern) for name, pattern, _captures in matches
                  if not (pattern.get("builtin") and _place_only(pattern))]
         shown = shown or [(name, pattern) for name, pattern, _captures in matches]
         total = sum(len(pattern.get("requirements", [])) + len(pattern.get("validators", []))
                     for _name, pattern in shown)
-        print(f"{path}  {_plural(len(shown), 'pattern')}, {_plural(total, 'demand')}")
+        _out(f"{path}  {_plural(len(shown), 'pattern')}, {_plural(total, 'demand')}")
         for name, pattern in shown:
-            print()
+            _out("")
             _describe_pattern(name, pattern, rel)
         return 0
     for name, pattern in sorted(config.patterns.items()):
         count = sum(1 for info in infos if name in _map_owners(info, config))
         description = " ".join(str(pattern.get("description", "")).split())
         place = " place" if _place_only(pattern) else ""
-        print(_fit100(f"{name}: files={count}{place} description={description}"))
+        _out(_fit100(f"{name}: files={count}{place} description={description}"))
     _map_unused(root, config)
-    print("hint: lekalo14 map <path> says which pattern a path belongs to")
+    _out("hint: lekalo14 map <path> says which pattern a path belongs to")
     return 0
 
 
@@ -530,15 +535,15 @@ def _map_unused(root: Path, config) -> None:
     from .modules import helper_users
     for name in validators:
         if name not in used:
-            print(f"unused validator: {name}")
+            _out(f"unused validator: {name}")
     hfolder = root / ".lekalo14" / "helpers"
     if hfolder.is_dir():
         for path in sorted(hfolder.glob("*.py")):
             users = helper_users(root, path.stem, validators)
             if users:
-                print(f"helper {path.stem}: used by {', '.join(users)}")
+                _out(f"helper {path.stem}: used by {', '.join(users)}")
             else:
-                print(f"unused helper: {path.stem}")
+                _out(f"unused helper: {path.stem}")
 
 
 def _shown_ask(ask: dict) -> str:
@@ -554,7 +559,7 @@ def _describe_pattern(name: str, pattern: dict, rel: str) -> None:
     names = next(found for found in (gap.match(rel) for gap in pattern["files"])
                  if found is not None)
     description = " ".join(str(pattern.get("description", "")).split())
-    print(_fit100(f"{name}: {description}"))
+    _out(_fit100(f"{name}: {description}"))
     for requirement in pattern.get("requirements", []):
         kind = "not_contain" if requirement["never"] else "contain"
         raw = requirement["gap"].raw
@@ -562,9 +567,9 @@ def _describe_pattern(name: str, pattern: dict, rel: str) -> None:
             shown = requirement["gap"].fill(names) or raw
         except Exception:  # noqa: BLE001
             shown = raw
-        print(_fit100(f"  {requirement['place']}: {kind}: {shown}"))
+        _out(_fit100(f"  {requirement['place']}: {kind}: {shown}"))
     if pattern.get("validators"):
-        print(_fit100(f"  validators: "
+        _out(_fit100(f"  validators: "
                       f"{', '.join(_shown_ask(ask) for ask in pattern['validators'])}"))
     if _place_only(pattern):
-        print("  demands nothing but the place")
+        _out("  demands nothing but the place")

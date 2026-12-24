@@ -1293,8 +1293,9 @@ def ways(first: str, code: str, command: str | None = None,
         second = ["2. Agree to lose it: a person runs this command on the server.",
                   f"   It accepts the loss and {then}"]
         after = ["   From then on nobody will be asked about it again."]
-    return [head, "", f"1. {first}", *fix, *second, "", f"   {run}", "", *after,
-            "   The code fits only this change; any later change of .lekalo14/ needs a new one."]
+    return [_one_line(line) for line in
+            [head, "", f"1. {first}", *fix, *second, "", f"   {run}", "", *after,
+             "   The code fits only this change; any later change of .lekalo14/ needs a new one."]]
 
 
 def warning_text(result: RatchetResult, stopped: bool = False,
@@ -1310,7 +1311,7 @@ def warning_text(result: RatchetResult, stopped: bool = False,
                                           change=result.change, broken=result.broken))
     if may_differ:
         lines.append(f"This check compared with {_short_ref(result.ref)}; the deploy decides by its own base.")
-    return "\n".join(lines)
+    return "\n".join(_one_line(line) for line in lines)
 
 
 def unreadable_warning(result: RatchetResult, stopped: bool = False,
@@ -1327,7 +1328,7 @@ def unreadable_warning(result: RatchetResult, stopped: bool = False,
                      ways("Fix the earlier description on the base branch.", result.code))
     else:
         lines.append("Ask a person to fix the earlier description; the deploy decides by its own base.")
-    return "\n".join(lines)
+    return "\n".join(_one_line(line) for line in lines)
 
 
 def _base_ref(root: Path) -> str | None:

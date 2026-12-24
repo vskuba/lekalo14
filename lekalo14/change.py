@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from .colour import _one_line
+
 MOST_LINES = 60
 _KEY = re.compile(r"""^("[^"]+"|'[^']+'|[^\s#:'"][^:]*):(\s|$)""")
 
@@ -39,7 +41,7 @@ def rule_lines(root: Path, names: list[str]) -> list[str]:
         rel, lines = entries.get(("", name), ("", []))
         if lines and len(shown) + len(lines) <= MOST_LINES:
             shown += ["", f"The rule, {rel}:", *(f"  {line}" for line in lines)]
-    return shown
+    return [_one_line(line) for line in shown]
 
 
 def _block(key: tuple[str, str], old, new) -> list[str]:

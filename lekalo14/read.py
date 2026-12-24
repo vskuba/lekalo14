@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from .colour import _one_line
+
 
 @dataclass
 class Fault:
@@ -26,10 +28,11 @@ class Fault:
 
     def __str__(self) -> str:
         if self.raw:
-            return f"{self.file}:{self.line}  {self.expected}"
+            return _one_line(f"{self.file}:{self.line}  {self.expected}")
         if self.line_rule:
-            return f"{self.file}:{self.line}  {self.name}: {self.fix}"
-        return f"{self.file}:{self.line}  {self.name}: expected {self.expected}. Fix: {self.fix}"
+            return _one_line(f"{self.file}:{self.line}  {self.name}: {self.fix}")
+        return _one_line(
+            f"{self.file}:{self.line}  {self.name}: expected {self.expected}. Fix: {self.fix}")
 
 
 class Text(str):

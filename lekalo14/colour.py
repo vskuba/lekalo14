@@ -19,17 +19,17 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _LINE_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONSENT = re.compile(r"^ +(export )?LEKALO14_CONSENT=\S+.*$")
 _PLACE = re.compile(r"^( *)(\S+:\d+|\S+\.\w+)(  )")
+_MAP_LINE = re.compile(r"^(.*?)(  \d+ patterns?, \d+ demands?)$")
+_NOTE_FILE = re.compile(
+    r"(\.lekalo14/[\w./-]+|(?:[\w.-]+/)+[\w.-]+|"
+    r"[\w.-]+\.(?:py|md|sh|txt|yaml|yml|json|ini|toml|cfg|js|ts|css|html|svg|"
+    r"png|jpg|jpeg|gif|pdf|lock|rst))")
 
 
 def say(text: str) -> None:
     """Print text; painted when stdout is a terminal, never with control characters of a project."""
     text = _CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
     print(paint(text) if wanted() else text)
-
-
-def _one_line(text: str) -> str:
-    """One safe line: every control character becomes a backslash-x code."""
-    return _LINE_CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
 
 
 def wanted() -> bool:
@@ -61,6 +61,11 @@ def paint(text: str) -> str:
     return "\n".join(painted)
 
 
+def _one_line(text: str) -> str:
+    """One safe line: every control character becomes a backslash-x code."""
+    return _LINE_CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
+
+
 def _rule_line(line: str, column: int) -> str:
     """One line of a rule: what stays is green, what goes is red, what comes is bold green."""
     mark = line[column:column + 1]
@@ -83,17 +88,49 @@ def _line(line: str) -> str:
         if head == "files" and line.endswith(": OK"):
             return _ink(line[:-2], GREY) + _ink("OK", GREEN)
         if _HEADS[head] == GREY:
+            if head == "note":
+                return _note(line)
             return _ink(line, GREY)
         if head in ("STOPPED", "WARNING"):
             return _ink(head, _HEADS[head]) + _ink(rest, BOLD)
         if head == "warning:":
             return _ink(head, YELLOW) + " " + _line(rest[1:])
         return _ink(head, _HEADS[head]) + _names(_quoted(rest))
+    if line.startswith("wrote: "):
+        return "wrote: " + _paths(line[len("wrote: "):])
+    if line.startswith("left alone: "):
+        return "left alone: " + _file(line[len("left alone: "):])
+    if line.startswith("no pattern for "):
+        return "no pattern for " + _file(line[len("no pattern for "):])
+    mapped = _MAP_LINE.match(line)
+    if mapped:
+        return _file(mapped.group(1)) + mapped.group(2)
     place = _PLACE.match(line)
     if place:
         rest = _pattern(_quoted(line[place.end(2):]))
         return place.group(1) + _file(place.group(2)) + rest
     return line
+
+
+def _paths(text: str) -> str:
+    """A comma-separated list of written files; the word nothing stays plain."""
+    if text == "nothing":
+        return text
+    return ", ".join(_file(name) for name in text.split(", "))
+
+
+def _note(line: str) -> str:
+    """A note keeps its grey, but the files it names get their own colours."""
+    head = re.match(r"^(note +)(.*)$", line, re.S)
+    if not head:
+        return _ink(line, GREY)
+    pieces, place = [], 0
+    for match in _NOTE_FILE.finditer(head.group(2)):
+        pieces.append(_ink(head.group(2)[place:match.start()], GREY))
+        pieces.append(_file(match.group(1)))
+        place = match.end()
+    pieces.append(_ink(head.group(2)[place:], GREY))
+    return _ink(head.group(1), GREY) + "".join(pieces)
 
 
 def _quoted(text: str) -> str:
