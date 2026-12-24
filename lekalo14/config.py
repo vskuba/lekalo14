@@ -5,13 +5,12 @@ import ast
 import hashlib
 import posixpath
 import re
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .design import DESIGN_FILE, read_designs
 from .gaps import GAP, GapError, gaps_line, gaps_path
-from .read import Error, Text, YList, YMap, read_yaml
+from .read import Error, YList, YMap, read_yaml
 from .view import Cache, cache_text, code_files, internal_parts, walk_lekalo14
 
 
@@ -23,7 +22,6 @@ class Field:
     kind: str
     required: bool = False
     many: bool = False
-    nested: str | None = None
 
 
 @dataclass
@@ -39,9 +37,7 @@ class Config:
     debt: dict[str, dict[str, tuple]] = field(default_factory=dict)
     profile: str = "soft"
     timeout: int = 60
-    system_folder: Path | None = None
     system_only: bool = False
-    system_names: set[str] = field(default_factory=set)
     pattern_list: list[dict] = field(default_factory=list)
     todo_errors: list[Error] = field(default_factory=list)
     errors: list[Error] = field(default_factory=list)
@@ -76,7 +72,6 @@ FIELDS: dict[str, tuple[Field, ...]] = {
     ),
 }
 PLACE_FIELDS = ("comment", "code", "text", "anywhere")
-ZONE_FIELDS = PLACE_FIELDS
 OLD_GONE = {
     "type": "the package checks files and validators, not kinds",
     "test": "the package no longer checks links between files",
@@ -101,8 +96,12 @@ REMOVED_FILES = {
                       "remove it: copy the pattern into the project"),
 }
 NEWEST_FORMAT = 1
+CONTRACT_FILES = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml",
+                  Path(DESIGN_FILE).name}
+BAD_LITERAL = "a literal BAD text, a list of texts or a mapping of paths to texts"
+BAD_EMPTY = "a non-empty BAD text, a list of texts or a mapping of paths to texts"
+BAD_PATHS = "a non-empty BAD mapping of relative paths to texts"
 SYSTEM_DIR = Path(__file__).resolve().parent / ".lekalo14"
-LIFT: dict[int, object] = {}
 
 
 def config_read(folder: Path, cache: Cache | None = None) -> tuple[Config | None, list[Error]]:
@@ -128,22 +127,18 @@ def resolve_imports(top: Path, root: Path, folder: Path, errors: list[Error],
     rel_top = _rel_raw(root, top)
     if not top.is_file() or top.is_symlink():
         return []
-    value = _read_pattern_yaml(top, root, errors)
+    value = _read_pattern_map(top, root, errors)
     if value is None:
-        return []
-    if not isinstance(value, YMap):
-        errors.append(Error(rel_top, 1, "patterns", "a mapping of patterns",
-                            "write one pattern per key"))
         return []
     entries: list[tuple[str, object, str, int]] = []
     if "import" in value:
-        _read_import_list(value["import"], value.key_lines.get("import", value.line),
+        _read_import_list(value["import"], _key_line(value, "import"),
                           root, folder, errors, entries, imported, rel_top)
     for name, definition in value.items():
         if str(name) == "import":
             continue
         entries.append((str(name), definition, rel_top,
-                        value.key_lines.get(name, value.line)))
+                        _key_line(value, name)))
     return entries
 
 
@@ -183,16 +178,16 @@ def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Error]
         system.root, system.folder = project_root, folder_path
         system.system_only = True
         _check_validators(system, project_root, system_errors, cache, "system")
-        _check_helpers(system, project_root, system_errors, cache)
+        _check_code_files(system, "helpers", project_root, system_errors, cache)
         return system, system_errors
     project, project_errors = _read_folder(project_root, folder_path, "project", cache=cache)
     if project is None:
         return None, system_errors + project_errors
     errors = system_errors + project_errors
     if system is not None:
-        conflicts = [name for name in project.patterns if name in system.patterns]
-        for name in conflicts:
-            pattern = project.patterns[name]
+        for name, pattern in project.patterns.items():
+            if name not in system.patterns:
+                continue
             errors.append(Error(pattern["file"], pattern["line"], name,
                                 f"a project pattern name different from the system pattern {name!r}",
                                 "rename the project pattern"))
@@ -200,7 +195,6 @@ def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Error]
         config.errors = errors
         return config, errors
     project.pattern_list = list(project.patterns.values())
-    project.system_folder = SYSTEM_DIR
     return project, errors
 
 
@@ -209,10 +203,9 @@ def _merge_configs(system: Config, project: Config, root: Path, folder: Path) ->
     config = Config(root=root, folder=folder, format=project.format,
                     profile=project.profile, timeout=project.timeout,
                     ignore=project.ignore, exceptions=project.exceptions,
-                    debt=project.debt, system_folder=SYSTEM_DIR,
+                    debt=project.debt,
                     todo_errors=system.todo_errors + project.todo_errors,
                     code_hashes=project.code_hashes, designs=project.designs)
-    config.system_names = set(system.patterns)
     config.pattern_list = list(system.patterns.values()) + list(project.patterns.values())
     for pattern in config.pattern_list:
         config.patterns[pattern["name"]] = pattern
@@ -244,6 +237,16 @@ def _read_pattern_yaml(path: Path, root: Path, errors: list[Error]):
     return value
 
 
+def _read_pattern_map(path: Path, root: Path, errors: list[Error]) -> YMap | None:
+    """Read one YAML file that must be a mapping of patterns; an empty one is None."""
+    value = _read_pattern_yaml(path, root, errors)
+    if value is None or isinstance(value, YMap):
+        return value
+    errors.append(Error(_rel_raw(root, path), 1, "patterns", "a mapping of patterns",
+                        "write one pattern per key"))
+    return None
+
+
 def _read_sources(root: Path, folder: Path, errors: list[Error],
                   raw: dict[str, object]) -> tuple[list[tuple[str, object, str, int]], set[str], bool]:
     """Read project, exceptions, debt and patterns into raw values and real places."""
@@ -272,14 +275,9 @@ def _read_sources(root: Path, folder: Path, errors: list[Error],
                 continue
             rel = _rel_raw(root, path)
             read_files.add(rel)
-            value = _read_pattern_yaml(path, root, errors)
-            if value is None:
-                continue
-            if not isinstance(value, YMap):
-                errors.append(Error(rel, 1, "patterns", "a mapping of patterns",
-                                    "write one pattern per key"))
-                continue
-            pattern_sources.extend(_pattern_entries(value, rel, errors))
+            value = _read_pattern_map(path, root, errors)
+            if value is not None:
+                pattern_sources.extend(_pattern_entries(value, rel, errors))
     imported = set()
     raw["designs"] = resolve_imports(root / DESIGN_FILE, root, folder, errors, imported)
     read_files.update(f".lekalo14/{rel}" for rel in imported)
@@ -290,7 +288,7 @@ def _pattern_entries(value: YMap, file: str, errors: list[Error]) -> list[tuple[
     """The patterns of a file that is not patterns.yaml; import is a reserved word."""
     entries: list[tuple[str, object, str, int]] = []
     for name, definition in value.items():
-        line = value.key_lines.get(name, value.line)
+        line = _key_line(value, name)
         if str(name) == "import":
             errors.append(Error(file, line, "import",
                                 "a pattern name other than the reserved word import",
@@ -334,20 +332,16 @@ def _read_import_list(value, line: int, root: Path, folder: Path,
         imported.add(rel)
         path = folder / rel
         before = len(errors)
-        value = _read_pattern_yaml(path, root, errors)
+        value = _read_pattern_map(path, root, errors)
         if value is None:
             if len(errors) == before:
                 errors.append(Error(_rel_raw(root, path), 1, "patterns", "at least one pattern",
                                     "add a pattern or remove the import"))
             continue
-        if not isinstance(value, YMap):
-            errors.append(Error(_rel_raw(root, path), 1, "patterns", "a mapping of patterns",
-                                "write one pattern per key"))
-            continue
         pattern_keys = [key for key in value if str(key) != "import"]
         if "import" in value:
             errors.append(Error(_rel_raw(root, path),
-                                value.key_lines.get("import", value.line), "import",
+                                _key_line(value, "import"), "import",
                                 "patterns, not import: an imported file may not import",
                                 "move the patterns here; patterns.yaml is the one table of contents"))
         if not pattern_keys:
@@ -357,7 +351,7 @@ def _read_import_list(value, line: int, root: Path, folder: Path,
             if str(name) == "import":
                 continue
             entries.append((str(name), definition, _rel_raw(root, path),
-                            value.key_lines.get(name, value.line)))
+                            _key_line(value, name)))
 
 
 def _import_path_errors(text: str, root: Path, folder: Path) -> tuple[str, list[tuple[str, str]]]:
@@ -385,22 +379,16 @@ def _import_path_errors(text: str, root: Path, folder: Path) -> tuple[str, list[
         return "", [(f"a path that ends with .yaml, not {text!r}",
                      "name the file with .yaml at the end")]
     rel = posixpath.normpath(text)
-    known = {"patterns.yaml", "project.yaml", "exceptions.yaml", "debt.yaml",
-             "design_patterns.yaml"}
-    if rel in known:
+    if rel in CONTRACT_FILES:
         return "", [(f"a pattern file other than {rel!r}",
                      f"import a file with patterns, not {rel}")]
     if rel.startswith("validators/") or rel.startswith("helpers/"):
         return "", [(f"a pattern file outside validators/ and helpers/, not {rel!r}",
                      "move the patterns out of validators/ or helpers/")]
-    path = folder / rel
-    current = folder
-    for part in rel.split("/"):
-        current = current / part
-        if current.is_symlink():
-            return "", [(f"a path with no symbolic link on the way, not {rel!r}",
-                         "replace the link with a regular file or folder")]
-    if not path.is_file():
+    if _link_on_way(folder, rel):
+        return "", [(f"a path with no symbolic link on the way, not {rel!r}",
+                     "replace the link with a regular file or folder")]
+    if not (folder / rel).is_file():
         return "", [(f"a file at .lekalo14/{rel}",
                      f"create .lekalo14/{rel} or remove the import")]
     return rel, []
@@ -408,8 +396,6 @@ def _import_path_errors(text: str, root: Path, folder: Path) -> tuple[str, list[
 
 def _check_entries(root: Path, folder: Path, errors: list[Error]) -> None:
     """Only the files and folders of the contract may sit in .lekalo14."""
-    allowed_files = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml",
-                     "design_patterns.yaml"}
     allowed_dirs = {"patterns", "validators", "helpers"}
     for entry in sorted(folder.iterdir(), key=lambda p: p.name):
         if entry.is_symlink():
@@ -418,7 +404,7 @@ def _check_entries(root: Path, folder: Path, errors: list[Error]) -> None:
             errors.append(Error(_rel(root, entry), 1, "lekalo14",
                                 "no .lekalo14/shared", "copy the pattern into the project"))
             continue
-        if entry.is_file() and entry.name in allowed_files:
+        if entry.is_file() and entry.name in CONTRACT_FILES:
             continue
         if entry.is_dir() and entry.name in allowed_dirs:
             if entry.name == "patterns":
@@ -452,8 +438,7 @@ def _check_pattern_entries(root: Path, folder: Path, errors: list[Error]) -> Non
 
 def _check_unread(root: Path, folder: Path, errors: list[Error], read_files: set[str]) -> None:
     """A YAML file nobody reads is an error: no rule may lie there unread."""
-    known = {".lekalo14/project.yaml", ".lekalo14/patterns.yaml",
-             ".lekalo14/exceptions.yaml", ".lekalo14/debt.yaml", DESIGN_FILE}
+    known = {f".lekalo14/{name}" for name in CONTRACT_FILES}
     for path, is_symlink in walk_lekalo14(folder, ".yaml"):
         if is_symlink or not path.is_file():
             continue
@@ -526,37 +511,20 @@ def _rel(root: Path, path: Path) -> str:
 
 def _suggest(name: str, candidates) -> str | None:
     """Did you mean: exact prefix or one letter, first by name, never a guess."""
-    def one_letter(a: str, b: str) -> bool:
-        if abs(len(a) - len(b)) > 1:
-            return False
-        if len(a) == len(b):
-            differences = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
-            if len(differences) == 1:
-                return True
-            if len(differences) == 2 and differences[1] == differences[0] + 1:
-                i = differences[0]
-                return a[i] == b[i + 1] and a[i + 1] == b[i]
-            return False
-        short, long_ = (a, b) if len(a) < len(b) else (b, a)
-        return _deletion(short, long_)
-    def _deletion(short: str, long_: str) -> bool:
-        i = j = skipped = 0
-        while i < len(short) and j < len(long_):
-            if short[i] == long_[j]:
-                i += 1
-                j += 1
-            elif skipped:
-                return False
-            else:
-                skipped = True
-                j += 1
-        return True
-    close = [c for c in sorted(candidates) if one_letter(name, c)]
-    if close:
-        return close[0]
-    good = [c for c in sorted(candidates)
-            if c.startswith(name) or name.startswith(c)]
-    return good[0] if good else None
+    ordered = sorted(candidates)
+    close = [one for one in ordered if _one_letter(name, one)]
+    good = [one for one in ordered if one.startswith(name) or name.startswith(one)]
+    return next(iter(close or good), None)
+
+
+def _one_letter(a: str, b: str) -> bool:
+    """One letter changed, added or left out, or two neighbours swapped."""
+    if len(a) == len(b):
+        differ = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+        return len(differ) == 1 or (len(differ) == 2 and differ[1] == differ[0] + 1
+                                    and a[differ[0]:differ[1] + 1] == b[differ[0]:differ[1] + 1][::-1])
+    short, long_ = sorted((a, b), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
 
 
 def _show(value) -> str:
@@ -579,8 +547,7 @@ def _place_lines(kind: str, value) -> str:
     return f"text:\n    {kind}: {_show(value)}"
 
 
-def _old_field(key: str, value, file: str, line: int, name: str,
-               context: str = "pattern") -> Error:
+def _old_field(key: str, value, file: str, line: int, name: str) -> Error:
     if key == "why":
         return Error(file, line, name, "the field 'description' in place of 'why'",
                      f"write: description: {_show(value)}")
@@ -613,15 +580,15 @@ def _check_fields(value, context: str, file: str, errors: list[Error], prefix: s
     old_seen: set[str] = set()
     for key in value:
         if key in PLACE_FIELDS and context == "pattern" and not isinstance(value[key], YMap):
-            line = value.key_lines.get(key, value.line)
-            errors.append(_old_field(key, value[key], file, line, prefix or context, context))
+            line = _key_line(value, key)
+            errors.append(_old_field(key, value[key], file, line, prefix or context))
             old_seen.add(key)
             continue
         if key in known:
             continue
-        line = value.key_lines.get(key, value.line)
+        line = _key_line(value, key)
         if key in OLD_GONE or key in ("why", "never", "check", "contain", "not_contain", "docstring"):
-            errors.append(_old_field(key, value[key], file, line, prefix or context, context))
+            errors.append(_old_field(key, value[key], file, line, prefix or context))
             old_seen.add(key)
             continue
         guess = _suggest(key, known)
@@ -658,25 +625,23 @@ def _kind(value, kind: str, file: str, line: int, errors: list[Error]):
             return int(value)
         errors.append(Error(file, line, "value", "a whole number", "write a number"))
         return None
-    if kind == "path":
+    if kind in ("path", "line"):
         if not isinstance(value, str):
-            errors.append(Error(file, line, "value", "a path", "write one path, or a list of paths"))
+            errors.append(Error(file, line, "value", f"a {kind}",
+                                "write one path, or a list of paths" if kind == "path"
+                                else "write the line in quotes"))
             return None
         try:
-            return gaps_path(str(value))
+            return (gaps_path if kind == "path" else gaps_line)(str(value))
         except GapError as exc:
-            errors.append(Error(file, line, "value", str(exc), "fix the path"))
-            return None
-    if kind == "line":
-        if not isinstance(value, str):
-            errors.append(Error(file, line, "value", "a line", "write the line in quotes"))
-            return None
-        try:
-            return gaps_line(str(value))
-        except GapError as exc:
-            errors.append(Error(file, line, "value", str(exc), "fix the line"))
+            errors.append(Error(file, line, "value", str(exc), f"fix the {kind}"))
             return None
     return value
+
+
+def _key_line(value: YMap, key: str) -> int:
+    """The line of one key, or of the whole mapping when the key is absent."""
+    return value.key_lines.get(key, value.line)
 
 
 def _line_of(value) -> int:
@@ -690,28 +655,28 @@ def _read_project(config: Config, value, root: Path):
         return config, [Error(file, 1, "project", "a mapping", "write fields under project.yaml")]
     _check_fields(value, "project", file, errors)
     fmt = _kind(value.get("format"), "int", file,
-                value.key_lines.get("format", value.line), errors)
+                _key_line(value, "format"), errors)
     if isinstance(fmt, int):
         config.format = fmt
         if fmt < 1:
-            errors.append(Error(file, value.key_lines.get("format", value.line), "format",
+            errors.append(Error(file, _key_line(value, "format"), "format",
                                 "format 1 or newer", "write format: 1"))
         elif fmt > NEWEST_FORMAT:
-            errors.append(Error(file, value.key_lines.get("format", value.line), "format",
+            errors.append(Error(file, _key_line(value, "format"), "format",
                                 f"a package that knows format {fmt}",
                                 f"update the package: it knows format {NEWEST_FORMAT}"))
     if "profile" in value:
         got = _kind(value.get("profile"), "profile", file,
-                    value.key_lines.get("profile", value.line), errors)
+                    _key_line(value, "profile"), errors)
         if got is not None:
             config.profile = got
     if "timeout" in value:
         got = _kind(value.get("timeout"), "int", file,
-                    value.key_lines.get("timeout", value.line), errors)
+                    _key_line(value, "timeout"), errors)
         if got is not None and got > 0:
             config.timeout = got
         elif got is not None:
-            errors.append(Error(file, value.key_lines.get("timeout", value.line), "timeout",
+            errors.append(Error(file, _key_line(value, "timeout"), "timeout",
                                 "a positive whole number of seconds", "write timeout: 60"))
     if "ignore" in value:
         for entry in _as_list(value["ignore"]):
@@ -721,13 +686,8 @@ def _read_project(config: Config, value, root: Path):
                                     "write one mapping per ignore"))
                 continue
             _check_fields(entry, "ignore", file, errors)
-            files = []
-            for item in _as_list(entry.get("files", [])):
-                got = _kind(item, "path", file, _line_of(item), errors)
-                if got is not None:
-                    files.append(got)
             description = entry.get("description")
-            config.ignore.append({"files": files,
+            config.ignore.append({"files": _paths(entry, "files", file, errors),
                                   "description": str(description) if description is not None else "",
                                   "line": entry.line})
     return config, errors
@@ -748,7 +708,7 @@ def _convert_pattern(name: str, value, file: str, root: Path, errors: list[Error
     _pattern_places(name, value, file, errors, out)
     out["validators"] = _validator_asks(value.get("validators"), file, name, errors) if "validators" in value else []
     if "TODO" in description:
-        out["todo_errors"].append(Error(file, value.key_lines.get("description", value.line), name,
+        out["todo_errors"].append(Error(file, _key_line(value, "description"), name,
                                         "the entity which this pattern describes",
                                         "write: description: One command of the app",
                                         soft=True, category="patterns"))
@@ -757,20 +717,18 @@ def _convert_pattern(name: str, value, file: str, root: Path, errors: list[Error
 
 def _pattern_paths(name: str, value, file: str, errors: list[Error]):
     """The files and except paths of one pattern."""
-    files = []
-    for item in _as_list(value.get("files")) if "files" in value else []:
-        got = _kind(item, "path", file, _line_of(item), errors)
-        if got is not None:
-            files.append(got)
+    files = _paths(value, "files", file, errors)
     if "files" in value and not files and not errors:
-        errors.append(Error(file, value.key_lines.get("files", value.line), name,
+        errors.append(Error(file, _key_line(value, "files"), name,
                             "at least one path", "write files: ..."))
-    excepts = []
-    for item in _as_list(value.get("except")) if "except" in value else []:
-        got = _kind(item, "path", file, _line_of(item), errors)
-        if got is not None:
-            excepts.append(got)
-    return files, excepts
+    return files, _paths(value, "except", file, errors)
+
+
+def _paths(value: YMap, key: str, file: str, errors: list[Error]) -> list:
+    """The good paths of one field, one path or a list of them."""
+    found = [_kind(item, "path", file, _line_of(item), errors)
+             for item in (_as_list(value[key]) if key in value else [])]
+    return [path for path in found if path is not None]
 
 
 def _pattern_places(name: str, value, file: str, errors: list[Error], out: dict) -> None:
@@ -877,7 +835,7 @@ def _read_patterns(config: Config, sources, root: Path, errors: list[Error],
     if validate:
         cache = cache or Cache()
         _check_validators(config, root, errors, cache, origin)
-        _check_helpers(config, root, errors, cache)
+        _check_code_files(config, "helpers", root, errors, cache)
     return config, errors
 
 
@@ -921,26 +879,28 @@ def _check_validators(config: Config, root: Path, errors: list[Error], cache: Ca
                                         "write it, or remove the name from validators"))
                 continue
             _check_settings(pattern, ask, root, errors, cache)
-    if folder.is_dir():
-        for path in sorted(folder.rglob("*")):
-            if path.is_dir() or path.is_symlink():
-                continue
-            rel = _rel(root, path)
-            rel_id = path.relative_to(folder).with_suffix("").as_posix()
-            if path.name == "__init__.py":
-                errors.append(Error(rel, 1, "validators", "no __init__.py in validators",
-                                    "remove it: validators are loaded one file at a time"))
-            elif path.suffix != ".py":
-                errors.append(Error(rel, 1, "validators", "copies named <name>.py",
-                                    "remove it or rename it"))
-            else:
-                _check_validator_file(path, rel, rel_id, errors, root, cache,
-                                      probe=(origin == "system"),
-                                      timeout=config.timeout)
-                text, _error = cache_text(cache, root, rel)
-                if text is not None:
-                    config.code_hashes[f"validators/{rel_id}.py"] = _code_hash(
-                        "validators", text)
+    _check_code_files(config, "validators", root, errors, cache, probe=origin == "system")
+
+
+def _check_code_files(config: Config, kind: str, root: Path, errors: list[Error], cache: Cache,
+                      probe: bool = False) -> None:
+    """Every file in validators/ or helpers/ is one named function; its hash is remembered."""
+    folder = config.folder / kind
+    for path, is_symlink in walk_lekalo14(folder):
+        if is_symlink or path.is_dir():
+            continue
+        rel = _rel(root, path)
+        rel_id = path.relative_to(folder).with_suffix("").as_posix()
+        if path.name == "__init__.py":
+            errors.append(Error(rel, 1, kind, f"no __init__.py in {kind}",
+                                f"remove it: {kind} are loaded one file at a time"))
+        elif path.suffix != ".py":
+            errors.append(Error(rel, 1, kind, "copies named <name>.py", "remove it or rename it"))
+        else:
+            _check_code_file(kind, rel, rel_id, errors, root, cache, probe, config.timeout)
+            text, _error = cache_text(cache, root, rel)
+            if text is not None:
+                config.code_hashes[f"{kind}/{rel_id}.py"] = _code_hash(kind, text)
 
 
 def _validator_name_ok(word: str) -> bool:
@@ -995,20 +955,27 @@ def _nested_code(folder: Path, word: str) -> list[str]:
     return found
 
 
+def validator_text(root: Path, name: str, cache: Cache) -> str | None:
+    """The source of one validator, the project's own or an internal one.
+
+    Search: validator source, internal validator text
+    """
+    internal, bare = internal_parts(name)
+    if not internal:
+        return cache_text(cache, root, f".lekalo14/validators/{name}.py")[0]
+    try:
+        return (SYSTEM_DIR / "validators" / f"{bare}.py").read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 def _check_settings(pattern: dict, ask: dict, root: Path, errors: list[Error],
                     cache: Cache) -> None:
     """The settings of one ask fit the validator's function and the pattern's gaps."""
-    full = ask["name"]
-    function = (parts := internal_parts(full))[1].rsplit("/", 1)[-1]
-    if parts[0]:
-        try:
-            text = (SYSTEM_DIR / "validators" / f"{parts[1]}.py").read_text(encoding="utf-8")
-        except OSError:
-            return
-    else:
-        text, _error = cache_text(cache, root, f".lekalo14/validators/{full}.py")
-        if text is None:
-            return
+    text = validator_text(root, ask["name"], cache)
+    if text is None:
+        return
+    function = internal_parts(ask["name"])[1].rsplit("/", 1)[-1]
     params, has_kwargs = _function_params(text, function)
     if params is None:
         return
@@ -1072,101 +1039,42 @@ def _files_gap_names(pattern: dict) -> set[str]:
     return (allowed or set()) | {"value"}
 
 
-def _check_helpers(config: Config, root: Path, errors: list[Error], cache: Cache):
-    folder = config.folder / "helpers"
-    if not folder.is_dir():
-        return
-    for path in sorted(folder.rglob("*")):
-        if path.is_dir() or path.is_symlink():
-            continue
-        rel = _rel(root, path)
-        rel_id = path.relative_to(folder).with_suffix("").as_posix()
-        if path.name == "__init__.py":
-            errors.append(Error(rel, 1, "helpers", "no __init__.py in helpers",
-                                "remove it: helpers are loaded one file at a time"))
-        elif path.suffix != ".py":
-            errors.append(Error(rel, 1, "helpers", "copies named <name>.py",
-                                "remove it or rename it"))
-        else:
-            _check_helper_file(path, rel, rel_id, errors, root, cache)
-            text, _error = cache_text(cache, root, rel)
-            if text is not None:
-                config.code_hashes[f"helpers/{rel_id}.py"] = _code_hash(
-                    "helpers", text)
-
-
-def _check_validator_file(path: Path, rel: str, name: str, errors: list[Error],
-                          root: Path, cache: Cache, probe: bool = True,
-                          timeout: int = 60):
+def _check_code_file(kind: str, rel: str, name: str, errors: list[Error], root: Path,
+                     cache: Cache, probe: bool, timeout: int) -> None:
+    """One validator or helper: it parses, holds its one function with a reason, and has BAD."""
+    word = f"a {kind[:-1]} file that loads"
     text, error = cache_text(cache, root, rel)
     if text is None:
-        errors.append(error or Error(rel, 1, name, "a validator file that loads",
-                                     "make the file readable"))
+        errors.append(error or Error(rel, 1, name, word, "make the file readable"))
         return
     try:
         tree = ast.parse(text)
     except SyntaxError as exc:
-        errors.append(Error(rel, 1, name, "a validator file that loads",
-                            f"fix the syntax ({type(exc).__name__})"))
+        errors.append(Error(rel, 1, name, word, f"fix the syntax ({type(exc).__name__})"))
         return
     function = name.rsplit("/", 1)[-1]
-    public = [node.name for node in tree.body
-              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    public = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
               and not node.name.startswith("_")]
-    if function not in public:
+    if function not in [node.name for node in public]:
         errors.append(Error(rel, 1, name, f"the function {function} written in {rel}",
                             "write the function here, not an imported name"))
         return
-    if public != [function]:
+    if len(public) > 1:
         errors.append(Error(rel, 1, name, f"one function {function} in {rel}",
                             "keep only the named function here; prefix private ones with _"))
         return
-    samples, bad_error, bad_line = _bad_from_tree(tree)
-    if bad_error is not None:
-        errors.append(Error(rel, bad_line, name, bad_error,
-                            "write BAD = 'text', BAD = ['one', 'two'] or BAD = {'path': 'text'}"))
-        return
-    node = next(item for item in tree.body
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == function)
-    if ast.get_docstring(node) is None or not ast.get_docstring(node).strip():
+    if kind == "validators":
+        samples, bad_error, bad_line = _bad_from_tree(tree)
+        if bad_error is not None:
+            errors.append(Error(rel, bad_line, name, bad_error,
+                                "write BAD = 'text', BAD = ['one', 'two'] or BAD = {'path': 'text'}"))
+            return
+    if not (ast.get_docstring(public[0]) or "").strip():
         errors.append(Error(rel, 1, name, "a docstring as the reason",
                             "write the reason as the function docstring"))
     if probe:
         from .runner import probe_validator
-        errors.extend(probe_validator(root, name, samples, rel, timeout,
-                                      isolation=cache.isolation))
-
-
-def _check_helper_file(path: Path, rel: str, name: str, errors: list[Error],
-                       root: Path, cache: Cache):
-    text, error = cache_text(cache, root, rel)
-    if text is None:
-        errors.append(error or Error(rel, 1, name, "a helper file that loads",
-                                     "make the file readable"))
-        return
-    try:
-        tree = ast.parse(text)
-    except SyntaxError as exc:
-        errors.append(Error(rel, 1, name, "a helper file that loads",
-                            f"fix the syntax ({type(exc).__name__})"))
-        return
-    function = name.rsplit("/", 1)[-1]
-    public = [node.name for node in tree.body
-              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-              and not node.name.startswith("_")]
-    if function not in public:
-        errors.append(Error(rel, 1, name, f"the function {function} written in {rel}",
-                            "write the function here, not an imported name"))
-        return
-    if public != [function]:
-        errors.append(Error(rel, 1, name, f"one function {function} in {rel}",
-                            "keep only the named function here; prefix private ones with _"))
-        return
-    node = next(item for item in tree.body
-                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == function)
-    if ast.get_docstring(node) is None or not ast.get_docstring(node).strip():
-        errors.append(Error(rel, 1, name, "a docstring as the reason",
-                            "write the reason as the function docstring"))
+        errors.extend(probe_validator(root, name, samples, rel, timeout, isolation=cache.isolation))
 
 
 def bad_literal(text: str) -> tuple[list[tuple[dict, list[tuple[str, str]]]] | None, str | None, int]:
@@ -1174,7 +1082,7 @@ def bad_literal(text: str) -> tuple[list[tuple[dict, list[tuple[str, str]]]] | N
     try:
         tree = ast.parse(text)
     except SyntaxError:
-        return None, "a literal BAD text, a list of texts or a mapping of paths to texts", 1
+        return None, BAD_LITERAL, 1
     return _bad_from_tree(tree)
 
 
@@ -1229,7 +1137,6 @@ def _bad_sample(value: object):
 
 
 
-
 def _literal_value(node: ast.AST):
     """A literal from the tree: texts, whole numbers, lists, tuples, dicts, texts built by + and *."""
     if isinstance(node, ast.Constant) and isinstance(node.value, (str, int)) \
@@ -1261,63 +1168,40 @@ def _literal_value(node: ast.AST):
     raise ValueError("BAD is a literal")
 
 
+def _bad_node(tree: ast.AST) -> ast.Assign | None:
+    """The assignment of BAD at the top of a validator."""
+    return next((item for item in getattr(tree, "body", [])
+                 if isinstance(item, ast.Assign) and len(item.targets) == 1
+                 and isinstance(item.targets[0], ast.Name) and item.targets[0].id == "BAD"), None)
+
+
 def _bad_from_tree(tree: ast.AST) -> tuple[list[tuple[dict, list[tuple[str, str]]]] | None, str | None, int]:
     """The BAD assignment as samples of settings and (path, text) pairs, or its error and line."""
-    node = None
-    for item in getattr(tree, "body", []):
-        if isinstance(item, ast.Assign) and len(item.targets) == 1:
-            target = item.targets[0]
-            if isinstance(target, ast.Name) and target.id == "BAD":
-                node = item
-                break
+    node = _bad_node(tree)
     if node is None:
-        return None, "a literal BAD text, a list of texts or a mapping of paths to texts", 1
+        return None, BAD_LITERAL, 1
     try:
         value = _literal_value(node.value)
     except (ValueError, TypeError, RecursionError):
-        return None, "a literal BAD text, a list of texts or a mapping of paths to texts", node.lineno
-    if isinstance(value, (str, dict)):
-        sample = _bad_sample(value)
+        return None, BAD_LITERAL, node.lineno
+    if not isinstance(value, (str, dict, list)):
+        return None, "a BAD text, a list of texts or a mapping of paths to texts", node.lineno
+    items = value if isinstance(value, list) else [value]
+    samples = [_bad_sample(item) for item in items]
+    for item, sample in zip(items, samples):
         if sample is None:
-            if isinstance(value, dict):
-                return None, "a non-empty BAD mapping of relative paths to texts", node.lineno
-            return None, "a non-empty BAD text, a list of texts or a mapping of paths to texts", node.lineno
-        return [sample], None, node.lineno
-    if isinstance(value, list):
-        if not value:
-            return None, "a non-empty BAD text, a list of texts or a mapping of paths to texts", node.lineno
-        samples = []
-        for item in value:
-            sample = _bad_sample(item)
-            if sample is None:
-                if isinstance(item, dict):
-                    return None, "a non-empty BAD mapping of relative paths to texts", node.lineno
-                return None, "a non-empty BAD text, a list of texts or a mapping of paths to texts", node.lineno
-            samples.append(sample)
-        return samples, None, node.lineno
-    return None, "a BAD text, a list of texts or a mapping of paths to texts", node.lineno
+            return None, BAD_PATHS if isinstance(item, dict) else BAD_EMPTY, node.lineno
+    return (samples, None, node.lineno) if samples else (None, BAD_EMPTY, node.lineno)
+
+
 def bad_rest(text: str) -> str | None:
     """The validator source outside its BAD assignment, for sample comparison."""
     try:
-        tree = ast.parse(text)
+        node = _bad_node(ast.parse(text))
     except SyntaxError:
         return None
-    node = None
-    for item in getattr(tree, "body", []):
-        if isinstance(item, ast.Assign) and len(item.targets) == 1:
-            target = item.targets[0]
-            if isinstance(target, ast.Name) and target.id == "BAD":
-                node = item
-                break
-    if node is None:
-        return None
-    segment = ast.get_source_segment(text, node)
-    if segment is None:
-        return None
-    index = text.find(segment)
-    if index < 0:
-        return None
-    return text[:index] + "<BAD>" + text[index + len(segment):]
+    segment = ast.get_source_segment(text, node) if node is not None else None
+    return text.replace(segment, "<BAD>", 1) if segment else None
 
 
 def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Error]):
@@ -1333,19 +1217,13 @@ def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Error
             continue
         bucket: dict[str, tuple] = {}
         for error_name, item in file_errors.items():
-            line = file_errors.key_lines.get(str(error_name), file_errors.line)
-            if kind == "exceptions":
-                if not isinstance(item, str) or not str(item).strip():
-                    errors.append(Error(file, line, str(path), "a reason",
-                                        "write why the error is allowed"))
-                    continue
+            line = _key_line(file_errors, str(error_name))
+            if isinstance(item, str) and item.strip():
                 bucket[str(error_name)] = (str(item), line)
             else:
-                if isinstance(item, str) and str(item).strip():
-                    bucket[str(error_name)] = (str(item), line)
-                else:
-                    errors.append(Error(file, line, str(path), "what is wrong",
-                                        "write the target or the line"))
+                expected, fix = (("a reason", "write why the error is allowed") if kind == "exceptions"
+                                 else ("what is wrong", "write the target or the line"))
+                errors.append(Error(file, line, str(path), expected, fix))
         target[str(path)] = bucket
     return config, errors
 
@@ -1363,12 +1241,6 @@ def _prove(gap) -> bool:
 
 
 def _step2(config: Config, root: Path, errors: list[Error]):
-    while config.format < NEWEST_FORMAT:
-        step = LIFT.get(config.format)
-        if step is None:
-            break
-        step(config)
-        config.format += 1
     for name, pattern in config.patterns.items():
         if pattern.get("builtin"):
             continue

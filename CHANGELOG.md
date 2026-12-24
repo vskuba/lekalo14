@@ -9,6 +9,7 @@ A change that finds less is named first.
 - A broken rule whose line is `permission` or `ratchet` is no longer hidden when a person
   permits another loss.
 - A project with `ignore`, a validator and 16 files or more is checked again.
+- A stopped deploy says what to add also for a file of several patterns.
 - A deploy stops when isolation is missing and the validators stand only in subfolders.
 
 ## 1.2.0

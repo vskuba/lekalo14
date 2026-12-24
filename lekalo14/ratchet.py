@@ -547,8 +547,7 @@ def broken_patterns(errors: list[Error], config: Config) -> list[str]:
     names: list[str] = []
     for error in errors:
         for name, pattern, _captures in matching_patterns(error.file, config):
-            raws = [req["gap"].raw for req in pattern.get("requirements", [])]
-            if name not in names and (error.name == name or error.line_rule and error.name in raws):
+            if name not in names and (error.name == name or _broken_line(error, name, pattern)):
                 names.append(name)
     return names
 
@@ -556,17 +555,22 @@ def broken_patterns(errors: list[Error], config: Config) -> list[str]:
 def repair(error: Error, config: Config) -> str:
     """What to do in one file. Its line is not printed: it may hold a secret, and a deploy has a log."""
     for name, pattern, _captures in matching_patterns(error.file, config):
-        for req in pattern.get("requirements", []):
-            if not error.line_rule or req["gap"].raw != error.name:
-                continue
-            if req["never"]:
-                return (f'{error.file}:{error.line}  remove this line: '
-                        f'"{error.name}" is forbidden (pattern {name})')
-            place = {"comment": " to a comment", "code": " to the code",
-                     "text": " to the text"}.get(req["place"], "")
-            sample = error.name.replace("*", "...")
-            return f"{error.file}  add a line{place}, for example: {sample} (pattern {name})"
+        req = _broken_line(error, name, pattern)
+        if req is None:
+            continue
+        raw = req["gap"].raw
+        if req["never"]:
+            return f'{error.file}:{error.line}  remove this line: "{raw}" is forbidden (pattern {name})'
+        place = {"comment": " to a comment", "code": " to the code",
+                 "text": " to the text"}.get(req["place"], "")
+        return f"{error.file}  add a line{place}, for example: {raw.replace('*', '...')} (pattern {name})"
     return str(error)
+
+
+def _broken_line(error: Error, name: str, pattern: dict) -> dict | None:
+    """The line of a pattern an error is about; a file of many patterns has the pattern in the name."""
+    return next((req for req in pattern.get("requirements", []) if error.line_rule
+                 and error.name in (req["gap"].raw, f"{req['gap'].raw} (pattern {name})")), None)
 
 
 def _same_description(old: Config, now: Config) -> bool:

@@ -1,4 +1,4 @@
-"""Three holes found by reading the whole engine: each test fails without its repair."""
+"""Holes found by reading the whole engine: each test fails without its repair."""
 import re
 import subprocess
 
@@ -70,3 +70,17 @@ def test_a_deploy_without_isolation_stops_for_a_validator_in_a_subfolder(tmp_pat
     outcome = check_outcome(root, base="HEAD")
     assert "validators need isolation" in str(outcome.errors[0])
     assert not ran.exists()
+
+
+def test_a_file_of_two_patterns_says_what_to_add_too(tmp_path, capsys):
+    """The words are the same whether one pattern or two look at the file."""
+    root = _project(tmp_path, {
+        ".lekalo14/patterns.yaml": (
+            'tool:\n  description: A tool\n  files: "app/{name}.py"\n  comment:\n    contain: "Search: *"\n'
+            'short:\n  description: Short\n  files: "app/*"\n  text:\n    not_contain: "secret*"\n'),
+        "app/a.py": "x = 'secret one'\n"})
+    assert main(["check", str(root), "--base", "HEAD"]) == 1
+    out = capsys.readouterr().out
+    assert "app/a.py  add a line to a comment, for example: Search: ... (pattern tool)" in out
+    assert 'app/a.py:1  remove this line: "secret*" is forbidden (pattern short)' in out
+    assert "The rule, .lekalo14/patterns.yaml:" in out

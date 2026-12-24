@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .config import Config, Error, bad_literal
+from .config import Config, Error, bad_literal, validator_text
 from .files import FileInfo
 from .gaps import GAP, Gaps, gaps_bind
 from .scanner import CannotTakeApart, take_apart
@@ -443,18 +443,12 @@ def _validator_errors(error: Error, key, sources: dict, ambiguous: set[str]) -> 
 
 def _validator_samples(root: Path, validator: str, cache: Cache):
     """The BAD samples of one validator, read from the text already in the cache."""
-    if (parts := internal_parts(validator))[0]:
-        try:
-            text = (Path(__file__).resolve().parent / ".lekalo14" / "validators"
-                    / f"{parts[1]}.py").read_text(encoding="utf-8")
-        except OSError:
-            return []
-    else:
-        text, _error = cache_text(cache, root, f".lekalo14/validators/{validator}.py")
-        if text is None:
-            return []
-    samples, error, _line = bad_literal(text)
-    return samples if error is None and samples is not None else []
+    text = validator_text(root, validator, cache)
+    if text is None:
+        return []
+    samples, _error, _line = bad_literal(text)
+    return samples or []
+
 
 def _has_code(info: FileInfo) -> bool:
     """Whether the file's kind has a code place at all."""
