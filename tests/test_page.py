@@ -1,0 +1,128 @@
+"""The page of `map --html`: it lies beside the patterns and says what the check says."""
+import json
+import re
+import subprocess
+
+import pytest
+
+from lekalo14 import lekalo14_check
+from lekalo14.cli import main
+
+PATTERNS = """screen:
+  description: The screen
+  files: "shop/{feature}/screen.py"
+  except: "shop/old/screen.py"
+rules:
+  description: The decisions
+  files: "shop/{feature}/rules.py"
+  code:
+    not_contain: "import requests"
+"""
+DESIGN = """feature:
+  description: One feature
+  patterns:
+    - screen
+    - rules
+"""
+
+
+@pytest.fixture()
+def shop(tmp_path):
+    """A committed project with one missing file, one broken line and one file without a pattern."""
+    root = tmp_path / "shop <b>"
+    files = {
+        ".lekalo14/project.yaml": "format: 1\n",
+        ".lekalo14/patterns.yaml": PATTERNS,
+        ".lekalo14/design_patterns.yaml": DESIGN,
+        "shop/cart/screen.py": "x = 1\n",
+        "shop/cart/rules.py": "import requests\n",
+        "shop/search/screen.py": "x = '</script>'\n",
+        "shop/old/screen.py": "x = 1\ny = 2\n",
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    for words in (["init", "-q", "-b", "master"], ["add", "-A"], ["commit", "-qm", "base"]):
+        subprocess.run(["git", *words], cwd=root, check=True)
+    return root
+
+
+def page(root):
+    """The written page and the data inside it."""
+    assert main(["map", "--html", str(root)]) == 0
+    text = (root / ".lekalo14/map.html").read_text(encoding="utf-8")
+    block = re.search(r'<script id="data" type="application/json">(.*?)</script>', text, re.S)
+    return text, json.loads(block[1])
+
+
+def test_the_page_lies_in_the_folder_and_git_does_not_see_it(shop, capsys):
+    """One fixed place, written over, invisible to git and allowed by the check."""
+    before = lekalo14_check(shop)
+    page(shop)
+    assert ".lekalo14/map.html" in capsys.readouterr().out
+    (shop / ".lekalo14/map.html").write_text("old")
+    assert page(shop)[0] != "old"
+    status = subprocess.run(["git", "status", "--short"], cwd=shop, check=True, capture_output=True)
+    assert status.stdout == b""
+    assert lekalo14_check(shop) == before
+
+
+def test_the_page_holds_the_errors_of_the_check(shop):
+    """The page counts nothing by itself: its errors are those of the check."""
+    _text, data = page(shop)
+    assert len(data["errors"]) == len(lekalo14_check(shop)) == 3
+    assert sorted((row[0], row[1]) for row in data["errors"]) == [
+        ("line", "shop/cart/rules.py"), ("missing", "shop/search/rules.py"),
+        ("none", "shop/old/screen.py")]
+
+
+def test_the_page_knows_every_file_its_length_and_the_pattern_that_lets_it_go(shop):
+    """A file without a pattern stands on the page too, with the `except` that let it go."""
+    data = page(shop)[1]
+    files = {one["path"]: one for one in data["files"]}
+    names = [one["name"] for one in data["patterns"]]
+    assert ".lekalo14/map.html" not in files
+    old = files["shop/old/screen.py"]
+    assert (old["length"], old["judged"], old["cut"]) == (
+        2, [], [[names.index("screen"), "shop/old/screen.py"]])
+    assert [names[one[0]] for one in files["shop/cart/screen.py"]["judged"]] == ["screen"]
+    assert {one["values"]["feature"] for one in data["designs"][0]["copies"]} == {"cart", "search"}
+
+
+def test_the_name_of_the_project_and_its_text_stay_text(shop):
+    """A name or a line of a file never becomes a tag of the page."""
+    text, data = page(shop)
+    assert data["project"] == "shop <b>"
+    assert "<title>shop &lt;b> " in text
+    assert "shop <b>" not in text
+
+
+def test_the_page_asks_nothing_from_the_network(shop):
+    """No address but the names of the two XML languages."""
+    assert set(re.findall(r"https?://[\w./-]+", page(shop)[0])) <= {
+        "http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg"}
+
+
+def test_a_link_in_place_of_the_page_is_refused(shop, tmp_path, capsys):
+    """The command never writes through a link out of the project."""
+    target = tmp_path / "outside.html"
+    target.write_text("mine")
+    (shop / ".lekalo14/map.html").symlink_to(target)
+    assert main(["map", "--html", str(shop)]) == 1
+    assert target.read_text() == "mine"
+    capsys.readouterr()
+
+
+def test_html_with_a_file_or_a_pattern_is_refused(shop, capsys, monkeypatch):
+    """The page is of the whole project, so one path is a mistake and not a half answer."""
+    monkeypatch.chdir(shop)
+    assert main(["map", "--html", "feature"]) == 2
+    assert "whole project" in capsys.readouterr().err
+
+
+def test_a_broken_description_writes_no_page(shop, capsys):
+    """Patterns that cannot be read stop the command with their errors."""
+    (shop / ".lekalo14/patterns.yaml").write_text("screen: [\n")
+    assert main(["map", "--html", str(shop)]) == 1
+    assert "patterns.yaml" in capsys.readouterr().out
+    assert not (shop / ".lekalo14/map.html").exists()

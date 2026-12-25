@@ -32,7 +32,7 @@ def test_wheel_contains_the_builtin_patterns(tmp_path):
     wheels = list(out.glob("lekalo14-*.whl"))
     assert len(wheels) == 1
     names = zipfile.ZipFile(wheels[0]).namelist()
-    for name in ("lekalo14/__init__.py", "lekalo14/cli.py",
+    for name in ("lekalo14/__init__.py", "lekalo14/cli.py", "lekalo14/page.html",
                  "lekalo14/.lekalo14/patterns.yaml",
                  "lekalo14/.lekalo14/project.yaml"):
         assert name in names, name

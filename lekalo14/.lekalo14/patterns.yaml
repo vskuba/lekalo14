@@ -1,6 +1,9 @@
 lekalo:
   description: A pattern file
   files: ".lekalo14/**/*.yaml"
+lekalo_map:
+  description: The page of `lekalo14 map --html`, kept out of git
+  files: [".lekalo14/map.html", ".lekalo14/.gitignore"]
 lekalo_test:
   description: The lekalo14 test
   files: "**/test_lekalo14.py"

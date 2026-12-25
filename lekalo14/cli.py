@@ -31,6 +31,11 @@ def main(argv=None) -> int:
         print("lekalo14 check: --deploy needs --base: --deploy only prints the command a "
               "person copies when --base stops the deploy", file=sys.stderr)
         return 2
+    if args.command == "map" and args.html:
+        if args.path and not Path(args.path).is_dir():
+            print("lekalo14 map: --html draws the whole project; give a folder or nothing", file=sys.stderr)
+            return 2
+        return _map_html(Path(args.path or ".").resolve())
     if args.command == "map":
         if args.path and Path(args.path).is_dir():
             return _map(Path(args.path).resolve(), None)
@@ -60,6 +65,8 @@ def _parser() -> argparse.ArgumentParser:
     init_parser.add_argument("--upgrade", action="store_true")
     map_parser = sub.add_parser("map")
     map_parser.add_argument("path", nargs="?")
+    map_parser.add_argument("--html", action="store_true",
+                            help="write the map of the whole project as a page, .lekalo14/map.html")
     return parser
 
 
@@ -489,6 +496,24 @@ def _map(root: Path, path: str | None) -> int:
     _out("hint: lekalo14 map <path> says which pattern a path belongs to")
     if config.designs:
         _out(f"hint: lekalo14 map <name> shows a design pattern as a tree: {', '.join(config.designs)}")
+    return 0
+
+
+def _map_html(root: Path) -> int:
+    """Write the page of the whole project and say where it lies."""
+    config, errors = config_read(root)
+    if errors or config is None:
+        return _refused(errors)
+    names, _expected, git_error = list_files(root)
+    if git_error is not None:
+        return _refused([git_error])
+    from .page import page_write
+    try:
+        page = page_write(root, config, assign(root, names, config)[0])
+    except OSError as exc:
+        print(f"lekalo14 map: the page is not written: {exc}", file=sys.stderr)
+        return 1
+    _out(f"{page}  open it in a browser")
     return 0
 
 

@@ -20,6 +20,7 @@ validators and helpers; the command writes the debt.
 | `.lekalo14/design_patterns.yaml` | the design patterns: which patterns stand together, see 2.5; may have an `import` list too |
 | `.lekalo14/exceptions.yaml` | allowed errors, each with a reason |
 | `.lekalo14/debt.yaml` | old errors; written only by the command |
+| `.lekalo14/map.html` and `.lekalo14/.gitignore` | the page of `lekalo14 map --html` and the file that keeps both out of git; written only by the command |
 | `.lekalo14/validators/<name>.py` or `.lekalo14/validators/<folder>/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts; its name is the path from `validators/` without `.py` |
 | `.lekalo14/helpers/<name>.py` or `.lekalo14/helpers/<folder>/<name>.py` | one helper: one function of that name, its docstring and no `BAD`; its name is the path from `helpers/` without `.py` |
 | `lekalo14/.lekalo14/` (inside the package) | the system folder: the same shape as a project folder — `project.yaml`, `patterns.yaml`, `validators/`, `helpers/` — shipped with the package and read by the same code |
@@ -632,6 +633,7 @@ any `only`.
 | `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing. It ends `patterns.yaml` with a commented deploy pattern, naming a real project file when one already has `lekalo14 check` in its code, and writes `design_patterns.yaml` with an example in comments |
 | `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--deploy <command>` with `--base`: the command the person copies when the deploy stops; refused without `--base`. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path or design pattern]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper; for the name of a design pattern: the tree of everything inside it with the paths |
+| `lekalo14 map --html [folder]` | writes the map of the whole project as one page, `.lekalo14/map.html`, over the former one; git does not see it. The check does not use the page |
 
 ### 7.1 What init finds out by itself
 

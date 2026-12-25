@@ -200,6 +200,26 @@ hint: lekalo14 map <path> says which pattern a path belongs to
 `lekalo14 map` with no path lists every pattern with its file count and
 description.
 
+### The map as a page
+
+```sh
+lekalo14 map --html
+```
+
+```text
+/home/you/app/.lekalo14/map.html  open it in a browser
+```
+
+The page shows the
+folders of the project and, beside every folder and file, what covers it: a design
+pattern, a pattern, a system pattern or nothing. It also shows the errors of the check,
+the exceptions with their reasons, every pattern as a drawing and every design pattern
+as a table and a tree. Run the command again and the page is written over.
+
+Git does not see the page. It is one file, asks nothing from the network and holds the
+paths of the project, its patterns, its validators' bad samples and single lines of code
+that fit a pattern: treat it like the code itself when you send it to somebody.
+
 ## Optional: check together with your tests
 
 To work with lekalo the command is enough; the test is only for those who want

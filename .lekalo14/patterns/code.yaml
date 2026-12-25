@@ -10,6 +10,12 @@ module:
 package_init:
   description: A package marker
   files: "lekalo14/__init__.py"
+page_template:
+  description: The page of the map, which asks nothing from the network
+  files: "lekalo14/page.html"
+  anywhere:
+    contain: "*__DATA__*"
+    not_contain: ["*src=*", "*@import*", "*fetch(*", "*XMLHttpRequest*"]
 test:
   description: A test file
   files: "tests/test_*.py"

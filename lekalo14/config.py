@@ -97,7 +97,7 @@ REMOVED_FILES = {
 }
 NEWEST_FORMAT = 1
 CONTRACT_FILES = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml",
-                  Path(DESIGN_FILE).name}
+                  Path(DESIGN_FILE).name, "map.html", ".gitignore"}
 BAD_LITERAL = "a literal BAD text, a list of texts or a mapping of paths to texts"
 BAD_EMPTY = "a non-empty BAD text, a list of texts or a mapping of paths to texts"
 BAD_PATHS = "a non-empty BAD mapping of relative paths to texts"

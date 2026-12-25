@@ -426,6 +426,10 @@ payment: A payment module
   comment: contain: writes_log
 ```
 
+`lekalo14 map --html` draws the whole project as a page, `.lekalo14/map.html`: which
+folders the patterns cover, what is missing and what is allowed by an exception. Git does
+not see the page, and it asks nothing from the network.
+
 ### Optional: check together with your tests
 
 To work with lekalo the command is enough; the test is only for those who want

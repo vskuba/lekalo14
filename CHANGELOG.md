@@ -2,8 +2,13 @@
 
 A change that finds less is named first.
 
-## Unreleased
+## 1.3.0
 
+- `lekalo14 map --html` writes the map of the project as a page, `.lekalo14/map.html`: the
+  folders with what covers them, the errors of the check, the exceptions with their reasons,
+  every pattern as a drawing, every design pattern as a table and a tree. Git does not see the
+  page and it asks nothing from the network. The check does not use it. An older lekalo14
+  calls `map.html` and `.gitignore` in `.lekalo14/` unknown files.
 - A list of files to create says which part of a name is yours to choose: `{action} is a name
   you choose, the same in both files`.
 
