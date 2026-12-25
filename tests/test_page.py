@@ -20,6 +20,7 @@ rules:
 """
 DESIGN = """feature:
   description: One feature
+  kind: custom
   patterns:
     - screen
     - rules
@@ -108,9 +109,12 @@ def test_the_name_of_the_project_and_its_text_stay_text(shop):
 
 
 def test_the_page_asks_nothing_from_the_network(shop):
-    """No address but the names of the two XML languages."""
-    assert set(re.findall(r"https?://[\w./-]+", page(shop)[0])) <= {
-        "http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg"}
+    """The names of the two XML languages, and one link that only a click opens."""
+    text = page(shop)[0]
+    search = "https://www.google.com/search"
+    assert set(re.findall(r"https?://[\w./-]+", text)) == {
+        "http://www.w3.org/1999/xhtml", "http://www.w3.org/2000/svg", search}
+    assert text.count(search) == text.count('h("a.known", { href: `' + search + "?q=${words}`") == 1
 
 
 def test_a_link_in_place_of_the_page_is_refused(shop, tmp_path, capsys):

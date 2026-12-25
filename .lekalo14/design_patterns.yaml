@@ -4,6 +4,7 @@
 # README is drawn four times. A new picture without one of them is an error that names it.
 drawing:
   description: One picture of the README, for two themes and two widths
+  kind: custom
   patterns:
     - drawing_light
     - drawing_dark

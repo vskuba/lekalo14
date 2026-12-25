@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .config import SYSTEM_DIR, bad_literal
 from .design import _by_copy, _copies
+from .kinds import CUSTOM, PURPOSE, kind_title
 from .files import files_file_write
 from .gaps import gaps_bind
 from .modules import helper_users
@@ -158,6 +159,8 @@ def _design_data(root, design, config, infos):
     return {
         "name": design.name,
         "description": _one_line(design.description),
+        "kind": kind_title(design.kind) if design.kind in PURPOSE else "",
+        "purpose": "" if design.kind == CUSTOM else PURPOSE.get(design.kind, ""),
         "source": design.file,
         "line": design.line,
         "yaml": _yaml_block(root / design.file, design.line),

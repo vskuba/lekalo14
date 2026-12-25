@@ -2,6 +2,13 @@
 
 A change that finds less is named first.
 
+## 1.4.0
+
+- Every design pattern has a `kind`: the known pattern it follows, `registry`, `adapter`,
+  `strategy` and the others of `docs/design_pattern_kinds.md`, or `custom`. A missing or unknown one is an
+  error, so a project with design patterns adds one line to each. `lekalo14 map <name>` and the
+  page of the map say what the kind is for, and on the page its name is a link to a Google search. Another kind is no loss for the lock.
+
 ## 1.3.1
 
 - `lekalo14 map --html` writes the map of the project as a page, `.lekalo14/map.html`: the

@@ -30,14 +30,18 @@ base:
 '''
 DESIGN = '''api:
   description: Talks to the provider
+  kind: gateway
   patterns: [manager, builder+]
 integration:
   description: One provider
+  kind: adapter
   patterns: [api, callback | redirect, errors]
 '''
 TREE = """\
 integration: One provider
+  adapter, a known pattern: turns one interface into the one the caller expects
   api: Talks to the provider
+    gateway, a known pattern: wraps access to an outside system in one object
     manager    pay/{provider}/Api/Manager.php
     builder+   pay/{provider}/Api/{name}Builder.php
   callback     pay/{provider}/Callback.php
@@ -192,9 +196,9 @@ def test_map_shows_a_design_pattern_as_a_tree(tmp_path, capsys, monkeypatch):
     (", errors]", ", errors!]", "'errors!' cannot stand in the list"),
     (", errors]", ", errors? | base]", "cannot stand in the list"),
     (", errors]", ", errors, callback]", "names a pattern twice"),
-    ("  description: One provider\n", "", "needs a description and a list of patterns"),
+    ("  description: One provider\n", "", "needs a description, a kind and a list of patterns"),
     ("description: One provider\n", "description: One provider\n  use: [a]\n", "and nothing else"),
-    ("[api, callback | redirect, errors]", "[]", "needs a description and a list of patterns"),
+    ("[api, callback | redirect, errors]", "[]", "needs a description, a kind and a list of patterns"),
     ("builder+]", "builder+, integration]", "contains itself"),
     ("integration:", "manager:", "cannot name a design pattern"),
 ])
@@ -247,7 +251,7 @@ price:
   description: One way to count a price
   files: "shop/{name}_price.py"
 '''
-    design = "prices:\n  description: One task done in several ways\n  patterns: [strategy, price+]\n"
+    design = "prices:\n  description: One task done in several ways\n  kind: strategy\n  patterns: [strategy, price+]\n"
     root = _project(tmp_path, {"shop/day_price.py": "x = 1\n"}, design, patterns, clean=True)
     assert _errors(root) == ["shop/strategy.py:1  prices needs strategy: create this file "
                              "(What every strategy can do)"]

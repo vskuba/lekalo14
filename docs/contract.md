@@ -205,12 +205,13 @@ pattern without demands`. An empty file is read as empty and a large file is rea
 
 With examples: [design_patterns.md](design_patterns.md).
 
-`.lekalo14/design_patterns.yaml` is optional. Each entry has a `description` and a list
-`patterns`, and nothing else:
+`.lekalo14/design_patterns.yaml` is optional. Each entry has a `description`, a `kind`
+and a list `patterns`, and nothing else:
 
 ```yaml
 channel:
   description: One way to reach a person
+  kind: adapter
   patterns:
     - sender                 # exactly one
     - template+              # one or more
@@ -230,6 +231,17 @@ A name is a pattern of `patterns.yaml` or another design pattern; a design patte
 contain itself, may not have the name of a pattern, and names each pattern once. The list
 is written in a column: YAML does not take `?` inside brackets.
 
+| Field | Required | Value |
+|---|---|---|
+| `description` | yes | a text |
+| `kind` | yes | strictly one constant of [design_pattern_kinds.md](design_pattern_kinds.md) |
+| `patterns` | yes | the list, above |
+
+**Kind.** The constant is a known pattern under the name its book gives it, or `custom`; it tells a
+person and an AI how the files are meant to work together. A missing `kind`, or a word that is not
+in the list, is an error at its line, and the error names the nearest constant.
+`map` prints the purpose of the kind. A base written before 1.4.0 has no kinds, and the lock reads it.
+
 **Copies.** The gaps that stand in every `files` of all the patterns of the list tell the
 copies apart: with `channels/{channel}/...` everywhere, each value of `{channel}` is one
 copy and is counted by itself. Without a common gap there is one copy in the project. A copy
@@ -243,7 +255,7 @@ said once; `lekalo14_check` returns each of them as one complete line. In
 
 **The lock.** A name that left the list, a softer mark, one more name after `|`, copies that
 are no longer told apart, and a design pattern that is gone are losses. A stricter mark, a
-new design pattern, another description, another name, and a nested design pattern written
+new design pattern, another description, another kind, another name, and a nested design pattern written
 out in place are not.
 
 `import` works as in `patterns.yaml`; an imported file holds design patterns only. What a

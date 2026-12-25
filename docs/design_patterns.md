@@ -34,12 +34,14 @@ feature_test:
 ```yaml
 action:
   description: One action of the API
+  kind: page_controller
   patterns:
     - endpoint
     - schema
 
 feature:
   description: One feature of the shop
+  kind: custom
   patterns:
     - screen?
     - rules
@@ -47,8 +49,14 @@ feature:
     - action+                # the design pattern above, one or more
 ```
 
-A design pattern has a `description` and a list `patterns`, nothing else. `lekalo14 init`
+A design pattern has a `description`, a `kind` and a list `patterns`, nothing else. `lekalo14 init`
 writes this file with an example in comments.
+
+`kind` says which known pattern this is, for example `registry`, `adapter` or `strategy`, so that
+a new person or an AI knows how it is meant to work. The field is
+required, and its value is strictly one constant of [the list](design_pattern_kinds.md), where each one has its
+purpose and its book. The rare pattern of your own has the kind `custom`.
+The check knows only the word: whether the code really is an adapter, no exact check can say.
 
 ## 2. How many files
 
@@ -76,6 +84,7 @@ feature: One feature of the shop
   rules         shop/{feature}/rules.py
   feature_test  shop/{feature}/rules_test.py
   action+: One action of the API
+    page_controller, a known pattern: one controller for one page or action
     endpoint    shop/{feature}/api/{action}_endpoint.py
     schema      shop/{feature}/api/{action}_schema.py
 ```
@@ -135,7 +144,7 @@ LOST     design pattern feature:
 |---|---|
 | a name taken out of the list | a new name, a new design pattern |
 | a softer mark: `rules` to `rules?`, `action+` to `action*` | a stricter mark |
-| one more name after `\|` | another description |
+| one more name after `\|` | another description or `kind` |
 | copies that are no longer told apart, because a common gap is gone | another name of the design pattern, with the same rules |
 | a design pattern that is gone | a nested one written out in place, or moved to an imported file |
 

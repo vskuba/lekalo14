@@ -166,6 +166,7 @@ main:focus{outline:none}
 /* headings */
 .head{margin-bottom:22px}
 .head h1{font-size:34px;line-height:1.15;letter-spacing:-.02em;font-weight:700;overflow-wrap:anywhere}
+.known{font-size:20px;font-weight:500;letter-spacing:0;color:var(--muted);margin-left:16px}a.known{color:var(--k-pattern);text-decoration:underline;text-underline-offset:4px}
 .head p{font-size:17px;color:var(--muted);margin-top:6px;max-width:72ch}
 .sec{margin-top:40px}
 .sec>h2{font-size:21px;letter-spacing:-.01em;margin-bottom:4px}
@@ -751,7 +752,7 @@ function designAbout(d, values) {
   const bad = brokenOf(d), home = homeOf(d);
   return [h("div.role", {}, piece("div", { deep: 74, arm: 26, neck: 20, stitch: 9, many: d.key.length > 0 }, {},
     h("div.yoke", {}, h("a", { href: link("design", d.name) }, kind("design"), h("span.nm", {}, nm(d.name))), h("small", {}, d.key.length ? many(d.copies.length, "copy", "copies") : "one in the project")),
-    h("p.about", {}, d.description), h("ul.path", {}, home.map((x, i) => h("li", { style: `--d:${i}` }, gaps(x, values), h("span.muted", {}, "/")))),
+    h("p.about", {}, d.description), d.purpose ? h("p.about", {}, h("b", {}, d.kind), ": ", d.purpose) : "", h("ul.path", {}, home.map((x, i) => h("li", { style: `--d:${i}` }, gaps(x, values), h("span.muted", {}, "/")))),
     h("div.in", {}, h("ul.parts", {}, d.roles.map(r => h("li", {}, r.names.map((n, i) => [i ? h("span.muted", {}, " or ") : "", h("a", { href: link(DS[n] ? "design" : "pattern", n) }, kind(kindOf(n)), n)]), h("small", {}, r.names.length > 1 ? "at least one" : COUNT[r.mark]))))))),
     bad ? h("p.miss", { style: "margin-top:14px" }, `✕ ${num(bad)} of ${many(d.copies.length, "copy", "copies")} lack a file`) : "",
     h("p", { style: "margin-top:16px" }, h("a.btn", { href: link("design", d.name) }, "Open the design pattern"))];
@@ -887,6 +888,13 @@ function copiesTable(d, now) {
     h("div.tools", {}, bad ? [pick(false, `All ${num(all.length)}`), pick(true, `Not whole ${num(bad)}`)] : null, now ? h("button.btn", { type: "button", onclick: () => go(now) }, `Clear ${label(now)}`) : null,
       h("span.keys", {}, h("span", {}, mark("there"), "there"), h("span", {}, mark("missing"), "missing"), h("span", {}, mark("not whole inside"), "not whole inside"), h("span", {}, mark("not used"), "not used"), all.some(x => x.st.includes("allowed")) ? h("span", {}, mark("allowed"), "allowed to be missing") : "")), grid);
 }
+/* The known pattern a design pattern follows, under its official name; a click asks Google about it. */
+function knownAs(d) {
+  if (!d.purpose) return d.kind ? h("span.known", {}, d.kind) : "";
+  const words = encodeURIComponent(`design pattern ${d.kind}`);
+  return h("a.known", { href: `https://www.google.com/search?q=${words}`, target: "_blank", rel: "noopener noreferrer", title: "Search Google for this pattern" }, `${d.kind} pattern`, " ↗");
+}
+
 function viewDesign(name, arg) {
   const d = DS[name]; if (!d) return missing(name);
   const label = c => copyName(d, c), now = arg ? d.copies.find(c => label(c) === arg) : null;
@@ -895,7 +903,7 @@ function viewDesign(name, arg) {
   if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, bad: false, top: 0, left: 0 });
   const inside = partOf(d);
   const box = h("div");
-  box.append(headBar(() => box.querySelector(".pane")), h("div.head", {}, h("h1", {}, kind("design"), nm(name)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => h("a.lnk", { href: link("design", x.name) }, x.name))] : "")),
+  box.append(headBar(() => box.querySelector(".pane")), h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => h("a.lnk", { href: link("design", x.name) }, x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
     source(d));
   const table = d.key.length > 0 && d.copies.length > 0, tab = table && !inTree ? "copies" : "tree";
   if (table) box.append(tabBar([["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length], ["tree", "tree", "Tree", now ? label(now) : null]], tab, id => { inTree = id === "tree"; }));

@@ -312,6 +312,7 @@ patterns of <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/d
 ```yaml
 channel:
   description: One way to reach a person
+  kind: adapter
   patterns:
     - sender                 # exactly one
     - template+              # one or more
@@ -334,12 +335,14 @@ channel sms, create these files in channels/sms/:
 
 Nothing more has to be written: every `files` of these patterns has the gap `{channel}`,
 so `sms` and `mail` are two copies, each with files of its own. A name in the list may be
-another design pattern.
+another design pattern. `kind` is required: the known pattern it follows,
+strictly one constant of [the list](https://github.com/vskuba/lekalo14/blob/master/docs/design_pattern_kinds.md), or `custom`.
 
 `lekalo14 map channel` shows the whole set before the first file is written:
 
 ```yaml
 channel: One way to reach a person
+  adapter, a known pattern: turns one interface into the one the caller expects
   sender      channels/{channel}/sender.py
   template+   channels/{channel}/{name}_template.py
   webhook     channels/{channel}/webhook.py
@@ -428,7 +431,8 @@ payment: A payment module
 
 `lekalo14 map --html` draws the whole project as a page, `.lekalo14/map.html`: which
 folders the patterns cover, what is missing and what is allowed by an exception. Git does
-not see the page, and it asks nothing from the network.
+not see the page, and it asks nothing from the network. The name of a known pattern is a link:
+a click searches Google for it.
 
 ### Optional: check together with your tests
 
@@ -476,12 +480,14 @@ stand inside another one, by its name:
 ```yaml
 action:
   description: One action of the API
+  kind: page_controller
   patterns:
     - endpoint
     - schema
 
 feature:
   description: One feature of the shop
+  kind: custom
   patterns:
     - screen?
     - rules
@@ -499,6 +505,7 @@ feature: One feature of the shop
   rules         shop/{feature}/rules.py
   feature_test  shop/{feature}/rules_test.py
   action+: One action of the API
+    page_controller, a known pattern: one controller for one page or action
     endpoint    shop/{feature}/api/{action}_endpoint.py
     schema      shop/{feature}/api/{action}_schema.py
 ```

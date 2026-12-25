@@ -1,6 +1,7 @@
 """Design patterns: which files stand together and how many of each."""
 from __future__ import annotations
 
+import difflib
 import os
 import re
 from collections import Counter, defaultdict
@@ -9,6 +10,7 @@ from pathlib import PurePosixPath
 
 from .colour import _one_line
 from .gaps import GAP
+from .kinds import CUSTOM, PURPOSE
 from .read import Error, YList, YMap
 
 DESIGN_FILE = ".lekalo14/design_patterns.yaml"
@@ -32,6 +34,8 @@ class Design:
     description: str
     file: str = field(compare=False)
     line: int = field(compare=False)
+    kind: str = field(default="", compare=False)
+    kind_line: int = field(default=0, compare=False)
     roles: list[Role] = field(default_factory=list)
     key: tuple[str, ...] = ()
 
@@ -47,12 +51,14 @@ def read_designs(entries, patterns: dict[str, dict], errors: list[Error]) -> dic
             wrong(f"'{name}' cannot name a design pattern: take letters a-z, digits, _ "
                   "and a name that no pattern and no other design pattern has")
             continue
-        if not isinstance(body, YMap) or set(body) != {"description", "patterns"} \
+        if not isinstance(body, YMap) or set(body) - {"kind"} != {"description", "patterns"} \
                 or not str(body["description"] or "").strip() \
                 or not isinstance(body["patterns"], YList) or not body["patterns"]:
-            wrong(f"{name} needs a description and a list of patterns, and nothing else")
+            wrong(f"{name} needs a description, a kind and a list of patterns, and nothing else")
             continue
         design = designs[name] = Design(name, str(body["description"]), file, line)
+        if "kind" in body:
+            design.kind, design.kind_line = str(body["kind"] or "").strip(), body.key_lines.get("kind", line)
         for item in body["patterns"]:
             at = getattr(item, "line", line)
             parts = [_ROLE.fullmatch(part.strip()) for part in str(item).split("|")]
@@ -110,6 +116,21 @@ def design_errors(infos, config) -> list[Error]:
         for name, captures in info.matches:
             files[name].append((info.path, captures))
     return [error for design in designs.values() for error in _count_errors(design, files, config)]
+
+
+def kind_errors(config) -> list[Error]:
+    """Every design pattern that does not say which known pattern it is."""
+    errors = []
+    for design in config.designs.values():
+        if design.kind in PURPOSE:
+            continue
+        near = difflib.get_close_matches(design.kind, PURPOSE, 1, 0.75)
+        said = f"'{design.kind}' is no known pattern" if design.kind else f"{design.name} has no kind"
+        errors.append(Error(design.file, design.kind_line or design.line, "kind",
+                            f"{said}: write kind: {near[0] if near else CUSTOM}"
+                            + ("" if near else ", or the known pattern it follows") + "; the list: github.com/vskuba/lekalo14/blob/master/docs/design_pattern_kinds.md",
+                            "", raw=True))
+    return errors
 
 
 def _copies(design: Design, files, designs) -> set[tuple[str, ...]]:
@@ -289,6 +310,8 @@ def design_tree(name: str, config) -> list[str]:
 
     def add(owner: Design, mark: str, deep: int, before: str = "") -> None:
         rows.append((f"{'  ' * deep}{before}{owner.name}{mark}: {_one_line(owner.description)}", ""))
+        if owner.kind in PURPOSE and owner.kind != CUSTOM:
+            rows.append((f"{'  ' * (deep + 1)}{owner.kind}, a known pattern: {PURPOSE[owner.kind]}", ""))
         for role in owner.roles:
             for at, one in enumerate(role.names):
                 before = "or " if at else ""

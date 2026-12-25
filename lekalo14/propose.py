@@ -125,6 +125,7 @@ _DESIGN_EXAMPLE = '''# Design patterns: which files stand together.
 #
 # channel:
 #   description: One way to reach a person
+#   kind: adapter
 #   patterns:
 #     - sender                 # exactly one
 #     - template+              # one or more
@@ -133,10 +134,13 @@ _DESIGN_EXAMPLE = '''# Design patterns: which files stand together.
 #
 # messenger:
 #   description: Everything that reaches a person
+#   kind: facade
 #   patterns:
 #     - channel+               # another design pattern, with everything inside it
 #     - router
 #
+# kind is the known pattern it follows, or custom; every kind with its purpose:
+# https://github.com/vskuba/lekalo14/blob/master/docs/design_pattern_kinds.md
 # lekalo14 map channel shows the whole set with the path of each file.
 '''
 
