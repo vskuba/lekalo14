@@ -240,7 +240,7 @@ is written in a column: YAML does not take `?` inside brackets.
 **Kind.** The constant is a known pattern under the name its book gives it, or `custom`; it tells a
 person and an AI how the files are meant to work together. A missing `kind`, or a word that is not
 in the list, is an error at its line, and the error names the nearest constant.
-`map` prints the purpose of the kind. A base written before 1.4.0 has no kinds, and the lock reads it.
+`map` prints the purpose of the kind. A base written before 1.3.2 has no kinds, and the lock reads it.
 
 **Copies.** The gaps that stand in every `files` of all the patterns of the list tell the
 copies apart: with `channels/{channel}/...` everywhere, each value of `{channel}` is one

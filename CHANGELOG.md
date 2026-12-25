@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## 1.4.0
+## 1.3.2
 
 - Every design pattern has a `kind`: the known pattern it follows, `registry`, `adapter`,
   `strategy` and the others of `docs/design_pattern_kinds.md`, or `custom`. A missing or unknown one is an

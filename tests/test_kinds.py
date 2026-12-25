@@ -41,7 +41,7 @@ def test_a_missing_or_unknown_kind_is_an_error_at_its_line(tmp_path, line, said)
 
 
 def test_a_base_without_kinds_is_read_and_nothing_is_lost(tmp_path):
-    """The deploy before 1.4.0 has no kinds: adding them, or another one later, is no loss."""
+    """The deploy before 1.3.2 has no kinds: adding them, or another one later, is no loss."""
     root = _project(tmp_path, design=re.sub(r"  kind: \w+\n", "", DESIGN))
     for design in (DESIGN, DESIGN.replace("kind: gateway", "kind: facade")):
         (root / ".lekalo14/design_patterns.yaml").write_text(_column(design))
