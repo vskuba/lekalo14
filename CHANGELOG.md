@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## 1.3.0
+## 1.3.1
 
 - `lekalo14 map --html` writes the map of the project as a page, `.lekalo14/map.html`: the
   folders with what covers them, the errors of the check, the exceptions with their reasons,

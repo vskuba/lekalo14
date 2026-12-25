@@ -74,6 +74,16 @@ def test_the_page_holds_the_errors_of_the_check(shop):
     assert sorted((row[0], row[1]) for row in data["errors"]) == [
         ("line", "shop/cart/rules.py"), ("missing", "shop/search/rules.py"),
         ("none", "shop/old/screen.py")]
+    line = next(row for row in data["errors"] if row[0] == "line")
+    assert line[3:] == ["rules", "import requests\nremove the line"]
+
+
+def test_a_broken_line_names_its_pattern_also_when_a_file_has_several(shop):
+    """The check adds the pattern to such an error, the page keeps the line and the name apart."""
+    with (shop / ".lekalo14/patterns.yaml").open("a") as stream:
+        stream.write("every:\n  description: Every file\n  files: \"shop/**/*.py\"\n")
+    rows = page(shop)[1]["errors"]
+    assert ["rules", "import requests\nremove the line"] in [row[3:] for row in rows]
 
 
 def test_the_page_knows_every_file_its_length_and_the_pattern_that_lets_it_go(shop):

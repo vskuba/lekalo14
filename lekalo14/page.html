@@ -228,7 +228,8 @@ main:focus{outline:none}
 .pin{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;margin-bottom:10px;font-size:14px;line-height:1.4}
 .pin .mono{font-size:13px;overflow-wrap:anywhere}
 .pin p{color:var(--muted)}
-.pin .ic{margin-top:3px}
+.req.must.absent{background:var(--never-bg)}.req.must.absent .w,.req.must.absent .real i{color:var(--never)}
+.pin .ic{margin-top:3px}.fault .kind{color:var(--k-errors);width:16px;height:16px;margin-top:2px}.fault b{color:var(--ink)}
 .also li{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:2px 0}
 .also .n{color:var(--muted);white-space:nowrap}
 pre{margin:0;padding:12px 14px;background:var(--paper);border:1.5px solid var(--hair);border-radius:8px;font:13px/1.55 var(--mono);overflow:auto;tab-size:4;max-height:420px}
@@ -550,7 +551,7 @@ function sample(p, fit) {
     const lines = p.lines.filter(l => l.place === place); if (!lines.length) return;
     body.push(h("section.lane", {}, h("h3", {}, place, h("small", {}, PLACES[place])), lines.map(l => {
       const hit = hits.get(l);
-      return h("div.req" + (l.never ? ".never" : ".must"), l.never ? { "data-ban": "" } : { "data-must": "" }, h("span", {}, gaps(l.raw, fit?.[1][2])), h("b.w", {}, l.never ? "never" : "must stand"),
+      return h("div.req" + (l.never ? ".never" : ".must") + (fit && !l.never && !hit ? ".absent" : ""), l.never ? { "data-ban": "" } : { "data-must": "" }, h("span", {}, gaps(l.raw, fit?.[1][2])), h("b.w", {}, l.never ? "never" : "must stand"),
         fit && !l.never && h("span.real", {}, hit ? [h("i", {}, "line " + num(hit[0])), h("span", {}, hit[1])] : [h("i", {}, "no such line"), ""]));
     }), free("any other lines")));
   });
@@ -563,6 +564,8 @@ function validatorCard(v, settings) {
   return h("div.val", {}, h("a", { href: link("validator", v) }, h("span.nm", {}, v)), one?.about && h("p", {}, one.about),
     settings && Object.keys(settings).length ? h("dl", {}, Object.entries(settings).map(([k, t]) => [h("dt", {}, k), h("dd", {}, gaps(t))])) : null);
 }
+const faultsOf = path => D.errors.filter(e => e[1] === path && e[0] !== "none");
+const faultRow = ([, , line, whose, what]) => h("div.pin.fault", {}, kind("errors"), h("div", {}, h("p", {}, whose && h("b", {}, whose), whose && line > 1 && " · ", line > 1 && `line ${num(line)}`), h("p.brk", {}, what.replace("\n", ": "))));
 const pinRow = ([path, rule, why], p) => h("div.pin", {}, icon("p"), h("div", {}, h("a.mono.lnk", { href: fileLink(path, p) }, path), h("p", {}, why)));
 /* a file opens at the pattern whose `except` let it go, else at the narrowest one that judges it */
 const fileLink = (path, p) => { const f = FILE.get(path); if (!p && f && has(f, "cut")) return link("pattern", P[f.cut[0][0]].name, path); return f?.judged.length ? link("pattern", (p || P[f.judged[0][0]]).name, path) : "#/files?" + encodeURIComponent(path); };
@@ -605,12 +608,14 @@ function filesView(p, pins, debt) {
     seen.opened.add(p.name); seen.reveal = true; const walk = (l, top) => l.forEach(x => { if (x.kids) { if (!top || l.length > 1) who.folded.add(x.id); walk(x.kids); } }); if (p.at.length > 40) walk(nodes, true);
   }
   const board = h("div.scheme.of-files", {}, boughs(nodes, ({ file: a, from }) => h("button.leaf", { type: "button", "data-file": a[0].path, "aria-pressed": "false" },
-    leafIcon(""), h("b", {}, lay(a, from)), marked.has(a[0].path) && h("small.pin-of", {}, icon("p"), "exception"), h("span.file", {}, many(a[0].length, "line"))), x => many(count(x), "file")));
+    leafIcon(""), h("b", {}, lay(a, from)), marked.has(a[0].path) && h("small.pin-of", {}, icon("p"), "exception"), faulty.has(a[0].path) && h("small.miss", {}, "✕ error"), h("span.file", {}, many(a[0].length, "line"))), x => many(count(x), "file")));
   const panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen file" }), leafOf = path => [...board.querySelectorAll(".leaf")].find(el => el.dataset.file === path);
   const show = (el, byHand) => {
     const path = seen.file = el.dataset.file, fit = fits.get(path), more = fit[0].judged.filter(j => P[j[0]] !== p), mine = pins.filter(r => r[0] === path);
     lit(board, el);
+    const wrong = faultsOf(path);
     panel.replaceChildren(sample(p, fit),
+      wrong.length ? h("div", {}, h("h3", {}, many(wrong.length, "error")), wrong.map(faultRow)) : "",
       mine.length ? h("div", {}, h("h3", {}, many(mine.length, "exception")), mine.map(r => pinRow(r, p))) : "",
       debt.some(r => r[0] === path) ? h("p", { style: "margin-top:14px" }, "In debt. ", h("a.lnk", { href: "#/exceptions" }, "Show")) : "",
       more.length ? h("div", {}, h("h3", {}, "Also judged by"), h("p", {}, more.map((j, i) => [i ? ", " : "", h("a.lnk", { href: link("pattern", P[j[0]].name, path) }, P[j[0]].name)]))) : "");
@@ -910,6 +915,12 @@ const BARE = "not covered", COVERED = "covered";
 const GHOSTS = [...new Set([...faulty.values()].filter(e => e[0] === "missing").map(e => e[1]).concat([...excused.keys()]))].filter(x => !FILE.has(x)).map(path => ({ path, judged: [], cut: [], ghost: excused.has(path) ? "allowed to be missing" : "missing" }));
 const ALL = [...D.files, ...GHOSTS];
 const has = (f, k) => coverOf(f).includes(k), tally = (c, f) => coverOf(f).forEach(k => { c[k] = (c[k] || 0) + 1; });
+/* where a file that is not there would stand: its design pattern, the copy and the part, the innermost design pattern first */
+const PLACE = new Map();
+[...D.designs].sort((a, b) => partOf(b).length - partOf(a).length).forEach(d => d.copies.forEach(c => d.roles.flatMap(deepNames).forEach(name => {
+  const path = byName[name].files[0].replace(/\{([^{}]*)\}/g, (all, k) => c.values[k] ?? all); if (!PLACE.has(path)) PLACE.set(path, [d, c, name]); })));
+const ghostLink = (path, text) => { const at = PLACE.get(path); if (!at) return h("span.nm", {}, gaps(text)); const [d, c, role] = at;
+  return h("a.nm.lnk", { title: "Show its place in the design pattern", href: link("design", d.name, copyName(d, c)), onclick: () => { inTree = true; Object.assign(who, { design: d.name, role, reveal: true }); } }, gaps(text)); };
 /* why a mark stands at a file */
 const reason = (f, k) => k === "excused" ? `Exception: ${excused.get(f.path)}` : k === "errors" ? faulty.get(f.path)[4].replace("\n", ": ") : k === "cut" ? f.cut.map(([i, by]) => `${P[i].name} has except ${by}`).join("; ") + ". No other pattern asks anything of it" : COVER[k][0];
 const takesAny = ([i, at]) => !P[i].system && !P[i].lines.length && !P[i].validators.length && P[i].files[at].endsWith("**");
@@ -942,7 +953,7 @@ function fileTree(files, open) {
       out.push(btn, kid);
       if (all) flipRow();
     });
-    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, h(f.ghost ? "span.p" : "a.p", f.ghost ? {} : { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), f.judged.map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
+    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), f.judged.map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
     return out;
   };
   box.append(...rows(root, 0));
@@ -994,8 +1005,8 @@ function viewErrors(_, arg) {
   const goTree = whose => { const [name, ...rest] = whose.split(" "); return h("div", {}, h("a.lnk", { href: link("design", name, rest.join(" · ")), onclick: () => { inTree = true; } }, "Show in the tree"), h("span")); };
   const body = { none: () => fileTree(faults("none").map(e => FILE.get(e[1])), false),
     line: () => group(faults("line"), e => e[3] + "\n" + e[4], k => { const [p, l] = k.split("\n"); return [kind("pattern"), p, " ", h("span.mono", {}, gaps(l))]; }, e => h("div", {}, h("a.nm.lnk", { href: link("pattern", e[3], e[1]) }, `${e[1]}:${e[2]}`), h("span", {}, e[4].split("\n")[1]))),
-    other: () => h("div.tbl.two", {}, faults("other").map(e => h("div", {}, h("span.nm", {}, `${e[1]}:${e[2]}`), h("span", {}, e[4])))) };
-  body.missing = body.extra = k => group(faults(k), e => e[3], copy, e => h("div", {}, h("span.nm", {}, e[1]), h("span", {}, e[4])), goTree);
+    other: () => h("div.tbl.two", {}, faults("other").map(e => h("div", {}, FILE.has(e[1]) ? h("a.nm.lnk", { href: fileLink(e[1]) }, `${e[1]}:${e[2]}`) : h("span.nm", {}, `${e[1]}:${e[2]}`), h("span", {}, e[4])))) };
+  body.missing = body.extra = k => group(faults(k), e => e[3], copy, e => h("div", {}, FILE.has(e[1]) ? h("a.nm.lnk", { href: fileLink(e[1]) }, e[1]) : ghostLink(e[1], e[1]), h("span", {}, e[4])), goTree);
   const keys = kinds.map(k => h("button.btn", { type: "button", onclick: () => { on = on === k ? "" : k; run(); } }, FAULT[k][0], h("b", {}, num(faults(k).length))));
   const run = () => { keys.forEach((b, i) => b.setAttribute("aria-pressed", String(on === kinds[i])));
     out.replaceChildren(...kinds.filter(k => !on || on === k).map(k => h("section.sec", { style: "margin-top:28px" }, h("h2", {}, FAULT[k][0], " ", h("span.muted", {}, num(faults(k).length))), h("p", {}, FAULT[k][1]), body[k](k)))); };

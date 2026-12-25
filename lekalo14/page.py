@@ -56,7 +56,7 @@ def _page_data(root, config, infos):
         "validators": _validators_data(root, config),
         "exceptions": _keyed_data(config.exceptions),
         "debt": _keyed_data(config.debt),
-        "errors": _errors_data(root),
+        "errors": _errors_data(root, config, infos),
         "files": files,
     }
 
@@ -167,9 +167,9 @@ def _design_data(root, design, config, infos):
     }
 
 
-def _errors_data(root):
+def _errors_data(root, config, infos):
     """What the check itself finds, as rows: kind, file, line, whose, what."""
-    rows = []
+    rows, judges = [], {info.path: [name for name, _captures in info.matches] for info in infos}
     for error in check_outcome(root).errors:
         if error.group:
             kind = "missing" if error.name.startswith("needs ") else "extra"
@@ -179,8 +179,13 @@ def _errors_data(root):
         elif error.category == "files":
             rows.append(["none", error.file, error.line, "", ""])
         elif error.line_rule:
-            line, _, pattern = error.name.rpartition(" (pattern ")
-            rows.append(["line", error.file, error.line, pattern[:-1], f"{line}\n{error.fix}"])
+            # the check names the pattern only when a file has several
+            line, named, whose = error.name.rpartition(" (pattern ")
+            if not named:
+                line, whose = error.name, next(
+                    (f"{name})" for name in judges.get(error.file, ())
+                     if any(one["gap"].raw == error.name for one in config.patterns[name]["requirements"])), ")")
+            rows.append(["line", error.file, error.line, whose[:-1], f"{line}\n{error.fix}"])
         else:
             rows.append(["other", error.file, error.line, "", str(error).partition("  ")[2]])
     return rows
