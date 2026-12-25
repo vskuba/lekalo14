@@ -264,6 +264,8 @@ def test_the_errors_of_one_copy_stand_together(tmp_path, capsys):
     Callback.php:1  callback is already pay/One/Back.php: remove one
 
 integration Two, create these files in pay/Two/:
+    {name} is a name you choose
+
     Api/{name}Builder.php  Builds one request
     Callback.php           Receives the answer
     or Redirect.php        Meets the client

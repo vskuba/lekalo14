@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
@@ -195,6 +195,12 @@ def grouped(errors: list[Error], text=str) -> list[str]:
                  for row in rows for place, (path, words) in enumerate(row)]
         width = min(60, max(len(before + path) for before, path, _words in shown))
         lines += [""] * bool(lines) + [_one_line(f"{whose}, {what} {many}{f' in {folder}/' if folder else ''}:")]
+        gaps = Counter(one for _before, path, _words in shown
+                       for one in dict.fromkeys(gap[0] for gap in GAP.finditer(path) if gap[1]))
+        for gap, times in gaps.items():
+            same = {1: "", 2: ", the same in both files"}.get(times, f", the same in all {times} files")
+            lines.append(_one_line(f"    {gap} is a name you choose{same}"))
+        lines += [""] * bool(gaps)
         lines += [_one_line(f"    {before + path:<{width}}  {words}") for before, path, words in shown]
     return lines
 

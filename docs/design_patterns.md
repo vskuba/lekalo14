@@ -100,6 +100,8 @@ ERRORS  4 in 4 files; 9 files, 5 patterns, 0 validators, 0.1 s
 lock    8 rules, 0 lost, 1 added since 96b6b7f2f146
 
 feature search, create these files in shop/search/:
+    {action} is a name you choose, the same in both files
+
     api/{action}_endpoint.py  Takes a request and gives the answer
     api/{action}_schema.py    The fields of the request and of the answer
     rules.py                  The decisions of the feature, without the network

@@ -2,6 +2,11 @@
 
 A change that finds less is named first.
 
+## Unreleased
+
+- A list of files to create says which part of a name is yours to choose: `{action} is a name
+  you choose, the same in both files`.
+
 ## 1.2.1
 
 - Design patterns look at each file once and not once for every copy: a project of 3000
