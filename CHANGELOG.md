@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## 1.2.2
+## Unreleased
 
 - A list of files to create says which part of a name is yours to choose: `{action} is a name
   you choose, the same in both files`.
