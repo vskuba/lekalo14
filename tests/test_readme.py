@@ -156,26 +156,32 @@ def test_readme_shows_absolute_picture_addresses():
     """PyPI has no relative pictures; the README shows the dark web picture only."""
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
+    analyzer = (root / "lekalo14-analyzer/README.md").read_text(encoding="utf-8")
     base = "https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/"
     for name in IMAGES:
         # the drawing of a nested pattern stands in docs/design_patterns.md, here is the real map
         shown = name.endswith("-dark.svg") and "-phone-" not in name and "nested" not in name
-        assert (f"{base}{name}" in readme) is shown, name
-    for name in ("map-whole-project.png", "analyzer-proposed.svg", "analyzer-described.svg"):
-        assert f"{base}{name}" in readme, name
+        page = analyzer if name.startswith("analyzer") else readme  # each package shows its own pictures
+        assert (f"{base}{name}" in page) is shown, name
+    assert f"{base}map-whole-project.png" in readme
+    for name in ("map-whole-project.png", "analyzer-proposed.svg", "analyzer-described.svg",
+                 "analyzer-circle.png", "analyzer-score.png"):
+        assert f"{base}{name}" in analyzer, name
     assert "img/design-nested-dark.svg" in (root / "docs/design_patterns.md").read_text(encoding="utf-8")
     assert "<picture>" not in readme
     assert "<img " in readme
     assert 'alt="Every file is cut from a pattern.' in readme
     assert "pip install lekalo14\n" in readme
-    assert not re.search(r"\]\((?!https://|#)", readme), "PyPI opens no relative link"
+    for page in (readme, analyzer):
+        assert not re.search(r"\]\((?!https://|#)", page), "PyPI opens no relative link"
 
 
 def test_readme_pictures_parse_with_src_width_and_alt_only():
     """Every <img> parses with exactly src, width and alt, and every address exists."""
     root = Path(__file__).resolve().parents[1]
     parser = _ImgCollector()
-    parser.feed((root / "README.md").read_text(encoding="utf-8"))
+    for page in ("README.md", "lekalo14-analyzer/README.md"):
+        parser.feed((root / page).read_text(encoding="utf-8"))
     assert parser.imgs, "no <img> in the README"
     for img in parser.imgs:
         assert set(img) - {"align"} == {"src", "width", "alt"}, img
@@ -204,7 +210,7 @@ def test_the_menu_anchors_of_the_readme_exist():
 def test_every_readme_and_docs_link_opens_a_file_or_heading():
     """A relative or absolute link of the README and the docs is not broken."""
     root = Path(__file__).resolve().parents[1]
-    pages = [root / "README.md", *sorted((root / "docs").glob("*.md"))]
+    pages = [root / "README.md", root / "lekalo14-analyzer/README.md", *sorted((root / "docs").glob("*.md"))]
     for page in pages:
         text = page.read_text(encoding="utf-8")
         targets = _markdown_targets(text) + _html_addresses(text)

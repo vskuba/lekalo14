@@ -197,44 +197,7 @@ lekalo14 map --html
 
 Open `.lekalo14/map.html` and choose **Design Pattern Analyzer** in the menu. It is a package of its own, so the check on your deploy server stays small. Without it the map is complete, and this page says how to install it.
 
-<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/analyzer-dark.svg" width="100%" alt="Design Pattern Analyzer, the same code at three places of the slider. At 0 percent every dot is one small action: a condition, a loop, a call outside. At 35 percent alike actions have joined into methods and tasks. At 70 percent they are whole parts: Payment service, an Adapter, orange, described as a design pattern; Order storage, a Repository, and Discount rules, a Strategy, green, found by the analyzer; Order news, blue, a described pattern; and Reports, grey, without a pattern.">
-
-1. **It finds the actions.** A condition, a loop, a default value, a call outside, a write to the database: every such place in the code is a dot. What counts as an action is a list of criteria. Every language has a ready set, frameworks add their own, and you switch single criteria on and off; the picture follows at once.
-2. **You move the slider.** Alike actions join into methods, methods into tasks, tasks into parts of the project, and at the end everything is one circle.
-3. **A circle gets its name.** When 70 % of its classes meet the criterion of a design pattern, the circle carries the name: Adapter, Repository, Strategy. From 45 % the name has a question mark, and the details say what is missing.
-4. **It starts from what you described.** Orange is a design pattern of `.lekalo14`, blue is a pattern, green is what the analyzer found, violet is logic that repeats and has no pattern, grey is the rest.
-
-Click a circle to read what it is made of: its pattern, its actions, its parts and its files. Where the analyzer found a pattern, **Proposed** shows the files it could have, each with its role from the book. It is a sketch to talk about, not an order:
-
-<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/analyzer-proposed.svg" width="100%" alt="The analyzer found the pattern Strategy in the file shop/delivery.py, which holds every way to deliver. Now: one file. Proposed: delivery.py with the roles Context and Strategy, and the folder carrier/ with courier.py, pickup.py and post.py, each a ConcreteStrategy, and a place for the next one.">
-
-Move the code and write the pattern into `.lekalo14/design_patterns.yaml`. The circle turns orange and its lines stand beside it. From now on the check says at once when a file of it is missing or stands in the wrong place:
-
-<img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/analyzer-described.svg" width="100%" alt="The same part after the work: a design pattern of your own. The circle Delivery is orange. The box says: your design pattern delivery, the analyzer sees here Strategy. Beside it the lines of .lekalo14 that describe it and the files with their roles: delivery.py is the Context, carrier/base.py the Strategy, courier.py, pickup.py and post.py are ConcreteStrategy. Architecture: 30 of 30.">
-
-**Architecture** at the top is a score of 30: ten rules, three points each, and beside it what to repair first. Files that use each other in a circle, copied code, functions with too many ways through them, errors of your own patterns: every lost point names its places.
-
-| Language | Must be on your machine | Frameworks |
-|---|---|---|
-| Python | nothing more | Django, FastAPI |
-| PHP | `php`, and `nikic/php-parser` in the project or in `LEKALO14_PHP_VENDOR` | Symfony, Laravel |
-| JavaScript, TypeScript | `node` | Node.js, React, browser |
-| Go | `go` | |
-| Java | nothing more | Spring |
-| C# | nothing more | .NET |
-| Rust | nothing more | |
-
-Fourteen design patterns the analyzer also knows by the way the code is written, each language by its own signs:
-
-| Design pattern | Languages |
-|---|---|
-| Decorator, Proxy, Chain of Responsibility, Composite, Iterator, Singleton, Visitor, Strategy, Pipes and Filters, State | all seven |
-| Factory Method | all but Go and Rust, which have no inheritance |
-| Prototype | Python, PHP, Java, C# |
-| Specification | Python |
-| Builder | Rust |
-
-No AI model takes part and nothing is guessed: the criteria are exact, and the same code always gives the same picture. What you find here is a good start for `design_patterns.yaml`; from then on the check keeps it.
+It reads Python, PHP, JavaScript, TypeScript, Go, Java, C# and Rust. How it works, with pictures: [Design Pattern Analyzer](https://github.com/vskuba/lekalo14/blob/master/lekalo14-analyzer/README.md).
 
 ## Built-in validators
 
