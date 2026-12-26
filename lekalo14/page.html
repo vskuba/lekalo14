@@ -807,6 +807,9 @@ function partTree(d, values) {
   });
 }
 const whyOf = (d, name, values) => d.roles.map(r => r.names.includes(name) ? whyMissing(r, values) : r.names.filter(n => DS[n]).map(n => whyOf(DS[n], name, values)).find(Boolean)).find(Boolean) || "";
+/* the list that shows one copy or all of them */
+const copyPick = (d, now) => d.key.length && d.copies.length ? h("select", { "aria-label": "Copy", onchange: e => { keep = scrollY; location.hash = link("design", d.name, e.target.value); } },
+  h("option", { value: "" }, `Every ${d.key.join(" · ")}`), d.copies.map(c => h("option", { value: copyName(d, c), selected: c === now }, copyName(d, c)))) : "";
 /* the scheme and beside it the chosen piece in full */
 function splitView(d, now, title) {
   const values = now?.values || (d.key.length ? null : {}), found = values && d.copies.length ? rolesOf(d, values) : null, names = [...new Set(d.roles.flatMap(deepNames))];
@@ -827,10 +830,48 @@ function splitView(d, now, title) {
   if (who.reveal) { who.reveal = false; reveal(board.querySelector(`[data-piece="${who.role}"]`)); }
   show(names.includes(who.role) ? who.role : names.find(n => found && isBad(found[n].st)) || names[0]);
   const view = (parts, text) => h("button.btn", { type: "button", "aria-pressed": String(!!who.parts === parts), onclick: () => { who.parts = parts; keep = scrollY; route(); } }, kind(parts ? "design" : "files"), text);
-  const label = c => copyName(d, c);
-  const pick = d.key.length && d.copies.length ? h("select", { "aria-label": "Copy", onchange: e => { keep = scrollY; location.hash = link("design", d.name, e.target.value); } },
-    h("option", { value: "" }, `Every ${d.key.join(" · ")}`), d.copies.map(c => h("option", { value: label(c), selected: c === now }, label(c)))) : "";
+  const pick = copyPick(d, now);
   return h("div", {}, pick || nested ? h("div.views", {}, pick, nested ? [view(false, "By folders"), view(true, "By design patterns")] : "", folds(board)) : "", h("div.split", {}, board, h("div.beside", {}, panel, legend(!!found))));
+}
+/* the same scheme with the real files of the project: the name of a file at the left, its pattern at the right */
+function realView(d, now) {
+  const root = folder(""), known = new Map(), names = [...new Set(d.roles.flatMap(deepNames))];
+  (now ? [now] : d.copies).forEach(c => Object.entries(rolesOf(d, c.values)).forEach(([name, { files, st }]) => {
+    const absent = byName[name].files[0].replace(/\{([^{}]*)\}/g, (all, k) => c.values[k] ?? all);
+    (files.length ? files : now || isBad(st) || st === "allowed" ? [absent] : []).forEach(path => {
+      const x = { path, name, st, of: c, there: files.length > 0, id: name + " " + path }; if (known.has(x.id)) return;
+      known.set(x.id, x); dig(root, dirsOf(path)).own.push(x);
+    });
+  }));
+  const leaves = x => x.kids ? x.kids.flatMap(leaves) : [x], says = l => many(l.filter(x => x.there).length, "file");
+  const inside = n => [...[...n.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, m]) => {
+    let name = k + "/"; while (!m.own.length && m.dirs.size === 1) { const [[k, one]] = m.dirs; name += k + "/"; m = one; }
+    const kids = inside(m);
+    return { id: `real ${d.name} ${m.at}`, label: name, about: () => listAbout("files", m.at, says(kids.flatMap(leaves)), kids), head: h("span.path", {}, kind("files"), name), kids };
+  }), ...n.own.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name)).map(x => ({ ...x, file: [x] }))];
+  const nodes = inside(root), page = "real " + d.name;
+  if (!who.opened.has(page)) { /* a long list starts folded */
+    who.opened.add(page); const walk = l => l.forEach(x => { if (x.kids) { if (l.length > 1) who.folded.add(x.id); walk(x.kids); } }); if (known.size > 40 && !now) walk(nodes);
+  }
+  const board = h("div.scheme.of-files", {}, boughs(nodes, x => h("button.leaf" + (isBad(x.st) ? ".bad" : x.there ? "" : x.st === "allowed" ? ".allowed" : ".off"), { type: "button", "data-real": x.id, "aria-pressed": "false" },
+    leafIcon(""), h("b", {}, gaps(x.path.split("/").pop())), h("small", {}, isBad(x.st) ? `✕ ${x.st}` : x.there ? "" : x.st === "allowed" ? "allowed to be missing" : "not used here"), h("span.file", {}, x.name)), x => {
+    const l = leaves(x), bad = l.filter(x => isBad(x.st)).length; return [says(l), bad ? h("b.miss", {}, ` ✕ ${num(bad)}`) : ""];
+  }));
+  const panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen file" }), all = [...board.querySelectorAll(".leaf")];
+  const show = (el, byHand) => {
+    const x = known.get(el.dataset.real), p = byName[x.name], fit = x.there && p.at.find(([f]) => f.path === x.path);
+    if (byHand) who.role = x.name;
+    who.file = x.id; lit(board, el);
+    panel.replaceChildren(fit ? sample(p, fit) : rolePiece(x.name, markOf(d, x.name), x.of.values),
+      isBad(x.st) ? h("p.miss", { style: "margin-top:14px" }, `✕ ${x.st}`) : x.st === "allowed" ? h("p", { style: "margin-top:14px" }, "Allowed to be missing: ", whyOf(d, x.name, x.of.values)) : "",
+      h("p", { style: "margin-top:16px" }, h("a.btn", { href: link("pattern", x.name, x.there ? x.path : "") }, kind(kindOf(x.name)), " ", x.name)));
+  };
+  pointing(board, panel, (el, byHand) => show(el, !!byHand));
+  const roleOf = el => known.get(el.dataset.real).name, start = all.find(el => el.dataset.real === who.file && (!who.role || roleOf(el) === who.role)) || all.find(el => roleOf(el) === who.role) || all[0];
+  if (who.reveal) { who.reveal = false; reveal(start); }
+  if (start) show(start);
+  const pick = copyPick(d, now), bar = folds(board);
+  return h("div", {}, pick || bar ? h("div.views", {}, pick, bar) : "", h("div.split", {}, board, h("div.beside", {}, panel, legend(false, true))));
 }
 const needed = r => ["", "+", "|"].includes(r.mark);
 function roleState(r, found) {
@@ -859,7 +900,7 @@ const pip = (r, st) => s("svg", { viewBox: "0 0 14 14", class: "pip" + (isBad(st
 const COLUMN = ["overview", "files", "system", "validator", "design", "pattern"];
 /* the open tab is one for all pages: who looks at trees goes on looking at trees */
 let inTree = false;
-const who = { folded: new Set(), design: "", role: null, parts: false, bad: false, top: 0, left: 0 };
+const who = { folded: new Set(), opened: new Set(), real: false, file: "", design: "", role: null, parts: false, bad: false, top: 0, left: 0 };
 /* one row a copy, one column a role */
 function copiesTable(d, now) {
   const wide = d.roles.length > 5, label = c => copyName(d, c), all = d.copies.map(c => { const st = copyStates(d, c); return { c, st, broken: st.some(isBad) }; }), bad = all.filter(x => x.broken).length;
@@ -900,14 +941,14 @@ function viewDesign(name, arg) {
   const label = c => copyName(d, c), now = arg ? d.copies.find(c => label(c) === arg) : null;
   if (now && now !== who.now) inTree = true;
   who.now = now;
-  if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, bad: false, top: 0, left: 0 });
+  if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, file: "", bad: false, top: 0, left: 0 });
   const inside = partOf(d);
   const box = h("div");
   box.append(headBar(() => box.querySelector(".pane")), h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => h("a.lnk", { href: link("design", x.name) }, x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
     source(d));
-  const table = d.key.length > 0 && d.copies.length > 0, tab = table && !inTree ? "copies" : "tree";
-  if (table) box.append(tabBar([["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length], ["tree", "tree", "Tree", now ? label(now) : null]], tab, id => { inTree = id === "tree"; }));
-  box.append(h("div.pane", { role: "tabpanel" }, tab === "copies" ? copiesTable(d, now) : splitView(d, now, now && label(now))));
+  const table = d.key.length > 0 && d.copies.length > 0, tab = table && !inTree ? "copies" : who.real && d.copies.length ? "real" : "tree";
+  if (d.copies.length) box.append(tabBar([table && ["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length], ["tree", "tree", "Tree", now ? label(now) : null], ["real", "files", "Project Files", now ? label(now) : null]].filter(Boolean), tab, id => { if (id === "copies") inTree = false; else { inTree = inTree || table; who.real = id === "real"; } }));
+  box.append(h("div.pane", { role: "tabpanel" }, tab === "copies" ? copiesTable(d, now) : tab === "real" ? realView(d, now) : splitView(d, now, now && label(now))));
   const sec = h("section.sec");
   if (d.key.length && !d.copies.length) sec.append(h("p", {}, "No file exists yet, so nothing is demanded."));
   else if (!d.key.length) sec.append(h("h2", {}, "One copy in the whole project"), h("p", {}, "The files share no name."));
