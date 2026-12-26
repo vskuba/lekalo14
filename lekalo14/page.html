@@ -1014,7 +1014,7 @@ function fileTree(files, open) {
       out.push(btn, kid);
       if (all) flipRow();
     });
-    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), f.judged.map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, kind(kindOf(P[j[0]].name)), P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
+    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), [...f.judged].sort((a, b) => !!P[a[0]].system - !!P[b[0]].system).map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, kind(kindOf(P[j[0]].name)), P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
     return out;
   };
   box.append(heads(), ...rows(root, 0));
