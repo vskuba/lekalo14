@@ -995,7 +995,7 @@ const bricks = (c, at) => KINDS.map(k => k === "none" && !lacking.has(at) ? h("s
 const NAMED = ["design", "pattern", "system"];
 /* the names of the columns above the bricks */
 const HEADS = { design: "Design", pattern: "Pattern", system: "System", none: "Not covered", errors: "Error", excused: "Exception", cut: "Let go" };
-const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Patterns and Design Patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
+const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Design Patterns and Patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
 /* a folder tree of files; folders with one child are joined */
 function fileTree(files, open) {
   const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Set(n.own.flatMap(designsOf)); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach(x => n.in.add(x)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
