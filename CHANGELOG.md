@@ -2,6 +2,12 @@
 
 A change that finds less is named first.
 
+## 1.3.3
+
+- The page of `lekalo14 map --html`: a design pattern has a tab Project Files, the tree with the real files
+  of the project at the left and the pattern of each at the right. The tree of folders names its columns,
+  and every folder names the design patterns that lie in it at any depth. The check is the same.
+
 ## 1.3.2
 
 - Every design pattern has a `kind`: the known pattern it follows, `registry`, `adapter`,
