@@ -100,6 +100,23 @@ def test_the_page_knows_every_file_its_length_and_the_pattern_that_lets_it_go(sh
     assert {one["values"]["feature"] for one in data["designs"][0]["copies"]} == {"cart", "search"}
 
 
+def test_the_page_names_every_helper_and_the_validators_that_use_it(shop):
+    """A helper stands on the page with its words, also when no validator uses it."""
+    code = {
+        "helpers/words.py": '"""The words of a file."""\n\ndef words(file):\n    """Return the words."""\n    return file.anywhere.split()\n',
+        "helpers/idle.py": '"""Nobody asks it."""\n\ndef idle(file):\n    """Return the text."""\n    return file.anywhere\n',
+        "validators/short.py": '"""A file has few words."""\nfrom ..helpers.words import words\n\nBAD = "a b c d"\n\n'
+                               'def short(file):\n    """At most three words."""\n    return ["too long"] if len(words(file)) > 3 else []\n',
+    }
+    for name, text in code.items():
+        (shop / ".lekalo14" / name).parent.mkdir(exist_ok=True)
+        (shop / ".lekalo14" / name).write_text(text)
+    data = page(shop)[1]
+    assert [(one["name"], one["about"], one["users"]) for one in data["helpers"]] == [
+        ("idle", "Nobody asks it.", []), ("words", "The words of a file.", ["short"])]
+    assert [one["helpers"] for one in data["validators"] if one["name"] == "short"] == [["words"]]
+
+
 def test_the_name_of_the_project_and_its_text_stay_text(shop):
     """A name or a line of a file never becomes a tag of the page."""
     text, data = page(shop)

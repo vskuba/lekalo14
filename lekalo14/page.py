@@ -54,7 +54,7 @@ def _page_data(root, config, infos):
         "project": root.name,
         "patterns": patterns,
         "designs": [_design_data(root, one, config, infos) for one in config.designs.values()],
-        "validators": _validators_data(root, config),
+        **_functions_data(root, config),
         "exceptions": _keyed_data(config.exceptions),
         "debt": _keyed_data(config.debt),
         "errors": _errors_data(root, config, infos),
@@ -194,8 +194,8 @@ def _errors_data(root, config, infos):
     return rows
 
 
-def _validators_data(root, config):
-    """The validators of the project and the built-in ones a pattern names."""
+def _functions_data(root, config):
+    """The validators of the project, the built-in ones a pattern names, and the helpers."""
     folder = root / ".lekalo14" / "validators"
     paths = {path.relative_to(folder).with_suffix("").as_posix(): path for path in code_files(folder)}
     for pattern in config.pattern_list:
@@ -206,6 +206,8 @@ def _validators_data(root, config):
     helpers = {path.relative_to(root / ".lekalo14/helpers").with_suffix("").as_posix(): path
                for path in code_files(root / ".lekalo14" / "helpers")}
     users = {name: helper_users(root, name, own) for name in helpers}
+    says = {name: _first_paragraph(ast.get_docstring(ast.parse(path.read_text(encoding="utf-8"))) or "")
+            for name, path in helpers.items()}
     out = []
     for name, path in sorted(paths.items()):
         text = path.read_text(encoding="utf-8")
@@ -215,12 +217,13 @@ def _validators_data(root, config):
             "system": name.startswith("internal."),
             "source": f".lekalo14/validators/{name.removeprefix('internal.')}.py",
             "about": _first_paragraph(ast.get_docstring(ast.parse(text)) or ""),
-            "helpers": [[one, _first_paragraph(ast.get_docstring(ast.parse(helpers[one].read_text("utf-8"))) or "")]
-                        for one in sorted(helpers) if name in users[one]],
+            "helpers": [one for one in sorted(helpers) if name in users[one]],
             "bad": [{"settings": settings, "files": [[path, _cut(sample)] for path, sample in pairs]}
                     for settings, pairs in samples],
         })
-    return out
+    return {"validators": out, "helpers": [
+        {"name": name, "source": f".lekalo14/helpers/{name}.py", "about": says[name], "users": users[name]}
+        for name in sorted(helpers)]}
 
 
 def _first_paragraph(text):
