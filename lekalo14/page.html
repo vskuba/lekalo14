@@ -111,7 +111,7 @@ main:focus{outline:none}
 /* the scheme on the left in small pieces, the chosen piece in full on the right */
 .split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:36px;align-items:start}
 /* the tree: a line from the trunk to every branch and leaf; the way to the chosen leaf is lit */
-.boughs{list-style:none;margin:0;padding:0 0 0 30px}.scheme>.boughs:first-child{padding-left:0}
+.boughs{list-style:none;margin:0;padding:0 0 0 30px}.scheme>:is(.boughs:first-child,.lead+.boughs){padding-left:0}
 .boughs{--step:30px}.boughs li{position:relative;padding:2px 0 2px calc(var(--more,0)*var(--step))}.boughs li[data-fold]{--more:0}
 .boughs .boughs>li::before,.branch+.boughs>li::before{content:"";position:absolute;left:-19px;top:-3px;width:calc(17px + var(--more,0)*var(--step));height:22px;border:solid var(--line);border-width:0 0 2px 2px;border-radius:0 0 0 9px}
 .boughs .boughs>li:not(:last-child)::after,.branch+.boughs>li:not(:last-child)::after{content:"";position:absolute;left:-19px;top:0;bottom:-3px;border-left:2px solid var(--line)}
@@ -130,7 +130,8 @@ main:focus{outline:none}
 .branch .kind{margin-right:7px}.branch .either{font-style:italic}
 .leaf{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:0 10px;width:100%;min-height:34px;padding:3px 10px 3px 6px;border:1.5px solid transparent;border-radius:8px;cursor:pointer;font-size:14px;line-height:1.3}
 .leaf b{font-size:15px;overflow-wrap:anywhere}.leaf small{font-size:13px;color:var(--muted);white-space:nowrap}
-.of-files>.boughs>li+li[data-fold]:not(.folded),.of-files>.boughs>li[data-fold]:not(.folded)+li{border-top:1.5px solid var(--line);margin-top:14px;padding-top:14px}.of-files .leaf b{font:600 14px/1.4 var(--mono)}.of-files .leaf .file{flex:0 0 auto;margin-left:auto;font-family:var(--sans)}.leaf .pin-of{display:inline-flex;align-items:center;gap:5px}
+.of-files>.boughs>li+li[data-fold]:not(.folded),.of-files>.boughs>li[data-fold]:not(.folded)+li{border-top:1.5px solid var(--line);margin-top:14px;padding-top:14px}.of-files .leaf b{font:600 14px/1.4 var(--mono)}.of-files :is(.leaf,.branch,.lead) .file{flex:0 0 auto;margin-left:auto;min-width:var(--last);text-align:right;font:13px/1.4 var(--sans)}.of-files .held{flex:0 0 62px;margin-left:auto;display:flex;justify-content:center}.of-files .held .num{width:100%}.of-files .held~.file{margin-left:0!important}
+.lead{display:flex;align-items:end;gap:0 10px;padding:0 11.5px 6px 6px;margin-bottom:8px;border-bottom:1.5px solid var(--hair);font-size:13px;color:var(--muted)}.lead .file{margin-left:auto}.of-files .branch{flex-wrap:nowrap}
 .leaf .of{color:var(--k-design)}.leaf .of .kind{width:13px;height:13px;margin-right:4px}
 .leaf .file{flex:1 1 0;min-width:0;text-align:right;font:13px/1.4 var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .leaf-ic{width:26px;height:23px;flex:none;color:var(--k-pattern)}.leaf-ic path{fill:color-mix(in srgb,currentColor 22%,transparent);stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.leaf-ic .behind{fill:none;opacity:.7}
@@ -144,7 +145,7 @@ main:focus{outline:none}
 .cloth{margin:0 0 30px}.cloth>h2{font-size:16px;margin:0 0 12px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px;grid-auto-rows:1fr}
 .tile{display:block;padding:12px 18px 18px;transition:translate .15s}.tile:hover{translate:0 -3px}.tile:hover .edge{fill:var(--soft)}
-.tile .num{display:block;text-align:center;font-weight:700;font-size:21px;line-height:30px;font-variant-numeric:tabular-nums}.tile .num small{font-size:13px;font-weight:400;color:var(--muted)}
+.tile .sum{display:block;text-align:center;font-weight:700;font-size:21px;line-height:30px;font-variant-numeric:tabular-nums}.tile .sum small{font-size:13px;font-weight:400;color:var(--muted)}
 .tile .nm{display:block;font-weight:700;font-size:15px;line-height:1.35;margin-top:12px;overflow-wrap:anywhere}.tile .nm .kind{width:15px;height:15px;margin-right:7px}
 .tile .about{display:block;font-size:13px;line-height:1.45;color:var(--muted);margin-top:5px}.tile.none{opacity:.5}
 .tabs{display:flex;gap:4px;border-bottom:1.5px solid var(--hair);margin:0 0 20px}
@@ -289,7 +290,7 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 .keys{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.keys .btn{display:inline-flex;align-items:center;gap:9px}.keys .btn[aria-pressed=true]{border-color:var(--thread);background:var(--thread-bg)}.keys small{font-size:13px;opacity:.8}
 .row .q{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--muted);font-size:13px}
 .row .q b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.spot{display:grid;place-items:center;min-height:23px}div.row.heads{position:sticky;top:0;z-index:2;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 14px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.ftree .heads .p{font:inherit;padding-left:16px}div.row.heads .q{line-height:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:start;row-gap:0;grid-template-columns:minmax(0,9fr) minmax(0,11fr) auto}.row .q a{white-space:nowrap}.row .q{line-height:22px;row-gap:0}.row .q .kind{width:13px;height:13px;margin-right:5px}
+.spot{display:grid;place-items:center;min-height:23px}div.row.heads{position:sticky;top:0;z-index:2;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 14px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.ftree .heads .p{font:inherit;padding-left:16px}div.row.heads .q{line-height:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:start;row-gap:0;grid-template-columns:minmax(0,9fr) minmax(0,11fr) auto}.row .q a{white-space:nowrap}.row .q{line-height:22px;row-gap:0}.row .q .gone .kind{width:13px;height:13px;margin-right:5px}
 @media(max-width:1300px){div.row{grid-template-columns:minmax(0,1fr) auto}div.row .q{grid-row:2;grid-column:1/-1;padding-left:calc(var(--d,0)*18px + 16px)}div.row.heads .q{display:none}}
 .row.dir .p{font-weight:700}
 .filter{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
@@ -298,8 +299,9 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 .tbl{display:grid;gap:0;background:var(--paper);border:1.5px solid var(--hair);border-radius:12px;overflow:hidden}
 .tbl>*{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,.9fr);gap:6px 24px;padding:9px 16px;border-top:1px solid var(--hair);font-size:14px;align-items:baseline}
 .tbl>*:first-child{border-top:0}
-.tbl.two>*{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+.tbl.two>*{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}.tbl>.cols{font-size:13px;color:var(--muted);padding:9px 16px 7px}.tbl>.cols+*{border-top:1.5px solid var(--hair)}
 .tbl a.nm,.tbl .nm{font:600 14px/1.5 var(--mono);overflow-wrap:anywhere}
+.named .kind{width:.95em;height:.95em;margin-right:.4em;vertical-align:-.12em}
 .tbl .us{display:flex;flex-wrap:wrap;gap:0 12px}
 .two-col{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:40px;align-items:start}
 .badf+.badf{margin-top:14px}
@@ -329,6 +331,7 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
   .sample{padding:22px 22px 28px}.sample .yoke{font-size:16px;padding:14px 18px 0}
   .role .piece{padding:18px 20px 24px}
   .tbl>*,.tbl.two>*{grid-template-columns:minmax(0,1fr);gap:2px}
+  .tbl>.cols{display:none}.tbl>.cols+*{border-top:0}
   .row{grid-template-columns:minmax(0,1fr);gap:0;padding-left:12px}.row .p{padding-left:calc(var(--d,0)*12px)}
   .row .q{justify-content:flex-start;padding-left:16px}
   .num .kind{display:none}.row .p{display:flex}.row .p i{flex:none}div.row{grid-template-columns:minmax(0,1fr) auto}
@@ -413,6 +416,8 @@ const KIND = {
 const kind = k => s("svg", { viewBox: "0 0 20 20", class: "kind " + k, "aria-hidden": "true" }, ...KIND[k].map(([d, fill]) =>
   s("path", { d, "fill-rule": "evenodd", fill: fill ? "currentColor" : "none", "fill-opacity": fill || 1, stroke: fill ? "none" : "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" })));
 const kindOf = name => DS[name] ? "design" : byName[name]?.system ? "system" : "pattern";
+/* the name of a pattern, a design pattern, a validator or a helper: a link with its icon, the same everywhere */
+const named = (name, k = kindOf(name), arg) => h("a.lnk.named", { href: link(k === "system" ? "pattern" : k, name, arg) }, kind(k), name);
 /* a long name may break after an underscore */
 const nm = t => t.split(/(?<=[_/])/).flatMap((x, i) => i ? [h("wbr"), x] : [x]);
 const GAP = /\{([^{}]*)\}|\*\*|\*/g;
@@ -511,14 +516,14 @@ const designTree = () => treeOf(designOrder().filter(d => !partOf(d).length).map
 /* every pattern as a piece of one size, the largest first, by the file that describes it */
 function tilesView(all) {
   return h("div", {}, all.map(([k, list]) => h("section.cloth", {}, all.length > 1 && h("h2.mono", {}, k), h("div.tiles", {}, largest(list).map(p => piece("a.tile" + (p.at.length ? "" : ".none"), { arm: 15, deep: 42, neck: 13, stitch: 0 }, { href: link("pattern", p.name) },
-    h("span.num", {}, num(p.at.length), h("small", {}, p.at.length === 1 ? " file" : " files")), h("span.nm", {}, kind(kindOf(p.name)), nm(p.name)), h("span.about", {}, p.description)))))));
+    h("span.sum", {}, num(p.at.length), h("small", {}, p.at.length === 1 ? " file" : " files")), h("span.nm", {}, kind(kindOf(p.name)), nm(p.name)), h("span.about", {}, p.description)))))));
 }
 /* the tree of design patterns and the pattern under the mouse in full */
 function mapView() {
-  const board = h("div.scheme", {}, designTree()), panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen pattern" });
+  const board = h("div.scheme", {}, h("div.lead", {}, "Pattern", h("span.file", {}, "File")), designTree()), panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen pattern" });
   const show = (el, byHand) => {
     const p = byName[el.dataset.piece], part = partOf(p); lit(board, el);
-    panel.replaceChildren(rolePiece(p.name, "", null, many(p.at.length, "file")), part.length ? h("div", {}, h("h3", {}, "Part of"), part.map((d, i) => [i ? ", " : "", h("a.lnk", { href: link("design", d.name) }, d.name)])) : "",
+    panel.replaceChildren(rolePiece(p.name, "", null, many(p.at.length, "file")), part.length ? h("div", {}, h("h3", {}, "Part of"), part.map((d, i) => [i ? ", " : "", named(d.name)])) : "",
       h("p", { style: "margin-top:16px" }, h("a.btn", { href: link("pattern", p.name) }, "Open the pattern")));
   };
   pointing(board, panel, show); show(board.querySelector("li:not(.folded)>.leaf") || board.querySelector(".leaf"));
@@ -565,12 +570,12 @@ function sample(p, fit) {
 }
 function validatorCard(v, settings) {
   const one = VS[v];
-  return h("div.val", {}, h("a", { href: link("validator", v) }, h("span.nm", {}, v)), one?.about && h("p", {}, one.about),
+  return h("div.val", {}, h("span.nm", {}, named(v, "validator")), one?.about && h("p", {}, one.about),
     settings && Object.keys(settings).length ? h("dl", {}, Object.entries(settings).map(([k, t]) => [h("dt", {}, k), h("dd", {}, gaps(t))])) : null);
 }
 const faultsOf = path => D.errors.filter(e => e[1] === path && e[0] !== "none");
 const faultRow = ([, , line, whose, what]) => h("div.pin.fault", {}, kind("errors"), h("div", {}, h("p", {}, whose && h("b", {}, whose), whose && line > 1 && " · ", line > 1 && `line ${num(line)}`), h("p.brk", {}, what.replace("\n", ": "))));
-const pinRow = ([path, rule, why], p) => h("div.pin", {}, icon("p"), h("div", {}, h("a.mono.lnk", { href: fileLink(path, p) }, path), h("p", {}, why)));
+const pinRow = ([path, rule, why], p) => h("div.pin", {}, kind("exceptions"), h("div", {}, h("a.mono.lnk", { href: fileLink(path, p) }, path), h("p", {}, why)));
 /* a file opens at the pattern whose `except` let it go, else at the narrowest one that judges it */
 const fileLink = (path, p) => { const f = FILE.get(path); if (!p && f && has(f, "cut")) return link("pattern", P[f.cut[0][0]].name, path); return f?.judged.length ? link("pattern", (p || P[f.judged[0][0]]).name, path) : "#/files?" + encodeURIComponent(path); };
 /* the colours of YAML: a key, a value, a gap, a mark of a role, a comment; a name in the list of a design pattern is a link */
@@ -595,24 +600,26 @@ const source = (one, lit) => h("details.src", { open: true }, h("summary", {}, "
 /* the files of one pattern: the tree at the left, the pattern laid on the chosen file at the right */
 const seen = { over: "project", name: "", file: null, arg: "", opened: new Set() };
 function filesView(p, pins, debt) {
-  const root = folder(""), fits = new Map(p.at.map(a => [a[0].path, a])), marked = new Set(pins.map(r => r[0]));
+  const root = folder(""), fits = new Map(p.at.map(a => [a[0].path, a]));
+  const side = columns("Lines", new Map(groupBy(pins.filter(r => fits.has(r[0])), r => r[0])), Math.max(...p.at.map(a => many(a[0].length, "line").length)));
   p.at.forEach(a => dig(root, dirsOf(a[0].path)).own.push(a));
   /* a part of a path with the changing names lit, where the YAML says them plainly */
   const lay = (a, from, to) => { const raw = p.files[a[1][1]].split("/"), real = a[0].path.split("/"); return real.slice(from, to).map((x, i) => [raw.length === real.length && /^[^*]*\{[^*]*$/.test(raw[from + i]) ? gaps(raw[from + i], a[1][2]) : x, from + i < real.length - 1 ? "/" : ""]); };
   const first = n => n.own[0] || first(n.dirs.values().next().value), size = n => n.at.split("/").length - 1;
+  const pathsOf = x => x.kids ? x.kids.flatMap(pathsOf) : [x.file[0].path];
   const count = x => x.kids ? x.kids.reduce((s, k) => s + count(k), 0) : 1;
   const inside = n => [...[...n.dirs.values()].sort((a, b) => a.at < b.at ? -1 : 1).map(m => {
     const from = size(n); while (!m.own.length && m.dirs.size === 1) m = m.dirs.values().next().value;
     if (!m.dirs.size && m.own.length === 1) return { file: m.own[0], from };
     const kids = inside(m);
-    return { id: `${p.name} ${m.at}`, label: m.at.split("/").slice(from).join("/"), about: () => listAbout("files", m.at, many(kids.reduce((s, k) => s + count(k), 0), "file"), kids), head: h("span.path", {}, kind("files"), lay(first(m), from, size(m))), kids };
+    return { id: `${p.name} ${m.at}`, label: m.at.split("/").slice(from).join("/"), about: () => listAbout("files", m.at, many(kids.reduce((s, k) => s + count(k), 0), "file"), kids), head: h("span.path", {}, kind("files"), lay(first(m), from, size(m))), tail: side.of(kids.flatMap(pathsOf)), kids };
   }), ...n.own.map(a => ({ file: a, from: size(n) }))];
   const nodes = inside(root);
   if (!seen.opened.has(p.name)) { /* a long list starts folded */
     seen.opened.add(p.name); seen.reveal = true; const walk = (l, top) => l.forEach(x => { if (x.kids) { if (!top || l.length > 1) who.folded.add(x.id); walk(x.kids); } }); if (p.at.length > 40) walk(nodes, true);
   }
-  const board = h("div.scheme.of-files", {}, boughs(nodes, ({ file: a, from }) => h("button.leaf", { type: "button", "data-file": a[0].path, "aria-pressed": "false" },
-    leafIcon(""), h("b", {}, lay(a, from)), marked.has(a[0].path) && h("small.pin-of", {}, icon("p"), "exception"), faulty.has(a[0].path) && h("small.miss", {}, "✕ error"), h("span.file", {}, many(a[0].length, "line"))), x => many(count(x), "file")));
+  const board = h("div.scheme.of-files", { style: side.style }, side.lead, boughs(nodes, ({ file: a, from }) => h("button.leaf", { type: "button", "data-file": a[0].path, "aria-pressed": "false" },
+    leafIcon(""), h("b", {}, lay(a, from)), faulty.has(a[0].path) && h("small.miss", {}, "✕ error"), side.of([a[0].path], many(a[0].length, "line"))), x => many(count(x), "file")));
   const panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen file" }), leafOf = path => [...board.querySelectorAll(".leaf")].find(el => el.dataset.file === path);
   const show = (el, byHand) => {
     const path = seen.file = el.dataset.file, fit = fits.get(path), more = fit[0].judged.filter(j => P[j[0]] !== p), mine = pins.filter(r => r[0] === path);
@@ -622,7 +629,7 @@ function filesView(p, pins, debt) {
       wrong.length ? h("div", {}, h("h3", {}, many(wrong.length, "error")), wrong.map(faultRow)) : "",
       mine.length ? h("div", {}, h("h3", {}, many(mine.length, "exception")), mine.map(r => pinRow(r, p))) : "",
       debt.some(r => r[0] === path) ? h("p", { style: "margin-top:14px" }, "In debt. ", h("a.lnk", { href: "#/exceptions" }, "Show")) : "",
-      more.length ? h("div", {}, h("h3", {}, "Also judged by"), h("p", {}, more.map((j, i) => [i ? ", " : "", h("a.lnk", { href: link("pattern", P[j[0]].name, path) }, P[j[0]].name)]))) : "");
+      more.length ? h("div", {}, h("h3", {}, "Also judged by"), h("p", {}, more.map((j, i) => [i ? ", " : "", named(P[j[0]].name, undefined, path)]))) : "");
   };
   pointing(board, panel, show);
   const start = leafOf(seen.file) || board.querySelector(".leaf");
@@ -653,8 +660,8 @@ function viewPattern(name, arg) {
         h("section", {}, h("h2", {}, p.validators.length ? "Validators read the whole file" : "No validators"), p.validators.map(v => validatorCard(v.name, v.settings))),
         pins.length ? h("section", {}, h("h2", {}, many(pins.length, "exception")), pins.slice(0, 5).map(r => pinRow(r, p)), pins.length > 5 && h("a.lnk", { href: "#/exceptions" }, `All ${pins.length}`)) : null,
         debt.length ? h("section", {}, h("h2", {}, `${num(debt.length)} in debt`), h("a.lnk", { href: "#/exceptions" }, "Show")) : null,
-        partOf(p).length ? h("section", {}, h("h2", {}, "Part of"), partOf(p).map(d => h("a.lnk", { href: link("design", d.name) }, d.name))) : null,
-        also.size ? h("section", {}, h("h2", {}, "The same files also obey"), h("ul.also", {}, [...also].sort((a, b) => b[1] - a[1]).map(([q, c]) => h("li", {}, h("a.lnk", { href: link("pattern", q.name) }, q.name), h("span.n", {}, many(c, "file")))))) : null)),
+        partOf(p).length ? h("section", {}, h("h2", {}, "Part of"), partOf(p).map(d => named(d.name))) : null,
+        also.size ? h("section", {}, h("h2", {}, "The same files also obey"), h("ul.also", {}, [...also].sort((a, b) => b[1] - a[1]).map(([q, c]) => h("li", {}, named(q.name), h("span.n", {}, many(c, "file")))))) : null)),
     n ? "" : h("section.sec", {}, h("h2", {}, "No files yet"), h("p", {}, "No file of the project has this name and place.")));
   return box;
 }
@@ -693,7 +700,7 @@ function legend(chosen, files) {
   const row = (mark, sign, text) => h("li", {}, h("span.mark", {}, mark), h("span.ym", {}, sign), h("span", {}, text));
   const leaf = (mark, cls) => { const i = leafIcon(mark); if (cls) i.classList.add(cls); return i; };
   return h("section.legend", { "aria-label": "What the marks mean" },
-    h("div", {}, h("h3", {}, "In the tree"), h("ul", {}, files ? [row(leaf(""), "", "a file of the pattern"), row(kind("files"), "", "a folder"), row(icon("p"), "", "has an exception with a reason")] : [
+    h("div", {}, h("h3", {}, "In the tree"), h("ul", {}, files ? [row(leaf(""), "", "a file of the pattern"), row(kind("files"), "", "a folder"), row(kind("exceptions"), "", "has an exception with a reason")] : [
       row(leaf(""), "", "exactly one file"), row(leaf("?"), "?", "one file or none"), row(leaf("+"), "+", "one file or more"), row(leaf("*"), "*", "any number of files, or none"),
       chosen ? [row(leaf("", "red"), "", "missing: it must be here"), row(leaf("", "pale"), "", "not used, and that is allowed")] : "",
       row(kind("files"), "", "a folder"), row(kind("design"), "", "the design pattern it belongs to")])),
@@ -720,9 +727,16 @@ function boughs(nodes, leaf, inside, d = 0, last = deepest(nodes)) {
   return h("ul.boughs", {}, nodes.map(x => {
     if (!x.kids) return h("li", d ? { style: `--more:${last - d}` } : {}, leaf(x));
     const li = h("li", { "data-fold": x.id }, h("div.branch", { role: "button", tabindex: 0, "aria-pressed": "false" },
-      h("button.turn", { type: "button", "aria-label": "Fold or unfold", onclick: e => { e.stopPropagation(); fold([li], !li.classList.contains("folded")); } }, "›"), x.head, h("span.inside", {}, inside(x))), boughs(x.kids, leaf, inside, d + 1, last));
+      h("button.turn", { type: "button", "aria-label": "Fold or unfold", onclick: e => { e.stopPropagation(); fold([li], !li.classList.contains("folded")); } }, "›"), x.head, h("span.inside", {}, inside(x)), x.tail), boughs(x.kids, leaf, inside, d + 1, last));
     li.firstChild.about = x.about; fold([li], who.folded.has(x.id)); return li;
   }));
+}
+/* the columns at the right of a tree of files: the exceptions, when any file has one, and `last`, the lines or
+   the pattern of a file; `held` maps a path to the exceptions of the file */
+function columns(name, held, longest) {
+  const any = held.size > 0, cell = n => any && h("span.held", {}, n ? h("span.num.excused", { title: many(n, "exception") }, kind("exceptions"), num(n)) : "");
+  return { style: `--last:${Math.max(name.length, longest)}ch`, lead: h("div.lead", {}, "File", any && h("span.held", {}, "Exception"), h("span.file", {}, name)),
+    of: (paths, last = "") => [cell(paths.reduce((s, x) => s + (held.get(x)?.length || 0), 0)), h("span.file", {}, last)] };
 }
 /* light the chosen leaf and the way to it */
 function lit(board, el) {
@@ -819,7 +833,7 @@ function splitView(d, now, title) {
   const nested = d.roles.some(r => r.names.some(n => DS[n])), parts = who.parts && nested;
   const trunk = parts && h("div.branch", { role: "button", tabindex: 0, "aria-pressed": "false" }, h("span", {}, kind("design"), h("b", {}, d.name)), now ? h("span.gap", {}, title) : "");
   if (trunk) trunk.about = () => designAbout(d, now?.values);
-  const board = h("div.scheme", {}, parts ? [trunk, treeOf(partTree(d, now?.values), now?.values, found)] : treeOf(folderTree(d, now?.values), now?.values, found)), panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen pattern" });
+  const board = h("div.scheme", {}, h("div.lead", {}, "Pattern", h("span.file", {}, "File")), parts ? [trunk, treeOf(partTree(d, now?.values), now?.values, found)] : treeOf(folderTree(d, now?.values), now?.values, found)), panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen pattern" });
   const show = (name, byHand) => {
     if (byHand != null) who.role = name;
     const p = byName[name], one = found?.[name], n = p.at.length;
@@ -846,18 +860,19 @@ function realView(d, now) {
       known.set(x.id, x); dig(root, dirsOf(path)).own.push(x);
     });
   }));
+  const side = columns("Pattern", new Map(groupBy(D.exceptions.filter(r => [...known.values()].some(x => x.path === r[0])), r => r[0])), Math.max(...names.map(n => n.length)));
   const leaves = x => x.kids ? x.kids.flatMap(leaves) : [x], says = l => many(l.filter(x => x.there).length, "file");
   const inside = n => [...[...n.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([k, m]) => {
     let name = k + "/"; while (!m.own.length && m.dirs.size === 1) { const [[k, one]] = m.dirs; name += k + "/"; m = one; }
     const kids = inside(m);
-    return { id: `real ${d.name} ${m.at}`, label: name, about: () => listAbout("files", m.at, says(kids.flatMap(leaves)), kids), head: h("span.path", {}, kind("files"), name), kids };
+    return { id: `real ${d.name} ${m.at}`, label: name, about: () => listAbout("files", m.at, says(kids.flatMap(leaves)), kids), head: h("span.path", {}, kind("files"), name), tail: side.of(kids.flatMap(leaves).map(x => x.path)), kids };
   }), ...n.own.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name)).map(x => ({ ...x, file: [x] }))];
   const nodes = inside(root), page = "real " + d.name;
   if (!who.opened.has(page)) { /* a long list starts folded */
     who.opened.add(page); const walk = l => l.forEach(x => { if (x.kids) { if (l.length > 1) who.folded.add(x.id); walk(x.kids); } }); if (known.size > 40 && !now) walk(nodes);
   }
-  const board = h("div.scheme.of-files", {}, boughs(nodes, x => h("button.leaf" + (isBad(x.st) ? ".bad" : x.there ? "" : x.st === "allowed" ? ".allowed" : ".off"), { type: "button", "data-real": x.id, "aria-pressed": "false" },
-    leafIcon(""), h("b", {}, gaps(x.path.split("/").pop())), h("small", {}, isBad(x.st) ? `✕ ${x.st}` : x.there ? "" : x.st === "allowed" ? "allowed to be missing" : "not used here"), h("span.file", {}, x.name)), x => {
+  const board = h("div.scheme.of-files", { style: side.style }, side.lead, boughs(nodes, x => h("button.leaf" + (isBad(x.st) ? ".bad" : x.there ? "" : x.st === "allowed" ? ".allowed" : ".off"), { type: "button", "data-real": x.id, "aria-pressed": "false" },
+    leafIcon(""), h("b", {}, gaps(x.path.split("/").pop())), h("small", {}, isBad(x.st) ? `✕ ${x.st}` : x.there ? "" : x.st === "allowed" ? "allowed to be missing" : "not used here"), side.of([x.path], x.name)), x => {
     const l = leaves(x), bad = l.filter(x => isBad(x.st)).length; return [says(l), bad ? h("b.miss", {}, ` ✕ ${num(bad)}`) : ""];
   }));
   const panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen file" }), all = [...board.querySelectorAll(".leaf")];
@@ -947,7 +962,7 @@ function viewDesign(name, arg) {
   if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, file: "", bad: false, top: 0, left: 0 });
   const inside = partOf(d);
   const box = h("div");
-  box.append(headBar(() => box.querySelector(".pane")), h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => h("a.lnk", { href: link("design", x.name) }, x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
+  box.append(headBar(() => box.querySelector(".pane")), h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => named(x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
     source(d));
   const table = d.key.length > 0 && d.copies.length > 0, tab = table && !inTree ? "copies" : who.real && d.copies.length ? "real" : "tree";
   if (d.copies.length) box.append(tabBar([table && ["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length], ["tree", "tree", "Tree", now ? label(now) : null], ["real", "files", "Project Files", now ? label(now) : null]].filter(Boolean), tab, id => { if (id === "copies") inTree = false; else { inTree = inTree || table; who.real = id === "real"; } }));
@@ -1007,18 +1022,18 @@ function fileTree(files, open) {
   const box = h("div.ftree", { style: `--kinds:${KINDS.length}` }), all = files.length <= (open ? 400 : 40);
   const designs = designOrder().map(d => d.name);
   /* a folder names its design patterns and how many copies of each lie in it, a file its own patterns */
-  const named = held => designs.filter(x => held.has(x)).map(x => h("span", { title: held.get(x).size > 1 ? `${many(held.get(x).size, "copy", "copies")} of ${x} in this folder` : "" }, h("a.lnk", { href: link("design", x) }, kind("design"), x), held.get(x).size > 1 && h("b", {}, " ", num(held.get(x).size))));
+  const parts = held => designs.filter(x => held.has(x)).map(x => h("span", { title: held.get(x).size > 1 ? `${many(held.get(x).size, "copy", "copies")} of ${x} in this folder` : "" }, named(x), held.get(x).size > 1 && h("b", {}, " ", num(held.get(x).size))));
   const rows = (node, d) => {
     const out = [];
     [...node.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([name, n]) => {
       while (!n.own.length && n.dirs.size === 1) { const [[k, m]] = n.dirs; name += "/" + k; n = m; }
       const kid = h("div", { hidden: true }), mark = h("i", {}, "›"), turn = h("button.p", { type: "button", "aria-expanded": "false" }, mark, name + "/");
-      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, named(n.in)), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
+      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, parts(n.in)), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
       const flipRow = () => { if (!kid.firstChild) kid.append(...rows(n, d + 1)); kid.hidden = !kid.hidden; turn.setAttribute("aria-expanded", String(!kid.hidden)); mark.textContent = kid.hidden ? "›" : "⌄"; };
       out.push(btn, kid);
       if (all) flipRow();
     });
-    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), [...f.judged].sort((a, b) => !!P[a[0]].system - !!P[b[0]].system).map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, kind(kindOf(P[j[0]].name)), P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
+    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), [...f.judged].sort((a, b) => !!P[a[0]].system - !!P[b[0]].system).map(j => named(P[j[0]].name, undefined, f.path))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
     return out;
   };
   box.append(heads(), ...rows(root, 0));
@@ -1049,18 +1064,18 @@ function projectView(arg = "") {
 }
 function viewValidators() {
   const own = D.validators.filter(v => !v.system), sys = D.validators.filter(v => v.system);
-  const table = list => h("div.tbl", {}, list.map(v => h("div", {}, h("a.nm.lnk", { href: link("validator", v.name) }, v.name), h("span", {}, v.about), h("span.us", {}, usedBy[v.name]?.map(p => h("a.lnk", { href: link("pattern", p.name) }, p.name)) || h("span.muted", {}, "no pattern uses it")))));
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("validator"), "Validators"), h("p", {}, "Small functions that say what a line cannot. On the right: the patterns that ask them.")), own.length ? table(own) : h("p", {}, "The project has none."),
+  const table = list => h("div.tbl", {}, cols("Validator", "What it checks", "Patterns"), list.map(v => h("div", {}, h("span.nm", {}, named(v.name, "validator")), h("span", {}, v.about), h("span.us", {}, usedBy[v.name]?.map(p => named(p.name)) || h("span.muted", {}, "no pattern uses it")))));
+  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("validator"), "Validators"), h("p", {}, "Small functions that say what a line cannot.")), own.length ? table(own) : h("p", {}, "The project has none."),
     sys.length ? h("section.sec", {}, h("h2", {}, "Built into lekalo14"), h("p", {}, "Only the ones this project uses."), table(sys)) : null);
 }
 function viewValidator(name) {
   const v = VS[name]; if (!v) return missing(name);
   const pins = D.exceptions.filter(r => r[1] === name);
-  return h("div", {}, headBar(), h("div.head", {}, h("h1.mono", { style: "font-size:28px" }, kind("validator"), name), h("p", {}, v.about)),
+  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("validator"), nm(name)), h("p", {}, v.about)),
     h("div.two-col", {}, h("div.col", {}, h("h2", {}, v.bad.length > 1 ? `It must catch these ${v.bad.length} bad samples` : "It must catch this bad sample"),
       v.bad.map(b => h("div.badf", {}, Object.keys(b.settings).length ? h("p.muted", {}, Object.entries(b.settings).map(([k, t]) => `${k}: ${t}`).join("   ")) : null, b.files.map(([path, text]) => h("div.badf", {}, b.files.length > 1 || path !== "sample.txt" ? h("p", {}, path) : null, h("pre", { tabindex: 0 }, text || "(empty file)")))))),
-    h("div.col", {}, h("section", {}, h("h2", {}, "Patterns that ask it"), h("ul.also", {}, usedBy[name]?.map(p => h("li", {}, h("a.lnk", { href: link("pattern", p.name) }, p.name), h("span.n", {}, many(p.at.length, "file")))) || h("li.muted", {}, "None: it is unused"))),
-      v.helpers.length ? h("section", {}, h("h2", {}, "Helpers it uses"), v.helpers.map(n => h("div.val", {}, h("a", { href: link("helper", n) }, h("span.nm", {}, n)), h("p", {}, HS[n].about)))) : null,
+    h("div.col", {}, h("section", {}, h("h2", {}, "Patterns that ask it"), h("ul.also", {}, usedBy[name]?.map(p => h("li", {}, named(p.name), h("span.n", {}, many(p.at.length, "file")))) || h("li.muted", {}, "None: it is unused"))),
+      v.helpers.length ? h("section", {}, h("h2", {}, "Helpers it uses"), v.helpers.map(n => h("div.val", {}, h("span.nm", {}, named(n, "helper")), h("p", {}, HS[n].about)))) : null,
       pins.length ? h("section", {}, h("h2", {}, many(pins.length, "exception")), pins.map(r => pinRow(r))) : null,
       h("p.muted.mono", { style: "font-size:13px;margin-top:22px;overflow-wrap:anywhere" }, (v.system ? "lekalo14/" : "") + v.source))));
 }
@@ -1069,12 +1084,12 @@ const FAULT = { missing: ["Missing files", "A design pattern needs them. Create 
 const faults = k => D.errors.filter(e => e[0] === k);
 function viewErrors(_, arg) {
   const kinds = Object.keys(FAULT).filter(k => faults(k).length), out = h("div"); let on = kinds.includes(arg) ? arg : "";
-  const group = (list, of, head, row, foot) => h("div.faults", {}, groupBy(list, of).sort((a, b) => b[1].length - a[1].length).map(([name, rows], _, all) => h("details", { open: all.length < 4 }, h("summary", {}, h("span.p", {}, head(name)), h("span.num.errors", {}, num(rows.length))), h("div.tbl.two", {}, rows.map(row), foot?.(name)))));
+  const group = (list, of, head, row, foot, what = "What the file is") => h("div.faults", {}, groupBy(list, of).sort((a, b) => b[1].length - a[1].length).map(([name, rows], _, all) => h("details", { open: all.length < 4 }, h("summary", {}, h("span.p", {}, head(name)), h("span.num.errors", {}, num(rows.length))), h("div.tbl.two", {}, cols("File", what), rows.map(row), foot?.(name)))));
   const copy = whose => { const [name, ...rest] = whose.split(" "), at = rest.join(" · "); return [kind("design"), name, at && [" ", h("span.gap", {}, at)]]; };
   const goTree = whose => { const [name, ...rest] = whose.split(" "); return h("div", {}, h("a.lnk", { href: link("design", name, rest.join(" · ")), onclick: () => { inTree = true; } }, "Show in the tree"), h("span")); };
   const body = { none: () => fileTree(faults("none").map(e => FILE.get(e[1])), false),
-    line: () => group(faults("line"), e => e[3] + "\n" + e[4], k => { const [p, l] = k.split("\n"); return [kind("pattern"), p, " ", h("span.mono", {}, gaps(l))]; }, e => h("div", {}, h("a.nm.lnk", { href: link("pattern", e[3], e[1]) }, `${e[1]}:${e[2]}`), h("span", {}, e[4].split("\n")[1]))),
-    other: () => h("div.tbl.two", {}, faults("other").map(e => h("div", {}, FILE.has(e[1]) ? h("a.nm.lnk", { href: fileLink(e[1]) }, `${e[1]}:${e[2]}`) : h("span.nm", {}, `${e[1]}:${e[2]}`), h("span", {}, e[4])))) };
+    line: () => group(faults("line"), e => e[3] + "\n" + e[4], k => { const [p, l] = k.split("\n"); return [kind("pattern"), p, " ", h("span.mono", {}, gaps(l))]; }, e => h("div", {}, h("a.nm.lnk", { href: link("pattern", e[3], e[1]) }, `${e[1]}:${e[2]}`), h("span", {}, e[4].split("\n")[1])), null, "What to do"),
+    other: () => h("div.tbl.two", {}, cols("File", "What is wrong"), faults("other").map(e => h("div", {}, FILE.has(e[1]) ? h("a.nm.lnk", { href: fileLink(e[1]) }, `${e[1]}:${e[2]}`) : h("span.nm", {}, `${e[1]}:${e[2]}`), h("span", {}, e[4])))) };
   body.missing = body.extra = k => group(faults(k), e => e[3], copy, e => h("div", {}, FILE.has(e[1]) ? h("a.nm.lnk", { href: fileLink(e[1]) }, e[1]) : ghostLink(e[1], e[1]), h("span", {}, e[4])), goTree);
   const keys = kinds.map(k => h("button.btn", { type: "button", onclick: () => { on = on === k ? "" : k; run(); } }, FAULT[k][0], h("b", {}, num(faults(k).length))));
   const run = () => { keys.forEach((b, i) => b.setAttribute("aria-pressed", String(on === kinds[i])));
@@ -1083,23 +1098,25 @@ function viewErrors(_, arg) {
   return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("errors"), "Errors"), h("p", {}, D.errors.length ? `lekalo14 check finds ${many(D.errors.length, "error")}. The same ones stand here.` : "lekalo14 check finds none.")), kinds.length > 1 ? h("div.keys", {}, keys) : "", out);
 }
 function viewExceptions() {
-  const part = (rows, title) => groupBy(rows, r => r[1]).map(([rule, list]) => h("section.sec", { style: "margin-top:26px" }, h("h2.brk", {}, VS[rule] ? h("a.mono.lnk", { href: link("validator", rule) }, rule) : h("span.mono", {}, gaps(rule))), h("p", {}, `${title}: ${many(list.length, "file")}`),
-      h("div.tbl.two", {}, list.map(([path, , why]) => h("div", {}, h("a.nm.lnk", { href: fileLink(path, rulePattern(path, rule)) }, path), h("span", {}, why))))));
+  const part = (rows, title) => groupBy(rows, r => r[1]).map(([rule, list]) => h("section.sec", { style: "margin-top:26px" }, h("h2.brk", {}, VS[rule] ? h("span.mono", {}, named(rule, "validator")) : h("span.mono", {}, gaps(rule))), h("p", {}, `${title}: ${many(list.length, "file")}`),
+      h("div.tbl.two", {}, cols("File", "Reason"), list.map(([path, , why]) => h("div", {}, h("a.nm.lnk", { href: fileLink(path, rulePattern(path, rule)) }, path), h("span", {}, why))))));
   const rulePattern = (path, rule) => P[FILE.get(path)?.judged.find(j => rulesOf(P[j[0]]).has(rule))?.[0]];
   return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("exceptions"), "Exceptions"), h("p", {}, D.exceptions.length ? "Files allowed to break one rule, each with the reason a person wrote." : "The project has none.")), part(D.exceptions, "Allowed"), D.debt.length ? [h("h2.sec", {}, "Debt"), part(D.debt, "Old errors")] : null);
 }
 function viewHelpers() {
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("helper"), "Helpers"), h("p", {}, "Code that several validators share. On the right: the validators that use it.")),
-    D.helpers.length ? h("div.tbl", {}, D.helpers.map(x => h("div", {}, h("a.nm.lnk", { href: link("helper", x.name) }, x.name), h("span", {}, x.about), h("span.us", {}, x.users.length ? x.users.map(v => h("a.lnk", { href: link("validator", v) }, v)) : h("span.muted", {}, "no validator uses it"))))) : h("p", {}, "The project has none."));
+  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("helper"), "Helpers"), h("p", {}, "Code that several validators share.")),
+    D.helpers.length ? h("div.tbl", {}, cols("Helper", "What it gives", "Validators"), D.helpers.map(x => h("div", {}, h("span.nm", {}, named(x.name, "helper")), h("span", {}, x.about), h("span.us", {}, x.users.length ? x.users.map(v => named(v, "validator")) : h("span.muted", {}, "no validator uses it"))))) : h("p", {}, "The project has none."));
 }
 function viewHelper(name) {
   const x = HS[name]; if (!x) return missing(name);
-  return h("div", {}, headBar(), h("div.head", {}, h("h1.mono", { style: "font-size:28px" }, kind("helper"), name), h("p", {}, x.about)),
+  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("helper"), nm(name)), h("p", {}, x.about)),
     h("div.col", {}, h("h2", {}, x.users.length ? "Validators that use it" : "No validator uses it"), x.users.map(v => validatorCard(v)),
       h("p.muted.mono", { style: "font-size:13px;margin-top:22px;overflow-wrap:anywhere" }, x.source)));
 }
 const missing = name => h("div", {}, headBar(), h("div.head", {}, h("h1", {}, "Nothing here"), h("p", {}, `The map has no “${name}”. Choose something in the menu.`)));
 
+/* the names of the columns of a table */
+const cols = (...names) => h("div.cols", {}, names.map(x => h("span", {}, x)));
 /* the largest first; a design pattern never stands below its own part, even when the part has more copies */
 const largest = list => [...list].sort((a, b) => b.at.length - a.at.length);
 function designOrder() {
