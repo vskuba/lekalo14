@@ -984,6 +984,8 @@ const coverOf = f => f.cover ??= (() => {
 /* the design patterns a file is a part of, the outer ones too */
 const DESIGNS_OF = new Map(); D.designs.forEach(d => d.roles.flatMap(deepNames).forEach(n => DESIGNS_OF.set(n, [...(DESIGNS_OF.get(n) || []), d.name])));
 const designsOf = f => f.judged.flatMap(j => DESIGNS_OF.get(P[j[0]].name) || []);
+/* the copies of design patterns a file lies in, as [design pattern, number of the copy] */
+const COPIES_OF = new Map(); D.designs.forEach(d => d.copies.forEach((c, i) => new Set(Object.values(rolesOf(d, c.values)).flatMap(x => x.files)).forEach(path => COPIES_OF.set(path, [...(COPIES_OF.get(path) || []), [d.name, i]]))));
 const total = {}; ALL.forEach(f => tally(total, f));
 const KINDS = Object.keys(COVER).filter(k => k === "none" || total[k]);
 const share = (n, all) => n === all ? "100%" : !n ? "0%" : n / all < .01 ? "<1%" : `${Math.min(99, Math.round(100 * n / all))}%`;
@@ -999,12 +1001,12 @@ const HEADS = { design: "Design", pattern: "Pattern", system: "System", none: "N
 const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Design Patterns and Patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
 /* a folder tree of files; folders with one child are joined */
 function fileTree(files, open) {
-  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Set(n.own.flatMap(designsOf)); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach(x => n.in.add(x)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
+  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Map(); const lies = (name, copies) => { if (!n.in.has(name)) n.in.set(name, new Set()); copies.forEach(i => n.in.get(name).add(i)); }; n.own.forEach(f => { designsOf(f).forEach(x => lies(x, [])); (COPIES_OF.get(f.path) || []).forEach(([x, i]) => lies(x, [i])); }); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach((copies, x) => lies(x, copies)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
   files.forEach(f => dig(root, dirsOf(f.path)).own.push(f)); count(root);
   const box = h("div.ftree", { style: `--kinds:${KINDS.length}` }), all = files.length <= (open ? 400 : 40);
   const designs = designOrder().map(d => d.name);
-  /* a folder names its design patterns, a file its own patterns */
-  const named = held => designs.filter(x => held.has(x)).map(x => h("a.lnk", { href: link("design", x) }, kind("design"), x));
+  /* a folder names its design patterns and how many copies of each lie in it, a file its own patterns */
+  const named = held => designs.filter(x => held.has(x)).map(x => h("span", { title: held.get(x).size > 1 ? `${many(held.get(x).size, "copy", "copies")} of ${x} in this folder` : "" }, h("a.lnk", { href: link("design", x) }, kind("design"), x), held.get(x).size > 1 && h("b", {}, " ", num(held.get(x).size))));
   const rows = (node, d) => {
     const out = [];
     [...node.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([name, n]) => {
