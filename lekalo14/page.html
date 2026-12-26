@@ -1002,6 +1002,7 @@ function fileTree(files, open) {
   files.forEach(f => dig(root, dirsOf(f.path)).own.push(f)); count(root);
   const box = h("div.ftree", { style: `--kinds:${KINDS.length}` }), all = files.length <= (open ? 400 : 40);
   const designs = designOrder().map(d => d.name);
+  /* a folder names its design patterns, a file its own patterns */
   const named = held => designs.filter(x => held.has(x)).map(x => h("a.lnk", { href: link("design", x) }, kind("design"), x));
   const rows = (node, d) => {
     const out = [];
@@ -1013,7 +1014,7 @@ function fileTree(files, open) {
       out.push(btn, kid);
       if (all) flipRow();
     });
-    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), named(new Set(designsOf(f))), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), f.judged.map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, kind(kindOf(P[j[0]].name)), P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
+    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), f.judged.map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, kind(kindOf(P[j[0]].name)), P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
     return out;
   };
   box.append(heads(), ...rows(root, 0));
