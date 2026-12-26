@@ -130,7 +130,7 @@ main:focus{outline:none}
 .branch .kind{margin-right:7px}.branch .either{font-style:italic}
 .leaf{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:0 10px;width:100%;min-height:34px;padding:3px 10px 3px 6px;border:1.5px solid transparent;border-radius:8px;cursor:pointer;font-size:14px;line-height:1.3}
 .leaf b{font-size:15px;overflow-wrap:anywhere}.leaf small{font-size:13px;color:var(--muted);white-space:nowrap}
-.of-files .leaf b{font:600 14px/1.4 var(--mono)}.of-files .leaf .file{flex:0 0 auto;margin-left:auto;font-family:var(--sans)}.leaf .pin-of{display:inline-flex;align-items:center;gap:5px}
+.of-files>.boughs>li+li[data-fold]:not(.folded),.of-files>.boughs>li[data-fold]:not(.folded)+li{border-top:1.5px solid var(--line);margin-top:14px;padding-top:14px}.of-files .leaf b{font:600 14px/1.4 var(--mono)}.of-files .leaf .file{flex:0 0 auto;margin-left:auto;font-family:var(--sans)}.leaf .pin-of{display:inline-flex;align-items:center;gap:5px}
 .leaf .of{color:var(--k-design)}.leaf .of .kind{width:13px;height:13px;margin-right:4px}
 .leaf .file{flex:1 1 0;min-width:0;text-align:right;font:13px/1.4 var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .leaf-ic{width:26px;height:23px;flex:none;color:var(--k-pattern)}.leaf-ic path{fill:color-mix(in srgb,currentColor 22%,transparent);stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}.leaf-ic .behind{fill:none;opacity:.7}
