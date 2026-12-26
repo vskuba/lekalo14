@@ -998,17 +998,19 @@ const HEADS = { design: "Design", pattern: "Pattern", system: "System", none: "N
 const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Design Patterns and Patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
 /* a folder tree of files; folders with one child are joined */
 function fileTree(files, open) {
-  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Set(n.own.flatMap(designsOf)); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach(x => n.in.add(x)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
+  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Set(n.own.flatMap(designsOf)); n.by = new Set(n.own.flatMap(f => f.judged.map(j => j[0]))); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach(x => n.in.add(x)); m.by.forEach(x => n.by.add(x)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
   files.forEach(f => dig(root, dirsOf(f.path)).own.push(f)); count(root);
   const box = h("div.ftree", { style: `--kinds:${KINDS.length}` }), all = files.length <= (open ? 400 : 40);
   const designs = designOrder().map(d => d.name);
   const named = held => designs.filter(x => held.has(x)).map(x => h("a.lnk", { href: link("design", x) }, kind("design"), x));
+  /* the patterns of a folder that no design pattern names already, the system ones last */
+  const alone = held => P.filter((p, i) => held.has(i) && !inDesign.has(p.name)).sort((a, b) => !!a.system - !!b.system).map(p => h("a.lnk", { href: link("pattern", p.name) }, kind(kindOf(p.name)), p.name));
   const rows = (node, d) => {
     const out = [];
     [...node.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([name, n]) => {
       while (!n.own.length && n.dirs.size === 1) { const [[k, m]] = n.dirs; name += "/" + k; n = m; }
       const kid = h("div", { hidden: true }), mark = h("i", {}, "›"), turn = h("button.p", { type: "button", "aria-expanded": "false" }, mark, name + "/");
-      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, named(n.in)), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
+      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, named(n.in), alone(n.by)), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
       const flipRow = () => { if (!kid.firstChild) kid.append(...rows(n, d + 1)); kid.hidden = !kid.hidden; turn.setAttribute("aria-expanded", String(!kid.hidden)); mark.textContent = kid.hidden ? "›" : "⌄"; };
       out.push(btn, kid);
       if (all) flipRow();
