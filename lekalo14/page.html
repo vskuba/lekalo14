@@ -278,7 +278,7 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 /* files and tables */
 .ftree{background:var(--paper);border:1.5px solid var(--hair);border-radius:12px;padding:8px 0;font-size:14px}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:baseline;padding:3px 16px 3px calc(var(--d)*18px + 14px);width:100%;border:0;background:none;text-align:left;border-radius:0}
-button.row{cursor:pointer}
+.dir{cursor:pointer}button.p{all:unset;cursor:pointer}button.p:focus-visible{outline:3px solid var(--thread);outline-offset:2px;border-radius:4px}.dir .q .kind{width:13px;height:13px;margin-right:5px}
 .row:hover{background:var(--soft)}
 .row .p{font:14px/1.6 var(--mono);overflow-wrap:anywhere}
 .row .p i{font-style:normal;display:inline-block;width:16px;color:var(--muted)}
@@ -289,7 +289,7 @@ button.row{cursor:pointer}
 .keys{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.keys .btn{display:inline-flex;align-items:center;gap:9px}.keys .btn[aria-pressed=true]{border-color:var(--thread);background:var(--thread-bg)}.keys small{font-size:13px;opacity:.8}
 .row .q{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 12px;color:var(--muted);font-size:13px}
 .row .q b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.spot{display:grid;place-items:center}div.row.heads{position:sticky;top:0;z-index:2;grid-template-columns:minmax(0,1fr) auto;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 30px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.heads .p{font:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:center;grid-template-columns:minmax(0,1fr) auto auto}button.row{align-items:center}button.row .p{font-weight:700}
+.spot{display:grid;place-items:center}div.row.heads{position:sticky;top:0;z-index:2;grid-template-columns:minmax(0,1fr) auto;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 30px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.heads .p{font:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:center;grid-template-columns:minmax(0,1fr) auto auto}.row.dir .p{font-weight:700}
 .filter{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
 .filter input,.filter select{padding:8px 11px;border-radius:8px;border:1.5px solid var(--line);background:var(--paper);min-width:0;font:inherit;color:inherit}
 .filter input{flex:1 1 260px;max-width:460px}
@@ -329,9 +329,8 @@ button.row{cursor:pointer}
   .tbl>*,.tbl.two>*{grid-template-columns:minmax(0,1fr);gap:2px}
   .row{grid-template-columns:minmax(0,1fr);gap:0;padding-left:calc(var(--d)*12px + 12px)}
   .row .q{justify-content:flex-start;padding-left:16px}
-  button.row{grid-template-columns:minmax(0,1fr) auto}
   .num .kind{display:none}.row .p{display:flex}.row .p i{flex:none}div.row{grid-template-columns:minmax(0,1fr) auto}div.row .q{grid-row:2;grid-column:1/-1}
-  button.row{grid-template-columns:minmax(0,1fr)}.cover{justify-content:start;padding-left:16px;grid-template-columns:repeat(var(--kinds),40px);gap:3px}div.row{grid-template-columns:minmax(0,1fr)}div.row .q{grid-row:auto}.num{font-size:12px}.tabs{flex-wrap:wrap}.tabs button{white-space:nowrap}.cover small,.cover b,.heads{display:none!important}
+  .cover{justify-content:start;padding-left:16px;grid-template-columns:repeat(var(--kinds),40px);gap:3px}div.row{grid-template-columns:minmax(0,1fr)}div.row .q{grid-row:auto}.num{font-size:12px}.tabs{flex-wrap:wrap}.tabs button{white-space:nowrap}.cover small,.cover b,.heads{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -979,6 +978,8 @@ const coverOf = f => f.cover ??= (() => {
   const yes = { design: mine.some(p => inDesign.has(p.name)), pattern: mine.some(p => !p.system), system: mine.some(p => p.system), none: !f.ghost && !mine.length, errors: faulty.has(f.path), excused: excused.has(f.path), cut: f.cut.length > 0 && !f.judged.some(j => inDesign.has(P[j[0]].name) || P[j[0]].lines.length || P[j[0]].validators.length) };
   return Object.keys(COVER).filter(k => yes[k]);
 })();
+/* the design patterns a file is a part of, the outer ones too */
+const DESIGNS_OF = new Map(); D.designs.forEach(d => d.roles.flatMap(deepNames).forEach(n => DESIGNS_OF.set(n, [...(DESIGNS_OF.get(n) || []), d.name])));
 const total = {}; ALL.forEach(f => tally(total, f));
 const KINDS = Object.keys(COVER).filter(k => k === "none" || total[k]);
 const share = (n, all) => n === all ? "100%" : !n ? "0%" : n / all < .01 ? "<1%" : `${Math.min(99, Math.round(100 * n / all))}%`;
@@ -992,16 +993,17 @@ const HEADS = { design: "Design", pattern: "Pattern", system: "System", none: "N
 const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
 /* a folder tree of files; folders with one child are joined */
 function fileTree(files, open) {
-  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
+  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Set(n.own.flatMap(f => f.judged.flatMap(j => DESIGNS_OF.get(P[j[0]].name) || []))); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach(x => n.in.add(x)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
   files.forEach(f => dig(root, dirsOf(f.path)).own.push(f)); count(root);
   const box = h("div.ftree", { style: `--kinds:${KINDS.length}` }), all = files.length <= (open ? 400 : 40);
+  const designs = designOrder().map(d => d.name);
   const rows = (node, d) => {
     const out = [];
     [...node.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([name, n]) => {
       while (!n.own.length && n.dirs.size === 1) { const [[k, m]] = n.dirs; name += "/" + k; n = m; }
-      const kid = h("div", { hidden: true }), mark = h("i", {}, "›");
-      const btn = h("button.row", { style: `--d:${d}`, "aria-expanded": "false", onclick: () => flipRow() }, h("span.p", {}, mark, name + "/"), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
-      const flipRow = () => { if (!kid.firstChild) kid.append(...rows(n, d + 1)); kid.hidden = !kid.hidden; btn.setAttribute("aria-expanded", String(!kid.hidden)); mark.textContent = kid.hidden ? "›" : "⌄"; };
+      const kid = h("div", { hidden: true }), mark = h("i", {}, "›"), turn = h("button.p", { type: "button", "aria-expanded": "false" }, mark, name + "/");
+      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, designs.filter(x => n.in.has(x)).map(x => h("a.lnk", { href: link("design", x) }, kind("design"), x))), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
+      const flipRow = () => { if (!kid.firstChild) kid.append(...rows(n, d + 1)); kid.hidden = !kid.hidden; turn.setAttribute("aria-expanded", String(!kid.hidden)); mark.textContent = kid.hidden ? "›" : "⌄"; };
       out.push(btn, kid);
       if (all) flipRow();
     });
