@@ -332,7 +332,7 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
   .row{grid-template-columns:minmax(0,1fr);gap:0;padding-left:12px}.row .p{padding-left:calc(var(--d,0)*12px)}
   .row .q{justify-content:flex-start;padding-left:16px}
   .num .kind{display:none}.row .p{display:flex}.row .p i{flex:none}div.row{grid-template-columns:minmax(0,1fr) auto}
-  .cover{justify-content:start;padding-left:16px;grid-template-columns:repeat(var(--kinds),40px);gap:3px}div.row{grid-template-columns:minmax(0,1fr)}div.row .q{grid-row:auto;padding-left:calc(var(--d,0)*12px + 16px)}.row .q a{white-space:normal}.num{font-size:12px}.tabs{flex-wrap:wrap}.tabs button{white-space:nowrap}.cover small,.cover b,.heads{display:none!important}
+  .cover{justify-content:start;padding-left:16px;grid-template-columns:repeat(var(--kinds),40px);gap:3px}div.row{grid-template-columns:minmax(0,1fr)}div.row .q{grid-row:auto;padding-left:calc(var(--d,0)*12px + 16px)}.row .q a{white-space:normal}.spot{min-height:0}.num{font-size:12px}.tabs{flex-wrap:wrap}.tabs button{white-space:nowrap}.cover small,.cover b,.heads{display:none!important}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -982,6 +982,7 @@ const coverOf = f => f.cover ??= (() => {
 })();
 /* the design patterns a file is a part of, the outer ones too */
 const DESIGNS_OF = new Map(); D.designs.forEach(d => d.roles.flatMap(deepNames).forEach(n => DESIGNS_OF.set(n, [...(DESIGNS_OF.get(n) || []), d.name])));
+const designsOf = f => f.judged.flatMap(j => DESIGNS_OF.get(P[j[0]].name) || []);
 const total = {}; ALL.forEach(f => tally(total, f));
 const KINDS = Object.keys(COVER).filter(k => k === "none" || total[k]);
 const share = (n, all) => n === all ? "100%" : !n ? "0%" : n / all < .01 ? "<1%" : `${Math.min(99, Math.round(100 * n / all))}%`;
@@ -990,26 +991,29 @@ const lacking = new Set(ALL.filter(f => has(f, "none") || has(f, "errors")).flat
 /* one brick for every kind, with the number of its files; a check when the whole folder is covered */
 const bricks = (c, at) => KINDS.map(k => k === "none" && !lacking.has(at) ? h("span.num.whole", { role: "img", "aria-label": "Every file is covered, no error", title: "Every file is covered, no error" }, "✓")
   : h("span.num" + (c[k] ? "." + k : ""), { title: c[k] ? `${COVER[k][0]}: ${num(c[k])}` : "" }, c[k] ? [kind(COVER[k][1]), num(c[k])] : ""));
+/* what the row of a file says by the names of its patterns, so it has no mark of its own */
+const NAMED = ["design", "pattern", "system"];
 /* the names of the columns above the bricks */
 const HEADS = { design: "Design", pattern: "Pattern", system: "System", none: "Not covered", errors: "Error", excused: "Exception", cut: "Let go" };
-const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Design patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
+const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Patterns and Design Patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
 /* a folder tree of files; folders with one child are joined */
 function fileTree(files, open) {
-  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Set(n.own.flatMap(f => f.judged.flatMap(j => DESIGNS_OF.get(P[j[0]].name) || []))); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach(x => n.in.add(x)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
+  const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Set(n.own.flatMap(designsOf)); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach(x => n.in.add(x)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
   files.forEach(f => dig(root, dirsOf(f.path)).own.push(f)); count(root);
   const box = h("div.ftree", { style: `--kinds:${KINDS.length}` }), all = files.length <= (open ? 400 : 40);
   const designs = designOrder().map(d => d.name);
+  const named = held => designs.filter(x => held.has(x)).map(x => h("a.lnk", { href: link("design", x) }, kind("design"), x));
   const rows = (node, d) => {
     const out = [];
     [...node.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([name, n]) => {
       while (!n.own.length && n.dirs.size === 1) { const [[k, m]] = n.dirs; name += "/" + k; n = m; }
       const kid = h("div", { hidden: true }), mark = h("i", {}, "›"), turn = h("button.p", { type: "button", "aria-expanded": "false" }, mark, name + "/");
-      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, designs.filter(x => n.in.has(x)).map(x => h("a.lnk", { href: link("design", x) }, kind("design"), x))), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
+      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, named(n.in)), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
       const flipRow = () => { if (!kid.firstChild) kid.append(...rows(n, d + 1)); kid.hidden = !kid.hidden; turn.setAttribute("aria-expanded", String(!kid.hidden)); mark.textContent = kid.hidden ? "›" : "⌄"; };
       out.push(btn, kid);
       if (all) flipRow();
     });
-    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), f.judged.map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, kind(kindOf(P[j[0]].name)), P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
+    node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), named(new Set(designsOf(f))), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), f.judged.map(j => h("a.lnk", { href: link("pattern", P[j[0]].name, f.path) }, kind(kindOf(P[j[0]].name)), P[j[0]].name))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
     return out;
   };
   box.append(heads(), ...rows(root, 0));
