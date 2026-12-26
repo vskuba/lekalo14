@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 650" width="360" height="650" role="img" aria-label="A design pattern inside another: feature contains screen, rules, rules_test and action; action contains endpoint and schema, with the files of each.">
+<text x="180" y="32" text-anchor="middle" xml:space="preserve" style="font:700 22px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">A design pattern may</text>
+<text x="180" y="67" text-anchor="middle" xml:space="preserve" style="font:700 22px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">stand inside another one</text>
+<text x="180" y="99" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">The whole architecture is one tree.</text>
+<rect x="18" y="108" width="324" height="520" rx="14" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.5;"/>
+<text x="34" y="138" text-anchor="start" xml:space="preserve" style="font:700 17px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#FF9F1C">feature</text>
+<text x="110" y="138" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">One feature of the shop</text>
+<text x="34" y="170" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">screen?</text>
+<text x="34" y="190" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#B0BBD1">shop/{feature}/screen.py</text>
+<text x="34" y="222" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">rules</text>
+<text x="34" y="242" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#B0BBD1">shop/{feature}/rules.py</text>
+<text x="34" y="274" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">feature_test</text>
+<text x="34" y="294" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#B0BBD1">shop/{feature}/rules_test.py</text>
+<text x="34" y="326" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#FF9F1C">action+</text>
+<path d="M110 322L110 338" style="fill:none;stroke:#FF9F1C;stroke-width:2.0;stroke-linecap:round"/>
+<path d="M-8 -5.5L0 0L-8 5.5" transform="translate(110 338) rotate(90)" style="fill:none;stroke:#FF9F1C;stroke-width:2.0;stroke-linecap:round;stroke-linejoin:round"/>
+<rect x="34" y="342" width="292" height="252" rx="12" style="fill:#1D2538;stroke:#7484A5;stroke-width:1.5;"/>
+<text x="50" y="372" text-anchor="start" xml:space="preserve" style="font:700 17px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#FF9F1C">action</text>
+<text x="126" y="372" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">One action of the API</text>
+<text x="50" y="404" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">endpoint</text>
+<text x="50" y="424" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#B0BBD1">shop/{feature}/api/</text>
+<text x="50" y="444" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#B0BBD1">{action}_endpoint.py</text>
+<text x="50" y="476" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">schema</text>
+<text x="50" y="496" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#B0BBD1">shop/{feature}/api/</text>
+<text x="50" y="516" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#B0BBD1">{action}_schema.py</text>
+</svg>

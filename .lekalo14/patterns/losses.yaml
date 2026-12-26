@@ -1,0 +1,31 @@
+# The rules of the lock: what makes a description softer.
+# A new part of the format is a new file here and its test, never a longer function.
+loss_rules:
+  description: Asks every rule of the lock what the change lost
+  files: "lekalo14/losses/__init__.py"
+  code:
+    contain: ["from . import (*", "RULES = (*", "def find_losses(change: Change) -> list[Loss]:"]
+
+loss_base:
+  description: One loss and the change a rule judges
+  files: "lekalo14/losses/base.py"
+  code:
+    contain: ["class Loss:", "class Change:"]
+    not_contain: ["from . import*", "from .. import*"]
+  validators: [one_statement, public_docstrings]
+
+loss_rule:
+  description: One rule of the lock, it answers with everything that became softer
+  files: "lekalo14/losses/{rule}.py"
+  except: ["lekalo14/losses/__init__.py", "lekalo14/losses/base.py"]
+  code:
+    contain: ["GUARDS = (*", "def loss(change: Change) -> list[Loss]:"]
+    not_contain: ["from . import*", "from ..ratchet import*"]
+  validators: [one_statement, public_docstrings]
+
+loss_test:
+  description: A test that loses the check and hears about it
+  files: "tests/test_loss_{rule}.py"
+  code:
+    contain: ["def test_*(softer):"]
+  validators: [one_statement, public_docstrings]

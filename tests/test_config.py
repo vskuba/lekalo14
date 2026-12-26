@@ -1,6 +1,5 @@
 """config_read: safe text YAML, four places, old spelling messages, validators and helpers."""
 import subprocess
-from pathlib import Path
 
 from lekalo14.config import config_read
 

@@ -1,9 +1,10 @@
 """What init proposes for a project: groups, lines, files and the test."""
 import yaml
 
-from lekalo14.propose import TEST_FILE, propose_files
-from lekalo14.propose_groups import propose_groups
-from lekalo14.propose_lines import propose_lines, propose_model
+from lekalo14.propose import propose_files
+from lekalo14.drafts import propose_model
+from lekalo14.drafts.groups import propose_groups
+from lekalo14.drafts.sources import propose_lines
 
 
 def test_groups_repeat_the_folder_name_as_one_gap():

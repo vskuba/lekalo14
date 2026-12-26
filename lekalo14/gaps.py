@@ -70,7 +70,7 @@ def gaps_bind(gap: Gaps, names: tuple[tuple[str, str], ...]) -> Gaps:
     """The line with the names its file already has: the same name is the same text."""
     known = dict(names)
     raw = GAP.sub(lambda one: known.get((one[1] or '').rstrip('?'), one[0]), gap.raw)
-    return gap if raw == gap.raw else gaps_line(raw)
+    return gap if raw == gap.raw else gaps_line(raw.strip())
 
 
 def _gaps_compile(raw: str, name: str, star: str) -> Gaps:

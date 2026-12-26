@@ -1,4 +1,4 @@
-"""README drawings: they are present, plain and shown through the one img fallback."""
+"""README drawings: they are present, plain and shown through one img, the dark one."""
 import re
 import subprocess
 import sys
@@ -47,7 +47,96 @@ IMAGES = (
     "stopped-rule-light.svg",
     "stopped-rule-phone-dark.svg",
     "stopped-rule-phone-light.svg",
+    "design-files-dark.svg",
+    "design-files-light.svg",
+    "design-files-phone-dark.svg",
+    "design-files-phone-light.svg",
+    "design-kind-dark.svg",
+    "design-kind-light.svg",
+    "design-kind-phone-dark.svg",
+    "design-kind-phone-light.svg",
+    "design-nested-dark.svg",
+    "design-nested-light.svg",
+    "design-nested-phone-dark.svg",
+    "design-nested-phone-light.svg",
+    "analyzer-dark.svg",
+    "analyzer-light.svg",
+    "analyzer-phone-dark.svg",
+    "analyzer-phone-light.svg",
 )
+
+
+def _without_code(text):
+    """The prose of a Markdown page, with fenced and inline code removed."""
+    lines = []
+    fence = False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            fence = not fence
+            lines.append("")
+        elif fence:
+            lines.append("")
+        else:
+            lines.append(re.sub(r"`[^`]*`", "", line))
+    return "\n".join(lines)
+
+
+def _slug(heading):
+    """The anchor GitHub gives a heading: lower case, words joined by minus signs."""
+    text = re.sub(r"<[^>]+>", "", heading).strip().lower()
+    text = re.sub(r"[^\w\s-]", "", text)
+    text = re.sub(r"\s", "-", text)
+    return re.sub(r"-+", "-", text).strip("-")
+
+
+def _headings(text):
+    """Every heading anchor of a Markdown page, duplicates counted as GitHub does."""
+    found, seen = set(), {}
+    for line in _without_code(text).splitlines():
+        match = re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not match:
+            continue
+        slug = _slug(match.group(1))
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        found.add(slug if not count else f"{slug}-{count}")
+    return found
+
+
+def _markdown_targets(text):
+    """Every inline Markdown link and image in the prose."""
+    return re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", _without_code(text))
+
+
+def _html_addresses(text):
+    """Every address of an img or a source in the page."""
+    return re.findall(r'<(?:img|source)\b[^>]*?\b(?:src|srcset)="([^"]+)"', text)
+
+
+def _check_link(root, page, target):
+    """One link names an existing file, and an anchor names an existing heading."""
+    target = target.strip()
+    if target.startswith(("http://", "https://")):
+        raw = "https://raw.githubusercontent.com/vskuba/lekalo14/master/"
+        blob = "https://github.com/vskuba/lekalo14/blob/master/"
+        if target.startswith(raw):
+            path, anchor = root / target[len(raw):], None
+        elif target.startswith(blob):
+            rest = target[len(blob):]
+            name, _mark, anchor = rest.partition("#")
+            path = root / name
+        elif target.startswith("https://github.com/vskuba/lekalo14#"):
+            path, anchor = root / "README.md", target.split("#", 1)[1]
+        elif target in ("https://github.com/vskuba/lekalo14", "https://github.com/vskuba/lekalo14/"):
+            path, anchor = root / "README.md", None
+        else:
+            raise AssertionError(f"a link outside the repository in {page.name}: {target}")
+    else:
+        name, _mark, anchor = target.partition("#")
+        path = (page.parent / name).resolve() if name else page
+    assert path.is_file(), (page.name, target, path)
+    if anchor:
+        assert anchor in _headings(path.read_text(encoding="utf-8")), (page.name, target, anchor)
 
 
 def test_readme_drawings_are_present_and_plain():
@@ -64,13 +153,18 @@ def test_readme_drawings_are_present_and_plain():
 
 
 def test_readme_shows_absolute_picture_addresses():
-    """PyPI has no relative pictures; the img fallback itself is absolute."""
+    """PyPI has no relative pictures; the README shows the dark web picture only."""
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
     base = "https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/"
     for name in IMAGES:
+        # the drawing of a nested pattern stands in docs/design_patterns.md, here is the real map
+        shown = name.endswith("-dark.svg") and "-phone-" not in name and "nested" not in name
+        assert (f"{base}{name}" in readme) is shown, name
+    for name in ("map-whole-project.png", "analyzer-proposed.svg", "analyzer-described.svg"):
         assert f"{base}{name}" in readme, name
-    assert "<picture>" in readme
+    assert "img/design-nested-dark.svg" in (root / "docs/design_patterns.md").read_text(encoding="utf-8")
+    assert "<picture>" not in readme
     assert "<img " in readme
     assert 'alt="Every file is cut from a pattern.' in readme
     assert "pip install lekalo14\n" in readme
@@ -93,11 +187,38 @@ def test_readme_pictures_parse_with_src_width_and_alt_only():
         assert (root / "docs" / "img" / name).is_file(), name
 
 
-def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
-    """The examples of check with errors and of map are what lekalo14 says about such a project."""
+def test_the_menu_anchors_of_the_readme_exist():
+    """Every anchor the menu and the text use names a heading of the README."""
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    headings = _headings(readme)
+    anchors = set()
+    for target in _markdown_targets(readme):
+        if target.startswith("#"):
+            anchors.add(target[1:])
+        elif target.startswith("https://github.com/vskuba/lekalo14#"):
+            anchors.add(target.split("#", 1)[1])
+    assert anchors, "no anchors in the README"
+    assert anchors <= headings, sorted(anchors - headings)
+
+
+def test_every_readme_and_docs_link_opens_a_file_or_heading():
+    """A relative or absolute link of the README and the docs is not broken."""
+    root = Path(__file__).resolve().parents[1]
+    pages = [root / "README.md", *sorted((root / "docs").glob("*.md"))]
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        targets = _markdown_targets(text) + _html_addresses(text)
+        for target in targets:
+            _check_link(root, page, target)
+
+
+def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
+    """The check output moved to the guide and the map output it shows are real."""
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    guide = (root / "docs/guide.md").read_text(encoding="utf-8")
     patterns = re.search(r"```yaml\n(python_file:\n.*?)```", readme, re.S).group(1)
-    shown = re.search(r"```yaml\n( *ERRORS.*?)\n *```", readme, re.S).group(1)
+    shown = re.search(r"```yaml\n( *ERRORS.*?)\n *```", guide, re.S).group(1)
     files = {
         ".lekalo14/project.yaml": "format: 1\n",
         ".lekalo14/patterns.yaml": patterns,
@@ -126,7 +247,7 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
     answer = re.sub(r"since [0-9a-f]{12}", "since 199b32fbcb89", answer)
     assert [line.strip() for line in shown.splitlines()] == [
         line.strip() for line in answer.splitlines()], done.stdout
-    asked = re.search(r"```yaml\n\$ lekalo14 map (\S+)\n(.*?)```", readme, re.S)
+    asked = re.search(r"```text\nlekalo14 map (\S+)\n\n(.*?)```", guide, re.S)
     told = subprocess.run(
         [sys.executable, "-P", "-c", "from lekalo14.cli import main; raise SystemExit(main())",
          "map", asked.group(1)], cwd=tmp_path, capture_output=True, text=True, check=False)
@@ -134,34 +255,24 @@ def test_the_answers_in_the_readme_are_the_real_ones(tmp_path):
 
 
 def test_the_architecture_of_the_readme_answers_as_shown(tmp_path):
-    """The plan, the first file of a new project and the errors of an old one are real."""
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    part = readme.split("## Give your project an architecture")[1]
-    patterns, designs, plan, new, old = re.findall(r"```yaml\n(.*?)```", part, re.S)[:5]
-    whole = ["cart/screen", "cart/rules", "cart/rules_test", "cart/api/add_endpoint", "cart/api/add_schema"]
-    wrong = ["cart/screen", "cart_rules", "cart/rules_test", "cart/api/add_endpoint", "helpers/add_schema"]
-    for name, files, first, shown in (("new", whole, "search/screen", new), ("old", wrong, None, old)):
-        root = tmp_path / name
-        texts = {".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": patterns,
-                 ".lekalo14/design_patterns.yaml": designs, **{f"shop/{one}.py": "x = 1\n" for one in files}}
-        for path, text in texts.items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text, encoding="utf-8")
-        git = ["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@example.com"]
-        for words in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
-            subprocess.run(git + words, check=True)
-        if first:
-            (root / "shop/search").mkdir()
-            (root / f"shop/{first}.py").write_text("x = 1\n", encoding="utf-8")
-        assert _said(root, "map", "feature") == plan
-        answer = re.sub(r"[\d.]+ s\b", "0.1 s", _said(root, "check", "."))
-        assert re.sub(r"since \w+", "", answer) == re.sub(r"since \w+", "", shown)
+    """The plan shown in the README is what map feature says for the page examples."""
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    page = (root / "docs/design_patterns.md").read_text(encoding="utf-8")
+    plan = re.search(r"## Give your project an architecture\n.*?```yaml\n(.*?)```", readme, re.S).group(1)
+    patterns, designs = re.findall(r"```yaml\n(.*?)```", page, re.S)[:2]
+    for path, text in {".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": patterns,
+                       ".lekalo14/design_patterns.yaml": designs}.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text, encoding="utf-8")
+    assert _said(tmp_path, "map", "feature") == plan
 
 
 def test_the_page_of_design_patterns_answers_as_shown(tmp_path):
-    """Its example is run: the plan, a new feature, half an action, a softer rule and an exception."""
+    """Its example is run: the plan, new and old projects, half an action, a softer rule and an exception."""
     page = (Path(__file__).resolve().parents[1] / "docs/design_patterns.md").read_text(encoding="utf-8")
-    patterns, designs, plan, new, half, lost, wait, _several = re.findall(r"```yaml\n(.*?)```", page, re.S)
+    patterns, designs, plan, new, half, old, lost, wait, _several = re.findall(
+        r"```yaml\n(.*?)```", page, re.S)
     texts = {".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": patterns,
              ".lekalo14/design_patterns.yaml": designs,
              **{f"shop/cart/{one}.py": "x = 1\n" for one in
@@ -185,6 +296,19 @@ def test_the_page_of_design_patterns_answers_as_shown(tmp_path):
     (tmp_path / ".lekalo14/design_patterns.yaml").write_text(
         designs.replace("- feature_test", "- feature_test?"), encoding="utf-8")
     assert lost in _said(tmp_path, "check", ".")
+    wrong_root = tmp_path / "old"
+    wrong = ["cart/screen", "cart_rules", "cart/rules_test", "cart/api/add_endpoint", "helpers/add_schema"]
+    texts = {".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": patterns,
+             ".lekalo14/design_patterns.yaml": designs,
+             **{f"shop/{one}.py": "x = 1\n" for one in wrong}}
+    for path, text in texts.items():
+        (wrong_root / path).parent.mkdir(parents=True, exist_ok=True)
+        (wrong_root / path).write_text(text, encoding="utf-8")
+    git = ["git", "-C", str(wrong_root), "-c", "user.name=a", "-c", "user.email=a@example.com"]
+    for words in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
+        subprocess.run(git + words, check=True)
+    answer = re.sub(r"[\d.]+ s\b", "0.1 s", _said(wrong_root, "check", "."))
+    assert re.sub(r"since \w+", "", answer) == re.sub(r"since \w+", "", old)
 
 
 def _said(root, *words):

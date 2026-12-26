@@ -4,6 +4,8 @@ A pattern of `.lekalo14/patterns.yaml` speaks about one file: where it lies, how
 what stands in it. It cannot notice a file that is **not there**. A design pattern can: it says
 which files make one whole thing, and how many of each.
 
+<img src="img/design-files-dark.svg" width="100%" alt="A pattern looks at one file and cannot notice a file that is not there. A design pattern says which files make one whole thing: one pattern, one file with a tick, against the folder channels/sms/ with settings.py, sender.py, webhook.py and a missing template.">
+
 It gives three things: the first file of a new thing names all the others, no needed file
 disappears quietly, and the whole architecture is a short list a person or an AI can read.
 
@@ -50,13 +52,25 @@ feature:
 ```
 
 A design pattern has a `description`, a `kind` and a list `patterns`, nothing else. `lekalo14 init`
-writes this file with an example in comments.
+writes this file with an example in comments. Write the two files, then run
+`lekalo14 check`: with no files yet it passes, and the first file you write names
+all the others. A live one is
+[ours](../.lekalo14/design_patterns.yaml): every picture on this page is drawn four times,
+for two themes and two widths.
 
-`kind` says which known pattern this is, for example `registry`, `adapter` or `strategy`, so that
-a new person or an AI knows how it is meant to work. The field is
-required, and its value is strictly one constant of [the list](design_pattern_kinds.md), where each one has its
-purpose and its book. The rare pattern of your own has the kind `custom`.
-The check knows only the word: whether the code really is an adapter, no exact check can say.
+`kind` says which known pattern this is. It is required, and its value is strictly one constant
+of [the list](design_pattern_kinds.md), where each one has its purpose and its book. The list
+has 147 kinds: 146 known patterns from the books (Gang of Four, Fowler, Enterprise Integration
+Patterns, POSA, Domain-Driven Design and the others named there) and `custom`. A word outside
+the list is an error. `custom` exists for the rare set that follows none, and then the
+description must say what it is for.
+
+That is why the list is closed. A person or an AI that reads `kind: adapter` knows at once how
+the files work together and can look the name up. Your own set is fitted to a known standard,
+not the other way round. The check knows only the word: whether the code really is an adapter,
+no exact check can say.
+
+<img src="img/design-kind-dark.svg" width="100%" alt="Your files sender, template and webhook, the line kind: adapter in the middle, and the known pattern Adapter: turns one interface into the one the caller expects, from GoF, at the right.">
 
 ## 2. How many files
 
@@ -89,6 +103,8 @@ feature: One feature of the shop
     schema      shop/{feature}/api/{action}_schema.py
 ```
 
+<img src="img/design-nested-dark.svg" width="100%" alt="A design pattern inside another: feature contains screen, rules, rules_test and action; action contains endpoint and schema, with the files of each.">
+
 `lekalo14 map` without a name lists the design patterns of the project.
 
 ## 4. Copies
@@ -99,6 +115,20 @@ holds the gap `{feature}`, so `cart` and `search` are two copies, each with file
 
 A copy begins with its first file. No file, no demand. When the patterns have no common gap,
 the whole project is one copy.
+
+For the `channel` example of the [contract](contract.md), 2.5, with
+`channels/{channel}/...` in the files of its five patterns, `lekalo14 map channel` shows the
+whole set before the first file is written:
+
+```text
+channel: One way to reach a person
+  adapter, a known pattern: turns one interface into the one the caller expects
+  sender      channels/{channel}/sender.py
+  template+   channels/{channel}/{name}_template.py
+  webhook     channels/{channel}/webhook.py
+  or polling  channels/{channel}/polling.py
+  settings?   channels/{channel}/settings.py
+```
 
 ## 5. What the check says
 
@@ -129,6 +159,26 @@ feature cart, create this file in shop/cart/api/:
 
 One file too many is an error at that file, and it says which one stands there already.
 All errors are shown at once, grouped by copy.
+
+An old project already has files that fit no design pattern. The check names each file and the
+nearest pattern it could belong to:
+
+```yaml
+ERRORS  4 in 4 files; 8 files, 3 patterns, 0 validators, 0.1 s
+lock    5 rules, 0 lost, 0 added since 96b6b7f2f146
+
+shop/cart_rules.py:1  files: expected a pattern; nearest is 'endpoint' ('api' is missing). Fix: add a pattern, or widen the nearest one
+shop/helpers/add_schema.py:1  files: expected a pattern; nearest is 'endpoint' ('{action}_endpoint.py' is missing). Fix: add a pattern, or widen the nearest one
+
+feature cart, create these files in shop/cart/:
+    api/add_schema.py  The fields of the request and of the answer
+    rules.py           The decisions of the feature, without the network
+```
+
+The AI repairs them one by one, and the list gets shorter. What has to wait, a person writes
+into `.lekalo14/exceptions.yaml` with the reason (section 7). In both cases the AI does not
+guess: it sees the error, and the error says what to build. The lock keeps the architecture
+afterwards.
 
 ## 6. The lock
 
@@ -172,9 +222,10 @@ import:
 
 ## 9. What it does not do
 
-A design pattern does not look inside the files. A line that must stand in one is a `contain`
-of its pattern. Which class calls which, and whether the code is right, is the work of the
-tests of the project.
+lekalo14 looks after the architecture: the place, the name and the whole set of files. What the
+code inside does is the work of your tests. A design pattern does not look inside the files. A
+line that must stand in one is a `contain` of its pattern. Which class calls which, and whether
+the code is right, is the work of the tests of the project.
 
 The exact rules are in the [contract](contract.md), 2.5; the attempts to get past them in
 [attacks](attacks.md), rows 35 and 36.

@@ -1,6 +1,5 @@
 """Changed rules and what a person sees of them: before, after, files to fix."""
 import os
-import re
 import subprocess
 from pathlib import Path
 

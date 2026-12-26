@@ -14,7 +14,7 @@ validators and helpers; the command writes the debt.
 
 | File | What it holds |
 |---|---|
-| `.lekalo14/project.yaml` | the format number, the profile and the ignored paths |
+| `.lekalo14/project.yaml` | the format number, the profile, the validator timeout and the ignored paths |
 | `.lekalo14/patterns.yaml` | the patterns, and/or the `import` list; `import` may stand anywhere, examples put it at the top |
 | `.lekalo14/<path>.yaml` | patterns imported by `patterns.yaml` from anywhere inside `.lekalo14/`, or the old split form `patterns/<topic>.yaml` when there is no `patterns.yaml` |
 | `.lekalo14/design_patterns.yaml` | the design patterns: which patterns stand together, see 2.5; may have an `import` list too |
@@ -29,7 +29,19 @@ validators and helpers; the command writes the debt.
 when it passes about 150 lines; one of the two forms, not both. Any other file is an error. The system folder inside the
 package is the same shape, and it is read by the same code: first the system configuration
 is checked against the project's `.lekalo14/`, before any project file or git history is
-touched, then the project's patterns run. System patterns run first and every matching
+touched, then the project's patterns run.
+
+`project.yaml` holds only `format`, `profile`, `timeout` and `ignore`. `timeout` is how
+long one validator child may run, in seconds: 60 by default. `ignore` lists the paths
+the check does not read, each with a reason:
+
+```yaml
+ignore:
+  - files: "vendor/**"
+    description: third-party code, checked by its own tests
+```
+
+System patterns run first and every matching
 pattern is judged; a project `ignore` or `except` never takes a system error away. A symbolic link anywhere in
 `.lekalo14/` is an error, both in the present tree and in the base description. There is no `checks.py`,
 no `links.yaml`, no `read.yaml` and no `allowed.yaml`; the package does not check links
@@ -62,7 +74,7 @@ reader returns each pattern with its real file and line, so errors, `map`, `--pr
 lost rules and BEFORE/AFTER all name the imported file.
 
 The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An
-unknown or repeated key, an empty value, an anchor or a tag is an error with file and line.
+unknown or repeated key, an empty value, an anchor, a tag or a second description after `---` is an error with file and line.
 A comment stands on a line of its own: in `contain: # *` YAML takes the line for a comment
 and the requirement would vanish in silence, so a `#` after a value outside quotes is an
 error, and where quotes are missing the error says so; after a closed `[list]` nothing can
@@ -127,8 +139,9 @@ answer needs the places.
 ### 2.1 System patterns
 
 The package ships its own patterns in `lekalo14/.lekalo14/patterns.yaml`, read by the same
-reader as a project: `lekalo` (the `.lekalo14/**/*.yaml` files), `lekalo_test`, `package`,
-`repository`, `validator` and `helper`. They are gathered into one pattern list ahead of
+reader as a project: `lekalo` (the `.lekalo14/**/*.yaml` files), `lekalo_map` (the
+`.lekalo14/map.html` page and its `.gitignore`), `lekalo_test`, `package`, `repository`,
+`validator` and `helper`. They are gathered into one pattern list ahead of
 the project's patterns, and every matching pattern is judged, system first. A project
 pattern adds its demands to a system pattern; it never takes one away. The `validator` and
 `helper` patterns are the naming rules: a validator is
@@ -148,7 +161,7 @@ scanner. Python uses `tokenize` and `ast`.
 |---|---|---|
 | Python | `.py`, `python` in `#!` | `comment`, `code`, `text`, `anywhere` |
 | PHP | `.php`, `php` in `#!` | `comment`, `code`, `text`, `anywhere` |
-| JavaScript, TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx` | `comment`, `code`, `text`, `anywhere` |
+| JavaScript, TypeScript | `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `node` in `#!` | `comment`, `code`, `text`, `anywhere` |
 | CSS | `.css` | `comment`, `code`, `text`, `anywhere` |
 | shell | `.sh`, `.bash`, `.zsh`, `sh`/`bash`/`zsh` in `#!` | `comment`, `code`, `text`, `anywhere` |
 | SQL | `.sql` | `comment`, `code`, `text`, `anywhere` |
@@ -294,7 +307,7 @@ validator line and a Fix; a refused file access says exactly `a validator only j
 text; read another file of the project with file.open(path)`. Threads are refused too:
 creating one needs a process system call that the filter does not allow. A validator
 may loop until the configured timeout; the parent then kills its child and reports one
-timeout error. Its address space is limited to 1 GiB.
+timeout error. It may use 1 GiB more address space than it inherited.
 
 A validator or helper may import its project helpers through the private relative package,
 the two package modules the `file` object already uses (`lekalo14.view` and
@@ -642,10 +655,10 @@ any `only`.
 
 | Command | What it does |
 |---|---|
-| `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing. It ends `patterns.yaml` with a commented deploy pattern, naming a real project file when one already has `lekalo14 check` in its code, and writes `design_patterns.yaml` with an example in comments |
-| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times to stderr. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--deploy <command>` with `--base`: the command the person copies when the deploy stops; refused without `--base`. `--pay`: removes paid debt from the record |
+| `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing; with `--upgrade` it only says the newest format is in use. It ends `patterns.yaml` with a commented deploy pattern, naming a real project file when one already has `lekalo14 check` in its code, and writes `design_patterns.yaml` with an example in comments |
+| `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times after the statistics. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--deploy <command>` with `--base`: the command the person copies when the deploy stops; refused without `--base`. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path or design pattern]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper; for the name of a design pattern: the tree of everything inside it with the paths |
-| `lekalo14 map --html [folder]` | writes the map of the whole project as one page, `.lekalo14/map.html`, over the former one; git does not see it. The check does not use the page |
+| `lekalo14 map --html [folder]` | writes the map of the whole project as one page, `.lekalo14/map.html`, over the former one; git does not see it. The check does not use the page With the package `lekalo14-analyzer` installed the page also holds the Design Pattern Analyzer; the check never uses that package. |
 
 ### 7.1 What init finds out by itself
 
@@ -677,8 +690,6 @@ Nobody writes these files from nothing. `init` proposes, the project corrects.
 | `format` in `project.yaml` (1, 2, 3…) | by which contract these files are written and judged |
 | version of the package | which code runs; every version reads every format from 1 to its own newest |
 
-Format 1 is frozen with package 1.0.0. Until then (0.x) it may still change after trials on
-real projects. Before the freeze there is no older format. An unreadable earlier description
-is an error with `--base` and a warning without it. A newer format than the package knows is
-one clear error: which format is needed and that the package must be updated. It is never
-read by guess.
+Format 1 is frozen with package 1.0.0, so it changes only with a new format number.
+A newer format than the package knows is one clear error: which format is needed and that the
+package must be updated. It is never read by guess.

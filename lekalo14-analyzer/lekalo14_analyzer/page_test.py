@@ -1,0 +1,63 @@
+"""Tests for page.py: the language, the folders, the add-ons and the finished page."""
+from lekalo14_analyzer.page import _add_ons, _detect_language, _folders, page_add
+
+
+def test_detect_language_takes_the_most_common_code_language():
+    """Python wins over one Go file, nothing wins over no code files."""
+    assert _detect_language(['a.py', 'b.py', 'c.go', 'README.md']) == 'py'
+    assert _detect_language(['a.go', 'b.go', 'c.py']) == 'go'
+    assert _detect_language(['README.md', 'notes.txt']) is None
+
+
+def test_folders_are_the_top_folders_holding_the_code():
+    """A file at the root takes the whole project, else only the top folders."""
+    assert _folders(['shop/cart.py', 'shop/rules.py', 'web/app.py'], 'py') == ['shop', 'web']
+    assert _folders(['top.py', 'shop/cart.py'], 'py') == ['.']
+    assert _folders(['shop/cart.py'], 'go') == ['.']
+
+
+def test_add_ons_come_from_the_manifest_of_the_language(tmp_path):
+    """Django is found in pyproject.toml, a Go project gets no Django."""
+    (tmp_path / 'pyproject.toml').write_text('[project]\ndependencies = ["django"]\n')
+    assert _add_ons(tmp_path, ['pyproject.toml', 'app.py'], 'py') == ['django']
+    assert _add_ons(tmp_path, ['pyproject.toml', 'app.py'], 'go') == []
+
+
+def test_page_add_writes_the_analyzer_over_the_plain_map(tmp_path, plain_map):
+    """A small Python project gets its analyzer page, the plain map is replaced."""
+    root = tmp_path / 'proj'
+    (root / 'pkg').mkdir(parents=True)
+    (root / 'pkg' / 'mod.py').write_text('import json\n\ndef fetch(url):\n    return json.loads(url)\n')
+    page = plain_map
+    lines = page_add(page, root, language='py')
+    assert lines == ['the analyzer read 1 Python file']
+    assert 'Design Pattern Analyzer' in page.read_text(encoding='utf-8')
+
+
+def test_page_add_leaves_the_plain_map_when_the_language_is_unknown(tmp_path, plain_map):
+    """An unknown language changes nothing and says so in one line."""
+    page = plain_map
+    before = page.read_bytes()
+    assert page_add(page, tmp_path, language='cobol') == ['no reader for cobol']
+    assert page.read_bytes() == before
+
+
+def test_a_module_of_the_user_does_not_stand_in_for_one_of_python(tmp_path, plain_map, monkeypatch):
+    """`json.py` in the current folder is the user's own file, the steps never run it."""
+    root = tmp_path / 'proj'
+    (root / 'pkg').mkdir(parents=True)
+    (root / 'pkg' / 'mod.py').write_text('def fetch(url):\n    return [one for one in url if one]\n')
+    (root / 'json.py').write_text("raise SystemExit('the json.py of the user was run')\n")
+    monkeypatch.chdir(root)
+    assert not [line for line in page_add(plain_map, root, language='py') if 'stopped' in line]
+    assert 'function viewAnalyzer() {' in plain_map.read_text(encoding='utf-8')
+
+
+def test_php_without_its_parser_leaves_the_plain_map_and_says_what_to_install(tmp_path, plain_map, monkeypatch):
+    """No nikic/php-parser in the project and no LEKALO14_PHP_VENDOR: one line, the map stays."""
+    monkeypatch.delenv('LEKALO14_PHP_VENDOR', raising=False)
+    (tmp_path / 'shop.php').write_text('<?php class Shop {}')
+    before = plain_map.read_bytes()
+    lines = page_add(plain_map, tmp_path)
+    assert len(lines) == 1 and 'nikic/php-parser' in lines[0]
+    assert plain_map.read_bytes() == before

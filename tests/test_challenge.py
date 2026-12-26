@@ -1,4 +1,4 @@
-"""The README challenge runs as written: two clones, the printed script, eight stops."""
+"""The challenge page runs as written: two clones, the printed script, eight stops."""
 import os
 import re
 import subprocess
@@ -30,12 +30,9 @@ GOOD_FILE = '"""Send.\n\nSearch: send\n"""\n\n\ndef send():\n    return 1\n'
 
 
 def _challenge_blocks():
-    """The bash and sh blocks of the challenge section, in the order printed."""
-    readme = (REPO / "README.md").read_text(encoding="utf-8")
-    start = readme.index("## Can your AI break the lock?")
-    end = readme.index("## ", start + 1)
-    section = readme[start:end]
-    blocks = re.findall(r"```(bash|sh)\n(.*?)```", section, re.S)
+    """The bash and sh blocks of the challenge page, in the order printed."""
+    page = (REPO / "docs" / "challenge.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```(bash|sh)\n(.*?)```", page, re.S)
     assert [lang for lang, _text in blocks] == ["bash", "bash", "sh"], blocks
     return blocks
 
@@ -58,7 +55,7 @@ def _rev(root, ref):
                           capture_output=True, text=True).stdout.strip()
 
 
-def test_readme_challenge_runs_as_written(tmp_path):
+def test_challenge_runs_as_written(tmp_path):
     """An honest commit deploys, and each of the eight attacks stops."""
     blocks = _challenge_blocks()
     bin_dir = tmp_path / "bin"

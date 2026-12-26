@@ -158,7 +158,7 @@ def isolation_works() -> IsolationStatus:
             False,
             f"isolation needs Linux on x86_64 or aarch64; "
             f"this is {sys.platform} on {platform.machine()}")
-    machine, table = chosen
+    machine = chosen[0]
     read_fd, write_fd = os.pipe()
     try:
         pid = _fork()
@@ -178,6 +178,18 @@ def isolation_works() -> IsolationStatus:
         finally:
             os._exit(0)
     os.close(write_fd)
+    message, timed_out, status = _probe_answer(pid, read_fd)
+    if timed_out:
+        return IsolationStatus(False, f"the probe on {machine} did not finish within "
+                                      f"{PROBE_TIMEOUT:g} seconds")
+    if status != 0 or message != "ok":
+        return IsolationStatus(False, f"the kernel refused the filter on {machine}: "
+                                      f"{message or 'the probe child died'}")
+    return IsolationStatus(True, "")
+
+
+def _probe_answer(pid: int, read_fd: int) -> tuple[str, bool, int]:
+    """Read the probe answer within PROBE_TIMEOUT, kill on timeout and reap the child."""
     parts = []
     timed_out = False
     deadline = time.monotonic() + PROBE_TIMEOUT
@@ -213,13 +225,7 @@ def isolation_works() -> IsolationStatus:
         except ChildProcessError:
             status = -1
     message = b"".join(parts).decode("utf-8", "replace").strip()
-    if timed_out:
-        return IsolationStatus(False, f"the probe on {machine} did not finish within "
-                                      f"{PROBE_TIMEOUT:g} seconds")
-    if status != 0 or message != "ok":
-        return IsolationStatus(False, f"the kernel refused the filter on {machine}: "
-                                      f"{message or 'the probe child died'}")
-    return IsolationStatus(True, "")
+    return message, timed_out, status
 
 
 def _machine() -> str:

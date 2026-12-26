@@ -1,0 +1,731 @@
+"""How design patterns look in the words of Java and C#.
+
+One reader for both: the grammars name the same things a little differently, `Call` and the small questions below hide it.
+The signs are the twins of signs_php.php and signs_py.py; sign_groups.py proves and joins them.
+"""
+import re
+
+from .nodes import base, given, text
+from ..sign_groups import Types, join_factory_methods, join_loops, join_one_class, join_prototypes, join_states
+
+CALLS = {'method_invocation', 'invocation_expression'}
+CREATES = {'object_creation_expression', 'implicit_object_creation_expression'}
+LOOPS = {'enhanced_for_statement', 'foreach_statement'}
+INSIDE = {'block', 'try_statement', 'try_with_resources_statement', 'using_statement', 'lock_statement', 'synchronized_statement', 'constructor_body'}
+PLAIN = {'null_literal', 'true', 'false', 'boolean_literal', 'string_literal', 'decimal_integer_literal', 'integer_literal', 'field_access',
+         'member_access_expression', 'default_expression'}
+WALKS = {'Iterator', 'Iterable', 'ListIterator', 'IEnumerator', 'IEnumerable', 'IAsyncEnumerable', 'IAsyncEnumerator'}
+FIRST = re.compile(r'findFirst|findAny|First(OrDefault)?|Single(OrDefault)?|Find')
+LOG = re.compile(r'(?i)(this\.)?_?log(ger)?\.')
+KEPT = re.compile(r'get|getIfPresent|getOrDefault|TryGetValue')
+
+
+def walk(node):
+    queue = [node]
+    while queue:
+        one = queue.pop()
+        yield one
+        queue += reversed(one.named_children)
+
+
+def bare(node):
+    while node is not None and node.type in ('parenthesized_expression', 'await_expression', 'postfix_unary_expression') and node.named_children:
+        node = node.named_children[0]
+    return node
+
+
+class Call:
+    """object.name(args), or name(args) with no object."""
+
+    def __init__(self, node):
+        self.node, at = node, node.child_by_field_name
+        self.object, self.by = None, ''  # by: this, base or super, when the object is a word
+        if node.type == 'method_invocation':
+            self.name, self.object = text(at('name')), bare(at('object'))
+        else:
+            function = at('function')
+            self.name = base(function.child_by_field_name('name') or function)
+            if function.type == 'member_access_expression':
+                self.object = bare(function.child_by_field_name('expression'))
+                self.by = '' if self.object is not None else text(function.children[0])
+            elif function.type == 'member_binding_expression':  # held?.name()
+                outer = node.parent
+                while outer is not None and outer.type != 'conditional_access_expression':
+                    outer = outer.parent
+                self.object = bare(outer.child_by_field_name('condition')) if outer is not None else None
+        if self.object is not None and self.object.type in ('this', 'super', 'base'):
+            self.by, self.object = text(self.object), None
+        rows = at('arguments')
+        self.args = [bare(one.named_children[-1] if one.type == 'argument' and one.named_children else one) for one in rows.named_children] if rows is not None else []
+        self.on_itself = self.object is None and self.by in ('', 'this')
+
+
+class Reference:
+    def __init__(self, name):
+        self.name = name
+
+
+def calls(node):
+    return [Call(one) for one in walk(node) if one.type in CALLS]
+
+
+def marks(node):
+    return {text(word) for one in node.children if one.type in ('modifiers', 'modifier') for word in (one.children if one.type == 'modifiers' else [one])}
+
+
+def item_type(node):
+    """The type of the things in a list: List<Part>, Part[]; or of the values of a map."""
+    if node is None:
+        return '', False
+    if node.type == 'nullable_type':
+        return item_type(node.named_children[0])
+    if node.type == 'array_type':
+        return base(node.child_by_field_name('element') or node.child_by_field_name('type') or node.named_children[0]), False
+    rows = next((one for one in walk(node) if one.type in ('type_arguments', 'type_argument_list')), None)
+    if rows is None or not rows.named_children:
+        return '', False
+    last = rows.named_children[-1]
+    if last.type == 'wildcard' and last.named_children:
+        last = last.named_children[-1]
+    return base(last), len(rows.named_children) == 2
+
+
+def value_of(declarator):
+    """What a variable gets at once."""
+    value = declarator.child_by_field_name('value')
+    if value is None and len(declarator.named_children) > 1 and declarator.type == 'variable_declarator':
+        value = declarator.named_children[-1]
+    if value is not None and value.type == 'equals_value_clause':
+        value = value.named_children[-1]
+    return bare(value)
+
+
+class OneClass:
+    """The signs one class shows."""
+
+    def __init__(self, node, name, members, kind_of):
+        self.node, self.name, self.members = node, name, members
+        self.fields, self.lists, self.maps, self.how = {}, {}, {}, {}  # field -> type; how: given, set or late
+        self.static = set()
+        self.short = text(node.child_by_field_name('name'))
+        self.functions = [one for one in members if one.type in kind_of.functions]
+        self.creates = [one for one in self.functions if one.type in ('constructor_declaration', 'compact_constructor_declaration')]
+        self.learn_fields()
+
+    def learn_fields(self):
+        for one in self.members:
+            if one.type == 'field_declaration':
+                holder = next((c for c in one.named_children if c.type == 'variable_declaration'), one)
+                kind = holder.child_by_field_name('type')
+                for c in holder.named_children:
+                    if c.type == 'variable_declarator':
+                        self.field(text(c.child_by_field_name('name')), kind, marks(one), value_of(c))
+            elif one.type == 'property_declaration':
+                self.field(text(one.child_by_field_name('name')), one.child_by_field_name('type'), marks(one), one.child_by_field_name('value'))
+        for one in self.node.children:  # class Shop(IStore store), record Pair(Shape one)
+            if one.type in ('parameter_list', 'formal_parameters'):
+                for c in one.named_children:
+                    kind = c.child_by_field_name('type')
+                    if kind is not None:
+                        self.field(text(c.child_by_field_name('name')), kind, {'readonly'}, None)
+        for function in self.functions:
+            taken = dict(given(function.child_by_field_name('parameters')))
+            for one in walk(function):
+                if one.type != 'assignment_expression':
+                    continue
+                left, right = one.child_by_field_name('left'), bare(one.child_by_field_name('right'))
+                held = self.held(left, () if text(left).startswith('this') else taken)
+                if held is None and left.type in ('field_access', 'member_access_expression'):  # one.next = two, both of this class
+                    name = text(left.child_by_field_name('field') or left.child_by_field_name('name'))
+                    if self.fields.get(name) == self.short and right is not None and right.type == 'identifier':
+                        self.how.setdefault(name, 'set')
+                if held is None or right is None:
+                    continue
+                if function in self.creates:
+                    if text(right).split(' ')[0] in taken or right.type in ('binary_expression', *CREATES):
+                        self.how[held] = 'given'
+                elif right.type in CREATES or right.type in CALLS and self.how.get(held) is None:
+                    self.how.setdefault(held, 'late')
+                elif right.type == 'identifier' and text(right) in taken:
+                    self.how.setdefault(held, 'set')
+
+    def field(self, name, kind, words, value):
+        if 'static' in words:
+            self.static.add(name)
+        self.fields[name] = base(kind)
+        item, is_map = item_type(kind)
+        if item:
+            (self.maps if is_map else self.lists)[name] = item
+        if words & {'final', 'readonly'} and value is None:
+            self.how[name] = 'given'
+
+    def held(self, node, hidden=()):
+        """The name of the field a node is, when nothing in the function hides it."""
+        node = bare(node)
+        if node is None:
+            return None
+        if node.type == 'identifier':
+            return text(node) if text(node) in self.fields and text(node) not in hidden else None
+        if node.type in ('field_access', 'member_access_expression') and text(node.children[0]) == 'this':
+            name = text(node.child_by_field_name('field') or node.child_by_field_name('name'))
+            return name if name in self.fields else None
+        return None
+
+    def root(self, node, hidden):
+        """The field at the beginning of field.stream().filter(…)."""
+        while node is not None:
+            held = self.held(node, hidden)
+            if held or node.type not in CALLS:
+                return held
+            node = Call(node).object
+        return None
+
+    def is_kept(self, node, hidden):
+        """field, field[key], field.get(key)"""
+        node = bare(node)
+        while node is not None and node.type in ('array_access', 'element_access_expression'):
+            node = bare(node.child_by_field_name('array') or node.child_by_field_name('expression'))
+        if node is not None and node.type in CALLS:
+            call = Call(node)
+            node = call.object if KEPT.fullmatch(call.name) else None
+        return self.held(node, hidden) is not None
+
+    def refuses(self, step, hidden):
+        """throw; return null; return this.kept: nothing is done, only told."""
+        if step is not None and all(LOG.match(text(one)) for one in (step.named_children if step.type == 'block' else [step])):
+            return True  # it only writes to the log
+        step = last_of(step)
+        if step is None:
+            return False
+        if step.type == 'throw_statement':
+            return True
+        if step.type != 'return_statement':
+            return False
+        value = bare(step.named_children[0]) if step.named_children else None
+        return value is None or value.type in PLAIN or self.is_kept(value, hidden)
+
+    def way_of(self, steps, call, held, hidden):
+        """Always passes the call on: decorator. Refuses or gives what it has kept: proxy. Works itself or passes on: chain."""
+        def holds(node):
+            return node is not None and node.start_byte <= call.node.start_byte and call.node.end_byte <= node.end_byte
+
+        def passes(nodes):
+            return any(one.name == call.name and not one.on_itself for node in nodes for one in calls(node))
+
+        def about_held(condition):
+            return condition is not None and any(one.type == 'null_literal' or text(one) == 'null' for one in walk(condition)) and any(
+                self.held(one, hidden) == held for one in walk(condition))
+
+        # an object that may be missing: the last link of a chain; one from the constructor is always there
+        optional = 'chain_of_responsibility' if self.how.get(held) == 'set' else 'decorator'
+        up = call.node.parent
+        while up is not None and up not in steps:
+            if up.type == 'assignment_expression' and text(up.children[1]) == '??=' or up.type == 'binary_expression' and text(up.children[1]) == '??':
+                if self.is_kept(up.named_children[0], hidden):
+                    return 'proxy'
+            if up.type in CALLS and Call(up).name in ('computeIfAbsent', 'GetOrAdd', 'GetOrCreate') and self.held(Call(up).object, hidden):
+                return 'proxy'
+            if up.type == 'conditional_access_expression' and self.how.get(held) == 'set':
+                return optional
+            up = up.parent
+        for i, step in enumerate(steps):
+            if holds(step) and step.type in INSIDE:
+                body = step if step.type in ('block', 'constructor_body') else step.child_by_field_name('body')
+                return self.way_of(body.named_children, call, held, hidden) if holds(body) else 'decorator'
+            if step.type == 'if_statement':
+                condition = step.child_by_field_name('condition')
+                then, other = step.child_by_field_name('consequence'), step.child_by_field_name('alternative')
+                if holds(condition):
+                    return 'decorator'
+                if holds(then) or holds(other):
+                    here, rest = (then, [other] if other is not None else steps[i + 1:]) if holds(then) else (other, [then])
+                    if about_held(condition):
+                        return optional
+                    asked = {text(one) for one in walk(condition) if one.type == 'identifier'}
+                    # what was not kept is asked from the object and kept: in a field, or in the variable that was just empty
+                    if any(one.type == 'assignment_expression' and holds(one) and (self.is_kept(one.child_by_field_name('left'), hidden)
+                                                                                  or text(one.child_by_field_name('left')) in asked) for one in walk(here)):
+                        return 'proxy'
+                    if passes(rest):
+                        return 'decorator'
+                    # `if (!work(x)) { next.send(x); }` tries itself first; any other lone condition only lets the call through
+                    asked = bare(condition)
+                    tried = asked.type in ('unary_expression', 'prefix_unary_expression') and any(
+                        one.on_itself and one.name not in self.fields for one in calls(asked))
+                    alone = len(steps) == 1 and not rest and not tried
+                    return 'proxy' if alone or rest and self.refuses(rest[-1], hidden) else 'chain_of_responsibility'
+                if about_held(condition):
+                    if not any(one.type == 'assignment_expression' for one in walk(then)):
+                        return optional
+                elif not passes([step]) and last_of(then) is not None and last_of(then).type in ('return_statement', 'throw_statement'):
+                    return 'proxy' if self.refuses(then, hidden) else 'chain_of_responsibility'
+            elif holds(step):
+                return 'decorator'
+        return 'decorator'
+
+
+def last_of(step):
+    """The last statement of a block, or the statement itself."""
+    while step is not None and step.type in ('block', 'else_clause'):
+        step = step.named_children[-1] if step.named_children else None
+    return step
+
+
+def steps_of(function):
+    body = function.child_by_field_name('body')
+    if body is None:
+        body = next((one for one in function.named_children if one.type == 'arrow_expression_clause'), None)
+    return list(body.named_children) if body is not None else []
+
+
+class ClassSigns:
+    """Collects the signs of all classes, then joins them."""
+
+    def __init__(self, language):
+        self.language = language
+        self.found, self.loops, self.methods = [], [], {}
+        self.fields = {}  # class -> field -> (base class, item class, is a collection)
+        self.state_calls = []  # (context, family, field, file, line)
+        self.state_writes = []  # (writer, target or None, field, assigned class, file, line, writing method)
+        self.setters = {}  # context -> method -> field
+        self.setter_calls = []  # (writer, target or None, method, assigned class, file, line, calling method)
+        self.callers = {}  # class -> method -> {methods that call it on itself}
+        self.ctors = {}  # class -> {constructor names}
+        self.copies = []  # (class, method, file, line)
+        self.kept_calls = []  # (method, receiver type, file, line)
+
+    def join(self, records):
+        types = Types(records)
+        join_one_class(self.found, types)
+        join_factory_methods(self.methods, types)
+        join_loops(self.loops, types)
+        join_states(self.state_calls, self.state_writes, self.setters, self.setter_calls, types, self.callers, self.ctors)
+        join_prototypes(self.copies, self.kept_calls, [], types)
+
+    def read(self, node, name, source, space, members, parents):
+        """One class: its signs wait for join()."""
+        one = OneClass(node, name, members, self.language)
+        seen = set()
+
+        def add(kind, place, of_type=None, same=()):
+            if kind not in seen:
+                seen.add(kind)
+                self.found.append((kind, name, of_type, source.rel, place.start_point.row + 1, set(same)))
+
+        def full(word):
+            return self.language.find(word, source, space) if word else None
+
+        fields = {}
+        for field, kind in one.fields.items():
+            item = one.lists.get(field) or one.maps.get(field) or ''
+            fields[field] = (full(kind), full(item), field in one.lists or field in one.maps)
+        self.fields[name] = fields
+
+        def loop(kind, of_type, place):
+            if full(of_type):
+                self.loops.append((kind, full(of_type), source.rel, place.start_point.row + 1, name))
+
+        if any(word.split('.')[-1] in WALKS for word in parents):
+            add('iterator', node)
+        self.singleton(one, add)
+        self.factory(one)
+        self.ctors[one.name] = {one.short}
+        for function in one.functions:
+            for call in calls(function):
+                if call.on_itself:
+                    self.callers.setdefault(one.name, {}).setdefault(call.name, set()).add(
+                        text(function.child_by_field_name('name')))
+        forwards = {}
+        for function in one.functions:
+            if function not in one.creates:
+                self.function(one, function, add, full, loop, forwards)
+                if not any(part in source.rel for part in ('/jmh/', '/benchmark/', '/benchmarks/')):
+                    self.state_prototype(one, function, full, source)
+        for of_type, rows in forwards.items():
+            if len({held for _, _, _, held in rows}) > 1:
+                continue  # a node with two sides, not a wrapper
+            ways = {way for way, _, _, _ in rows}
+            kind = next(one for one in ('decorator', 'proxy', 'chain_of_responsibility') if one in ways)
+            add(kind, rows[0][1].node, of_type, [own for _, _, own, _ in rows])
+
+    @staticmethod
+    def access(node):
+        if node is not None and node.type in ('field_access', 'member_access_expression'):
+            obj = node.child_by_field_name('object') or node.child_by_field_name('expression')
+            name = node.child_by_field_name('field') or node.child_by_field_name('name')
+            return bare(obj), text(name)
+        return None, ''
+
+    def receiver_type(self, node, one, kinds, hidden, full):
+        node = bare(node)
+        if node is None:
+            return None
+        if node.type in ('this', 'base', 'super'):
+            return one.name
+        held = one.held(node, hidden)
+        if held and held in one.fields:
+            return full(one.fields[held])
+        if node.type == 'identifier' and text(node) in kinds:
+            return full(kinds[text(node)])
+        obj, name = self.access(node)
+        if obj is not None:
+            base_name = self.receiver_type(obj, one, kinds, hidden, full)
+            if base_name and base_name in self.fields and name in self.fields[base_name]:
+                return self.fields[base_name][name][0]
+        return None
+
+    def expr_type(self, node, one, kinds, hidden, full, declared=None):
+        node = bare(node)
+        if node is None:
+            return None
+        if node.type in CREATES:
+            if node.type == 'object_creation_expression':
+                return full(base(node.child_by_field_name('type')))
+            return full(self.type_around(node))
+        held = one.held(node, hidden)
+        if held and held in one.fields:
+            return full(one.fields[held])
+        if node.type == 'identifier' and text(node) in kinds:
+            return full(kinds[text(node)])
+        if node.type == 'identifier' and declared and text(node) in declared:
+            return full(declared[text(node)])
+        obj, name = self.access(node)
+        if obj is not None:
+            base_name = self.receiver_type(obj, one, kinds, hidden, full)
+            if base_name and base_name in self.fields and name in self.fields[base_name]:
+                return self.fields[base_name][name][0]
+        return None
+
+    def kept_receiver(self, node, one, hidden, full):
+        node = bare(node)
+        if node is None:
+            return None
+        if node.type in ('element_access_expression', 'array_access'):
+            base_node = node.child_by_field_name('expression') or node.child_by_field_name('array')
+            held = one.held(base_node, hidden)
+            if held:
+                if held in one.lists:
+                    return full(one.lists[held])
+                if held in one.maps:
+                    return full(one.maps[held])
+                if held in one.fields:
+                    return full(one.fields[held])
+            return None
+        if node.type in CALLS:
+            call = Call(node)
+            if KEPT.fullmatch(call.name) or call.name in ('Get', 'GetValueOrDefault', 'TryGetValue', 'First', 'Single'):
+                held = one.held(call.object, hidden)
+                if held:
+                    if held in one.lists:
+                        return full(one.lists[held])
+                    if held in one.maps:
+                        return full(one.maps[held])
+            return None
+        held = one.held(node, hidden)
+        if held and held not in one.lists and held not in one.maps and held in one.fields:
+            return full(one.fields[held])
+        return None
+
+    @staticmethod
+    def root_name(node):
+        node = bare(node)
+        while node is not None and node.type != 'identifier':
+            if node.type in ('field_access', 'member_access_expression'):
+                node = bare(node.child_by_field_name('object') or node.child_by_field_name('expression'))
+            elif node.type in ('element_access_expression', 'array_access'):
+                node = bare(node.child_by_field_name('expression') or node.child_by_field_name('array'))
+            elif node.type in CALLS:
+                node = Call(node).object
+            else:
+                return None
+        return text(node) if node is not None else None
+
+    @staticmethod
+    def uncast(node):
+        node = bare(node)
+        while node is not None and node.type in ('cast_expression', 'parenthesized_expression'):
+            inner = node.child_by_field_name('value') or node.child_by_field_name('expression')
+            if inner is None and node.named_children:
+                inner = node.named_children[-1]
+            node = bare(inner)
+        return node
+
+    def state_prototype(self, one, function, full, source):
+        """State transitions and prototype copies: the rows join() proves."""
+        own = text(function.child_by_field_name('name'))
+        params = given(function.child_by_field_name('parameters'))
+        kinds = dict(params)
+        steps = steps_of(function)
+        hidden = {name for name, _ in params} | {text(c.child_by_field_name('name')) for c in walk(function) if c.type == 'variable_declarator'}
+        declared = {}
+        for c in walk(function):
+            if c.type == 'variable_declarator':
+                kind = c.parent.child_by_field_name('type') if c.parent is not None else None
+                if kind is not None:
+                    declared[text(c.child_by_field_name('name'))] = base(kind)
+        rel = source.rel
+        for step in steps:
+            for node in walk(step):
+                if node.type != 'assignment_expression':
+                    continue
+                left, right = node.child_by_field_name('left'), bare(node.child_by_field_name('right'))
+                held = one.held(left, hidden)
+                if held and right is not None and right.type == 'identifier' and text(right) in kinds:
+                    self.setters.setdefault(one.name, {})[own] = held
+        for step in steps:
+            for node in walk(step):
+                if node.type not in CALLS:
+                    continue
+                call = Call(node)
+                held = one.held(call.object, hidden)
+                if held and held in one.fields:
+                    of_type = full(one.fields[held])
+                    if of_type and held not in one.lists and held not in one.maps:
+                        self.state_calls.append((one.name, of_type, held, rel, call.node.start_point.row + 1))
+                kept = self.kept_receiver(call.object, one, hidden, full)
+                if kept:
+                    self.kept_calls.append((call.name, kept, rel, call.node.start_point.row + 1))
+                target = one.name if call.object is None and call.by == 'this' else self.receiver_type(call.object, one, kinds, hidden, full)
+                for arg in call.args:
+                    assigned = self.expr_type(arg, one, kinds, hidden, full, declared)
+                    if assigned:
+                        self.setter_calls.append((one.name, target, call.name, assigned, rel, call.node.start_point.row + 1, own))
+        for step in steps:
+            for node in walk(step):
+                if node.type != 'assignment_expression':
+                    continue
+                left, right = node.child_by_field_name('left'), bare(node.child_by_field_name('right'))
+                if left is None:
+                    continue
+                assigned = self.expr_type(right, one, kinds, hidden, full, declared)
+                if not assigned:
+                    continue
+                held = one.held(left, hidden)
+                if held:
+                    self.state_writes.append((one.name, one.name, held, assigned, rel, node.start_point.row + 1, own))
+                else:
+                    obj, field = self.access(left)
+                    if obj is not None and field:
+                        target = self.receiver_type(obj, one, kinds, hidden, full)
+                        self.state_writes.append((one.name, target, field, assigned, rel, node.start_point.row + 1, own))
+        self.copy_method(one, function, full, rel)
+
+    def copy_method(self, one, function, full, rel):
+        """A method returning a copy of itself, unless it builds a new value by changing the copy."""
+        own = text(function.child_by_field_name('name'))
+        if own.lower() in ('snapshot', 'save', 'memento'):
+            return  # a copy handed out for later restoring is a memento, not a prototype
+        parameters = function.child_by_field_name('parameters')
+        if parameters is not None and parameters.named_children:
+            return
+
+        def is_copy(node):
+            node = bare(node)
+            if node is None:
+                return False
+            for sub in walk(node):
+                if sub.type in CREATES:
+                    created = base(sub.child_by_field_name('type'))
+                    if created and (created.split('.')[-1] == one.short or full(created) == one.name):
+                        rows = sub.child_by_field_name('arguments')
+                        if rows is None:
+                            rows = next((c for c in sub.named_children if c.type in ('argument_list', 'arguments')), None)
+                        if rows is not None and any(re.fullmatch(r'\s*this\s*', text(arg)) for arg in rows.named_children):
+                            return True
+                if sub.type in CALLS:
+                    call = Call(sub)
+                    if call.name == 'MemberwiseClone' or call.name == 'clone' and call.by == 'super':
+                        return True
+            return False
+
+        copied, mutated = set(), set()
+        for step in steps_of(function):
+            for node in walk(step):
+                if node.type == 'variable_declarator':
+                    name = text(node.child_by_field_name('name'))
+                    if name:
+                        if is_copy(value_of(node)):
+                            copied.add(name)
+                        else:
+                            copied.discard(name)
+                elif node.type == 'assignment_expression':
+                    left, right = node.child_by_field_name('left'), node.child_by_field_name('right')
+                    if left is not None and left.type == 'identifier':
+                        name = text(left)
+                        if is_copy(right):
+                            copied.add(name)
+                        else:
+                            copied.discard(name)
+                    else:
+                        root = self.root_name(left)
+                        if root in copied:
+                            mutated.add(root)
+        for step in steps_of(function):
+            for node in walk(step):
+                if node.type != 'return_statement':
+                    continue
+                value = node.named_children[0] if node.named_children else None
+                if is_copy(value):
+                    self.copies.append((one.name, own, rel, function.start_point.row + 1))
+                    return
+                inner = self.uncast(value)
+                if inner is not None and inner.type == 'identifier' and text(inner) in copied and text(inner) not in mutated:
+                    self.copies.append((one.name, own, rel, function.start_point.row + 1))
+                    return
+
+    def function(self, one, function, add, full, loop, forwards):
+        own = text(function.child_by_field_name('name'))
+        params = given(function.child_by_field_name('parameters'))
+        steps = steps_of(function)
+        hidden = {name for name, _ in params} | {text(c.child_by_field_name('name')) for c in walk(function) if c.type == 'variable_declarator'}
+        kinds = dict(params)
+        for call in [found for step in steps for found in calls(step)]:
+            held = one.held(call.object, hidden)
+            of_type = full(one.fields.get(held))
+            if held and of_type and held not in one.static:
+                how = one.how.get(held)
+                if of_type == one.name:
+                    if how in ('given', 'set') and one.way_of(steps, call, held, hidden) != 'decorator' or how == 'set' and self.asks_next(function, held, one, hidden):
+                        add('chain_of_responsibility', call.node, one.name, [call.name])
+                elif call.name == own and how:
+                    forwards.setdefault(of_type, []).append(('proxy' if how == 'late' else one.way_of(steps, call, held, hidden), call, own, held))
+            called = text(call.object) if call.object is not None and call.object.type == 'identifier' else None
+            if called in kinds:
+                to_next = called.lower().startswith('next') and call.name == own and len(params) > 1
+                if to_next or re.search(r'Chain$', kinds[called]) and call.args:
+                    add('chain_of_responsibility', call.node, same=[own])
+                by_type = re.fullmatch(r'(?i)visit', call.name) and 'Visitor' in kinds[called]
+                if len(call.args) == 1 and text(call.args[0]) == 'this' and (by_type or re.match(r'[vV]isit[A-Z]', call.name)):
+                    add('visitor', call.node, same=[own])
+            if call.object is None and not call.by and call.name in kinds and call.name.lower().startswith('next') and len(params) > 1:
+                add('chain_of_responsibility', call.node, same=[own])
+            # map.get(key).work(…), map[key].work(…)
+            inner = bare(call.object)
+            if inner is not None and inner.type in CALLS and Call(inner).name in ('get', 'getOrDefault') and Call(inner).args:
+                table, key = one.held(Call(inner).object, hidden), Call(inner).args[0]
+            elif inner is not None and inner.type == 'element_access_expression':
+                table, key = one.held(inner.child_by_field_name('expression'), hidden), inner
+            else:
+                table = key = None
+            if table in one.maps and 'literal' not in key.type:
+                loop('strategy', one.maps[table], call.node)
+            # list.stream().filter(part -> part.fits(x)).findFirst(), list.First(part => part.Fits(x))
+            picked = one.root(call.object, hidden) if FIRST.fullmatch(call.name) else None
+            if picked in one.lists and any(asked for asked in self.lambdas(call.node)):
+                loop('strategy', one.lists[picked], call.node)
+            each = one.root(call.object, hidden)
+            if each in one.lists and any(asked.name == own for asked in self.lambdas(call.node)):
+                add('composite', call.node, full(one.lists[each]), [])
+        for place in [found for step in steps for found in walk(step) if found.type in LOOPS]:
+            at = place.child_by_field_name
+            java = place.type == 'enhanced_for_statement'
+            source, part = one.held(at('value') if java else at('right'), hidden), text(at('name') if java else at('left'))
+            if source not in one.lists:
+                continue
+            body = at('body')
+            if any(c.name == own and text(c.object) == part for c in calls(body)):
+                add('composite', place, full(one.lists[source]), [])
+            kind = self.kind_of_loop(body, part)
+            if kind:
+                loop(kind, one.lists[source], place)
+
+    @staticmethod
+    def asks_next(function, held, one, hidden):
+        """if (next == null) return …; return next.check(…)"""
+        return any(c.type in ('binary_expression', 'is_pattern_expression') and 'null' in text(c) and any(one.held(x, hidden) == held for x in walk(c))
+                   for c in walk(function)) or any(c.type == 'conditional_access_expression' for c in walk(function))
+
+    @staticmethod
+    def lambdas(node):
+        """Calls on the part itself inside the lambdas of a call: part -> part.fits(x)."""
+        for one in walk(node):
+            if one.type == 'lambda_expression':
+                names = {text(c) for c in walk(one.child_by_field_name('parameters')) if c.type in ('identifier', 'implicit_parameter')}
+                for call in calls(one.child_by_field_name('body')):
+                    if text(call.object) in names:
+                        yield call
+            elif one.type == 'method_reference':  # Part::print
+                yield Reference(text(one.named_children[-1]))
+
+    @staticmethod
+    def kind_of_loop(body, part):
+        steps = body.named_children if body.type == 'block' else [body]
+
+        def on_part(node):
+            node = bare(node)
+            return node is not None and node.type in CALLS and text(Call(node).object) == part
+
+        for i, step in enumerate(steps):
+            if step.type == 'if_statement':
+                condition = bare(step.child_by_field_name('condition'))
+                refused = condition.type in ('unary_expression', 'prefix_unary_expression') and text(condition).startswith('!')
+                then = step.child_by_field_name('consequence')
+                inside = then.named_children if then.type == 'block' else [then]
+                chosen = (steps[i + 1:] if inside and inside[0].type == 'continue_statement' else []) if refused else inside
+                works = any(text(c.object) == part for one in chosen for c in calls(one))
+                ends = any(one.type in ('return_statement', 'break_statement') for one in chosen)
+                if on_part(condition.named_children[-1] if refused else condition) and works and ends:
+                    return 'strategy'
+            if step.type == 'expression_statement' and step.named_children[0].type == 'assignment_expression':
+                left, right = (step.named_children[0].child_by_field_name(one) for one in ('left', 'right'))
+                if left.type == 'identifier' and on_part(right) and any(text(one) == text(left) for one in Call(bare(right)).args):
+                    return 'pipes_and_filters'
+        return None
+
+    def singleton(self, one, add):
+        """All constructors are private, one object of the class is made, a static field keeps it."""
+        if not one.creates or not all('private' in marks(c) or self.language.ending == '.cs' and not marks(c) for c in one.creates):
+            return
+        body = one.node.child_by_field_name('body')
+        made = [c for c in walk(body) if c.type == 'object_creation_expression' and base(c.child_by_field_name('type')) == one.short
+                or c.type == 'implicit_object_creation_expression' and self.type_around(c) == one.short]
+        if len(made) != 1:
+            return
+        up = made[0].parent
+        while up is not None and up != body:
+            if up.type in ('field_declaration', 'property_declaration') and 'static' in marks(up):
+                return add('singleton', made[0])
+            if up.type == 'assignment_expression' and one.held(up.child_by_field_name('left')) in one.static:
+                return add('singleton', made[0])
+            if up.type == 'assignment_expression' and any(  # result = new Only(); instance = result
+                    c.type == 'assignment_expression' and one.held(c.child_by_field_name('left')) in one.static
+                    and text(c.child_by_field_name('right')) == text(up.child_by_field_name('left')) for c in walk(body)):
+                return add('singleton', made[0])
+            up = up.parent
+
+    @staticmethod
+    def type_around(node):
+        while node is not None and node.type not in ('variable_declaration', 'property_declaration'):
+            node = node.parent
+        return base(node.child_by_field_name('type')) if node is not None else ''
+
+    def factory(self, one):
+        """Which methods a class calls on itself, and which only create an object."""
+        own = self.methods.setdefault(one.name, {})
+        for function in one.functions:
+            if function in one.creates:
+                continue
+            steps = steps_of(function)
+            facts = own.setdefault(text(function.child_by_field_name('name')), {})
+            facts['creates'] = facts.get('creates', True) and self.only_creates(steps)
+            for step in steps:
+                for call in calls(step):
+                    if call.on_itself:
+                        own.setdefault(call.name, {}).setdefault('called', call.node.start_point.row + 1)
+
+    @staticmethod
+    def only_creates(steps):
+        made, gives = {}, []
+        for step in steps:
+            for one in walk(step):
+                if one.type == 'variable_declarator':
+                    value = value_of(one)
+                    made[text(one.child_by_field_name('name'))] = value is not None and value.type in CREATES
+                elif one.type == 'assignment_expression' and one.child_by_field_name('left').type == 'identifier':
+                    made[text(one.child_by_field_name('left'))] = False
+                elif one.type == 'return_statement':
+                    gives.append(bare(one.named_children[0]) if one.named_children else None)
+        if len(steps) == 1 and steps[0].type in CREATES:  # => new Product()
+            return True
+        return bool(gives) and all(one is not None and (one.type in CREATES or made.get(text(one), False)) for one in gives)
+

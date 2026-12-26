@@ -6,7 +6,7 @@ import subprocess
 from lekalo14 import lekalo14_check, lekalo14_report
 from lekalo14.cli import main
 from lekalo14.config import config_read
-from lekalo14.files import assign, list_files
+from lekalo14.files import _segment_fits, assign, list_files
 from lekalo14.ratchet import ratchet_result
 from lekalo14.report import Stats
 
@@ -58,6 +58,11 @@ other:
     assert by_path["tools/db_/db_read.py"].owner == "tool"
     assert any("nearest is 'other'" in f.expected for f in errors
                if f.file == "elsewhere/deep.py")
+
+
+def test_an_unmatched_brace_is_a_literal_not_a_hang():
+    """An unmatched `{` in a pattern segment is text, not an endless loop."""
+    assert _segment_fits("a{b", "x") is False
 
 
 def test_symlink_out_of_root_is_an_error_and_not_read(tmp_path):

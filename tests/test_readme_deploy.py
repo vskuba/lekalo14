@@ -1,4 +1,4 @@
-"""The README shows what a stopped deploy prints: the very words of the program."""
+"""The README and the guide show what a stopped deploy prints: the very words of the program."""
 import contextlib
 import html
 import io
@@ -52,8 +52,9 @@ def _shown(output):
 
 
 def _readme():
-    """The text of the README, its times and codes made equal."""
-    text = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    """The text of the README and the guide, its times and codes made equal."""
+    root = Path(__file__).resolve().parents[1]
+    text = "\n".join((root / name).read_text(encoding="utf-8") for name in ("README.md", "docs/guide.md"))
     return _equal(text)
 
 
@@ -100,8 +101,10 @@ def pictures(folder):
         for theme in THEMES:
             for size in SIZES:
                 drawn[f"stopped-{case}{size}-{theme}.svg"] = draw_terminal(text, theme, size, label)
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    for name in re.findall(r'/file-[^"]+" width="\d+" align="absmiddle" alt="([^"]+)"', readme):
+    root = Path(__file__).resolve().parents[1]
+    pages = [root / "README.md", *sorted((root / "docs").glob("*.md"))]
+    text = "\n".join(page.read_text(encoding="utf-8") for page in pages)
+    for name in re.findall(r'/file-[^"]+" width="\d+" align="absmiddle" alt="([^"]+)"', text):
         picture, _width, svg = draw_name(html.unescape(name))
         drawn[picture] = svg
     return drawn

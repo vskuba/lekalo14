@@ -10,41 +10,14 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from .colour import _one_line
-from .config import Config, _code_hash, bad_literal, bad_rest, config_read
-from .design import design_errors, design_facts, design_losses, grouped
+from .config import Config, _code_hash, config_read
+from .design import design_errors, design_facts, grouped
 from .files import (_contentless_paths, files_file_write, git_env, git_run,
                     list_files, matching_patterns)
-from .modules import helper_users
+from .losses import find_losses
+from .losses.base import (Change, Loss, Snapshot, code_under, line_demand, moved_paths, pattern_file, validator_demand)
 from .read import Error, _text_of_bytes
-from .view import Cache, cache_hash, cache_text, code_files, internal_parts
-
-
-@dataclass
-class Loss:
-    """One check that became softer, with the words and the Fix a person reads."""
-
-    file: str
-    line: int
-    detail: str
-    fix: str
-    kind: str = ""
-
-    def error(self) -> Error:
-        return Error(self.file, self.line, "ratchet", self.detail, self.fix,
-                     detail=self.detail, category="patterns")
-
-
-@dataclass
-class Snapshot:
-    """One side of the comparison: description, names, hashes, checks and demands."""
-
-    config: Config
-    names: list[str]
-    hashes: dict[str, str]
-    checks: set[tuple[str, str, str]]
-    demands: dict[str, frozenset[str]] = field(default_factory=dict)
-    rule_demands: dict[str, frozenset[str]] = field(default_factory=dict)
-    owners: dict[str, tuple[str, ...]] = field(default_factory=dict)
+from .view import Cache, cache_hash, internal_parts
 
 
 @dataclass
@@ -202,7 +175,7 @@ def _list_state(config: Config, names: Iterable[str],
     for rel in names:
         if rel in records or rel in empty:
             continue
-        if _pattern_file(rel) and rel != ".lekalo14/patterns.yaml":
+        if pattern_file(rel) and rel != ".lekalo14/patterns.yaml":
             continue
         demands.setdefault(rel, set())
         rules.setdefault(rel, set())
@@ -213,7 +186,7 @@ def _list_state(config: Config, names: Iterable[str],
             for req in pattern.get("requirements", []):
                 line = lines.get(id(req))
                 if line is None:
-                    line = lines[id(req)] = _req_string(req)
+                    line = lines[id(req)] = line_demand(req)
                 checks.add((rel, owner, line))
                 rules[rel].add(line)
                 demands[rel].add(line)
@@ -224,7 +197,7 @@ def _list_state(config: Config, names: Iterable[str],
                                 f"validator {ask['name']} {setting}={value}"))
                 pair = asks.get(id(ask))
                 if pair is None:
-                    rule = _ask_string(ask)
+                    rule = validator_demand(ask)
                     if ask["name"] not in hashes:
                         hashes[ask["name"]] = _validator_hash(config, ask["name"])
                     pair = (rule, f"{rule} sha256:{hashes[ask['name']]}")
@@ -243,26 +216,6 @@ def _list_state(config: Config, names: Iterable[str],
             {rel: frozenset(items) for rel, items in demands.items()},
             {rel: frozenset(items) for rel, items in rules.items()},
             {rel: tuple(items) for rel, items in owners.items()})
-
-
-def _pattern_file(rel: str) -> bool:
-    """Whether a path is a pattern file rather than a checked project file."""
-    return (rel.startswith(".lekalo14/") and rel.endswith(".yaml")
-            and rel not in {".lekalo14/project.yaml", ".lekalo14/exceptions.yaml",
-                            ".lekalo14/debt.yaml"})
-
-
-def _req_string(req: dict) -> str:
-    """One demanded or forbidden line as its kind, place and text."""
-    return f"{'not_contain' if req['never'] else 'contain'} {req['place']}:{req['gap'].raw}"
-
-
-def _ask_string(ask: dict) -> str:
-    """One validator demand as its name and sorted arguments."""
-    parts = [f"validator {ask['name']}"]
-    for setting, value in sorted(ask["settings"].items()):
-        parts.append(f"{setting}={value}")
-    return " ".join(parts)
 
 
 def _validator_hash(config: Config, name: str) -> str:
@@ -402,7 +355,7 @@ def _walk_tree(reader: _CatFile, tree_sha: str, prefix: str,
 
 def _base_contentless(reader: _CatFile, tree: dict[str, str],
                       modes: dict[str, str]) -> list[str]:
-    """The base paths whose content cannot be read: links without a file and submodules."""
+    """The base paths whose content cannot be read: links, submodules and non-text files."""
     blobs: dict[str, bytes | None] = {}
     readable: dict[str, bool] = {}
 
@@ -512,8 +465,10 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
                   for kind in ("validators", "helpers")}
     base = _with_code_moves(base, code_moves)
     base = _with_validator_moves(base, code_moves["validators"])
-    losses, affected, weak = _losses(base, now_snapshot, code_moves, cache)
-    _fill_result(result, base, now_snapshot, losses, root, affected, weak)
+    change = Change(base, now_snapshot, code_moves, cache,
+                    _content_targets(base, now_snapshot) | moved_paths(code_moves))
+    losses = find_losses(change)
+    _fill_result(result, base, now_snapshot, losses, root, change.affected, change.weak)
     if losses:
         touched = {file for file, _owner, _line in base_state[0] - present_state[0]}
         touched |= set(present) - set(base_names)
@@ -642,8 +597,8 @@ def _fill_result(result: RatchetResult, base: Snapshot, now: Snapshot,
 
 def _code_moves(old_dir: Path, new_dir: Path) -> dict[str, str]:
     """Old code names that moved to a new folder, matched by file name or content."""
-    old_files = _code_under(old_dir)
-    new_files = _code_under(new_dir)
+    old_files = code_under(old_dir)
+    new_files = code_under(new_dir)
     moves: dict[str, str] = {}
     claimed: set[str] = set()
     for old in sorted(old_files):
@@ -678,24 +633,10 @@ def _code_moves(old_dir: Path, new_dir: Path) -> dict[str, str]:
     return moves
 
 
-def _code_under(folder: Path) -> dict[str, Path]:
-    """Every .py file under a code folder, by its relative name without .py."""
-    found: dict[str, Path] = {}
-    for path in code_files(folder):
-        found[path.relative_to(folder).with_suffix("").as_posix()] = path
-    return found
-
-
-def _moved_paths(code_moves: dict[str, dict[str, str]]) -> dict[str, str]:
-    """The old and the new path of every validator and helper that moved."""
-    return {f".lekalo14/{kind}/{old}.py": f".lekalo14/{kind}/{new}.py"
-            for kind, moves in code_moves.items() for old, new in moves.items()}
-
-
 def _with_code_moves(base: Snapshot,
                      code_moves: dict[str, dict[str, str]]) -> Snapshot:
     """The base snapshot with moved validator and helper file paths renamed."""
-    path_map = _moved_paths(code_moves)
+    path_map = moved_paths(code_moves)
     if not path_map:
         return base
 
@@ -748,79 +689,6 @@ def _with_validator_moves(base: Snapshot, moves: dict[str, str]) -> Snapshot:
     return Snapshot(config, base.names, base.hashes, checks, demands, rules, base.owners)
 
 
-def _helper_import_text(text: str, moves: dict[str, str]) -> str:
-    """Validator text with helper import paths rewritten to the moved helper names."""
-    for old, new in sorted(moves.items(), key=lambda pair: -len(pair[0])):
-        old_dot = old.replace("/", ".")
-        new_dot = new.replace("/", ".")
-        text = text.replace(f"helpers.{old_dot}", f"helpers.{new_dot}")
-        if "/" not in old and "/" in new:
-            folder = new.rsplit("/", 1)[0].replace("/", ".")
-            text = text.replace(f"from ..helpers import {old}",
-                                f"from ..helpers.{folder} import {old}")
-    return text
-
-
-def _losses(base: Snapshot, now: Snapshot,
-            code_moves: dict[str, dict[str, str]], cache=None):
-    """Every demand a file had at the base and no longer has, plus moved files."""
-    affected: set[str] = set()
-    losses: list[Loss] = []
-    weak: list[Error] = []
-    targets: dict[str, str] = {}
-    if not (base.names == now.names
-            and base.rule_demands == now.rule_demands
-            and base.demands == now.demands
-            and base.owners == now.owners):
-        targets = _content_targets(base, now) | _moved_paths(code_moves)
-        now_names = set(now.names)
-        lost: list[tuple[str, str, str]] = []
-        owner_lost: dict[str, list[str]] = {}
-        moves: list[tuple[str, str, str, bool]] = []
-        for file in sorted(base.names):
-            if _pattern_file(file):
-                continue
-            base_rules = base.rule_demands.get(file, frozenset())
-            base_full = base.demands.get(file, frozenset())
-            base_owners = base.owners.get(file, ())
-            target = file if file in now_names else targets.get(file)
-            if target is None:
-                for req in sorted(base_rules):
-                    lost.append((file, _req_owner(file, req, base.config), req))
-                if not base_rules:
-                    for old in base_owners:
-                        owner_lost.setdefault(old, []).append(file)
-                continue
-            now_rules = now.rule_demands.get(target, frozenset())
-            now_full = now.demands.get(target, frozenset())
-            now_owners = now.owners.get(target, ())
-            missing = [old for old in base_owners if old not in now_owners]
-            added = [new for new in now_owners if new not in base_owners]
-            moved = bool(missing and (added or now_owners))
-            lost_here = sorted(base_rules - now_rules)
-            for req in lost_here:
-                owner = "" if moved else _req_owner(file, req, base.config)
-                lost.append((target, owner, req))
-            if moved:
-                new_names = added or [new for new in now_owners if new not in missing]
-                moves.append((target, ", ".join(missing), ", ".join(new_names),
-                              not lost_here))
-            elif missing:
-                for old in missing:
-                    owner_lost.setdefault(old, []).append(target)
-            if moved or (base_full - now_full):
-                affected.add(target)
-        losses = _group_losses(lost, now)
-        losses.extend(_move_losses(moves, now))
-        for pattern, files in sorted(owner_lost.items()):
-            losses.append(_check_loss_group(pattern, "owner", sorted(files), now))
-    losses.extend(_pattern_losses(base, now, targets))
-    extra, weak = _extra_losses(base.config, now.config, code_moves, cache)
-    losses.extend(extra)
-    _mark_extra_affected(extra, now, affected)
-    return losses, affected, weak
-
-
 def _content_targets(base: Snapshot, now: Snapshot) -> dict[str, str]:
     """A new path with the same content for each base path that is no longer there."""
     targets: dict[str, str] = {}
@@ -828,13 +696,13 @@ def _content_targets(base: Snapshot, now: Snapshot) -> dict[str, str]:
     now_names = set(now.names)
     by_hash: dict[str, list[str]] = {}
     for candidate in sorted(now.names):
-        if candidate in base.hashes or _pattern_file(candidate):
+        if candidate in base.hashes or pattern_file(candidate):
             continue
         blob = now.hashes.get(candidate)
         if blob:
             by_hash.setdefault(blob, []).append(candidate)
     for file in sorted(base.names):
-        if file in now_names or _pattern_file(file):
+        if file in now_names or pattern_file(file):
             continue
         blob = base.hashes.get(file)
         if not blob:
@@ -846,395 +714,6 @@ def _content_targets(base: Snapshot, now: Snapshot) -> dict[str, str]:
             claimed.add(candidate)
             break
     return targets
-
-
-def _req_owner(file: str, requirement: str, config: Config) -> str:
-    """The pattern that asked one requirement of a base file."""
-    for owner, pattern, _captures in matching_patterns(file, config):
-        for req in pattern.get("requirements", []):
-            if _req_string(req) == requirement:
-                return owner
-        for ask in pattern.get("validators", []):
-            if _ask_string(ask) == requirement:
-                return owner
-    return "?"
-
-
-def _ask_name(requirement: str) -> str:
-    """The validator name inside one validator demand string."""
-    parts = requirement.split()
-    return parts[1] if len(parts) > 1 else ""
-
-
-def _move_losses(entries: list[tuple[str, str, str, bool]], now: Snapshot) -> list[Loss]:
-    """One line per owner change, grouped over files that changed the same way."""
-    groups: dict[tuple[str, str, bool], list[str]] = {}
-    for file, old, new, kept in entries:
-        groups.setdefault((old, new, kept), []).append(file)
-    return [_move_loss(old, new, sorted(files), kept, now)
-            for (old, new, kept), files in sorted(groups.items())]
-
-
-def _move_loss(old: str, new: str, files: list[str], kept: bool, now: Snapshot) -> Loss:
-    """The line for files whose owner changed while the demands stayed or shrank."""
-    return Loss(files[0], 1, f"{_which(files, now)[0]}: moved from pattern {old} to {new}"
-                             f"{', every demand kept' if kept else ''}",
-                "put the rule back, or ask a person to consent")
-
-
-def _mark_extra_affected(extra: list[Loss], now: Snapshot,
-                         affected: set[str]) -> None:
-    """Files touched by a changed validator, helper, exception or debt."""
-    for loss in extra:
-        if loss.kind == "validator":
-            name = loss.file
-            prefix = ".lekalo14/validators/"
-            if name.startswith(prefix) and name.endswith(".py"):
-                name = name[len(prefix):-3]
-            for rel, reqs in now.rule_demands.items():
-                if any(_ask_name(req) == name for req in reqs):
-                    affected.add(rel)
-        elif loss.kind == "helper":
-            for rel, reqs in now.rule_demands.items():
-                if any(req.startswith("validator ") for req in reqs):
-                    affected.add(rel)
-        elif not loss.file.startswith(".lekalo14/") and loss.file in now.demands:
-            affected.add(loss.file)
-
-
-def _group_losses(lost: list[tuple[str, str, str]], now: Snapshot) -> list[Loss]:
-    """Group one lost demand over many files into one junior-readable line."""
-    groups: dict[tuple[str, str], list[str]] = {}
-    for file, pattern, requirement in lost:
-        groups.setdefault((pattern, requirement), []).append(file)
-    return [_check_loss_group(pattern, requirement, sorted(files), now)
-            for (pattern, requirement), files in sorted(groups.items())]
-
-
-def _check_loss_group(pattern: str, requirement: str, files: list[str],
-                      now: Snapshot) -> Loss:
-    """One human line for one requirement lost on one or many files."""
-    if requirement == "owner":
-        detail = _owner_loss(pattern, files, now)
-    else:
-        detail = _rule_loss(pattern, requirement, files, now)
-    return Loss(files[0], 1, detail,
-                "put the rule back, or ask a person to consent")
-
-
-def _which(files: list[str], now: Snapshot) -> tuple[str, bool]:
-    """How a loss names its files, and whether all of them are deleted."""
-    gone = all(file not in now.names for file in files)
-    if len(files) == 1:
-        return files[0] + " is deleted" * gone, gone
-    return f"{len(files)} files ({', '.join(files[:3])})" + " are deleted" * gone, gone
-
-
-def _owner_loss(pattern: str, files: list[str], now: Snapshot) -> str:
-    """The line for files that are no longer owned by a pattern."""
-    it = "it" if len(files) == 1 else "them"
-    return f"{_which(files, now)[0]}: owner pattern {pattern} no longer checks {it}"
-
-
-def _rule_loss(pattern: str, requirement: str, files: list[str], now: Snapshot) -> str:
-    """The line for a contain, not_contain or validator lost on files."""
-    kind, _sep, rest = requirement.partition(" ")
-    if kind == "validator":
-        what, where = f"validator {rest} is no longer run", ""
-    else:
-        place, _colon, raw = rest.partition(":")
-        where = {"comment": " in its comments", "code": " in its code", "text": " in its text",
-                 "anywhere": " anywhere in the file"}[place]
-        what = f'"{raw}" is no longer {"forbidden" if kind == "not_contain" else "checked"}'
-    which, gone = _which(files, now)
-    if gone:
-        return f"{which}: {what}"
-    return f"{which}: {what}{where}" + (f" (pattern {pattern})" if pattern else "")
-
-
-def _rename_exact(raw: str, pattern: str, base: Snapshot, now: Snapshot,
-                  targets: dict[str, str]) -> bool:
-    """A literal files path changed only because the same file got a new name."""
-    if any(ch in raw for ch in "*{") or raw in now.names:
-        return False
-    target = targets.get(raw)
-    if target is None:
-        return False
-    checks = [item for item in base.checks if item[0] == raw and item[1] == pattern]
-    if not checks:
-        return False
-    return all((target, pattern, requirement) in now.checks
-               for _file, _pattern, requirement in checks)
-
-
-def _pattern_losses(base: Snapshot, now: Snapshot,
-                    targets: dict[str, str]) -> list[Loss]:
-    """Losses that belong to a pattern itself, not to one file check."""
-    losses: list[Loss] = []
-    for name, pattern in sorted(base.config.patterns.items()):
-        if pattern.get("builtin"):
-            continue
-        later = now.config.patterns.get(name)
-        if later is None:
-            losses.append(Loss(pattern["file"], pattern["line"],
-                               f"pattern {name} is gone",
-                               "put the pattern back, or ask a person to consent"))
-            continue
-        losses.extend(_files_losses(name, pattern, later, base, now, targets))
-        losses.extend(_except_losses(name, pattern, later))
-        losses.extend(_requirement_losses(name, pattern, later, base))
-        losses.extend(_validator_losses(name, pattern, later, base))
-    return losses
-
-
-def _files_losses(name: str, pattern: dict, later: dict, base: Snapshot,
-                  now: Snapshot, targets: dict[str, str]) -> list[Loss]:
-    """Files paths that disappeared or became narrower."""
-    losses: list[Loss] = []
-    before = {gap.raw for gap in pattern.get("files", [])}
-    after = {gap.raw for gap in later.get("files", [])}
-    for raw in sorted(before - after):
-        if _rename_exact(raw, name, base, now, targets):
-            continue
-        if _raw_covered(raw, later):
-            continue
-        losses.append(Loss(later["file"], later["line"],
-                           f"pattern {name}: files {raw} is gone",
-                           f"put {raw!r} back under files, or ask a person to consent"))
-    return losses
-
-
-def _except_losses(name: str, pattern: dict, later: dict) -> list[Loss]:
-    """New except paths take files out of the pattern."""
-    losses: list[Loss] = []
-    before = {gap.raw for gap in pattern.get("except", [])}
-    after = {gap.raw for gap in later.get("except", [])}
-    for raw in sorted(after - before):
-        losses.append(Loss(later["file"], later["line"],
-                           f"pattern {name}: except {raw} is wider",
-                           f"remove {raw!r} from except, or ask a person to consent"))
-    return losses
-
-
-def _requirement_losses(name: str, pattern: dict, later: dict, base: Snapshot) -> list[Loss]:
-    """A contain or not_contain line lost from a pattern with no files left."""
-    kept = {_req_string(req) for req in later.get("requirements", [])}
-    lost = {_req_string(req): req for req in pattern.get("requirements", [])}
-    return [Loss(later["file"], later["line"], f"pattern {name}: lost {line}",
-                 f"put {req['gap'].raw!r} back under {req['place']}: {line.split()[0]}, "
-                 "or ask a person to consent")
-            for line, req in lost.items()
-            if line not in kept and not any(check[1:] == (name, line) for check in base.checks)]
-
-
-def _validator_losses(name: str, pattern: dict, later: dict, base: Snapshot) -> list[Loss]:
-    """A validator removed from a pattern with no files left."""
-    losses: list[Loss] = []
-    for ask in pattern.get("validators", []):
-        if ask in later.get("validators", []):
-            continue
-        if any(check[1:] == (name, f"validator {ask['name']}") for check in base.checks):
-            continue
-        losses.append(Loss(later["file"], later["line"],
-                           f"pattern {name}: validator {ask['name']} is no longer run",
-                           f"put {ask['name']!r} back in validators, or ask a person to consent"))
-    return losses
-
-
-def _raw_covered(raw: str, later: dict) -> bool:
-    """Whether the new files paths of a pattern cover every path the old raw allowed."""
-    new = later.get("files", [])
-    return bool(new) and all(any(gap.match(sample) is not None for gap in new)
-                             for sample in _path_samples(raw))
-
-
-def _path_samples(raw: str) -> list[str]:
-    """A few concrete paths a path pattern allows, enough to tell widening from narrowing."""
-    found = [""]
-    for segment in raw.split("/"):
-        if segment == "**":
-            choices = [[], ["x"], ["a", "b"]]
-        else:
-            variants = [segment]
-            if "*" in segment or "{" in segment:
-                made = []
-                for value in ("x", "y"):
-                    one = segment.replace("*", value)
-                    one = one.replace("{name?}", value).replace("{name}", value)
-                    if "{" not in one and one not in made:
-                        made.append(one)
-                variants = made or variants
-            choices = [[one] for one in variants]
-        next_found = []
-        for head in found:
-            for choice in choices:
-                piece = "/".join(choice)
-                if not piece:
-                    next_found.append(head)
-                elif not head:
-                    next_found.append(piece)
-                else:
-                    next_found.append(head + "/" + piece)
-        found = next_found[:64]
-    return [item for item in found if item]
-
-
-def _extra_losses(old: Config, now: Config,
-                  code_moves: dict[str, dict[str, str]], cache=None):
-    """Losses in validators, helpers, exceptions, debt, ignore, format and profile."""
-    losses, weak = [], []
-    for kind, label in (("validators", "validator"), ("helpers", "helper")):
-        one_losses, one_weak = _code_file_losses(old.folder, now.root, kind, label, cache,
-                                                 now.timeout, code_moves)
-        losses.extend(one_losses)
-        weak.extend(one_weak)
-    weak = list({(error.file, error.line, error.name, error.expected): error for error in weak}.values())
-    losses.extend(_exception_losses(old, now))
-    losses.extend(_debt_losses(old, now))
-    losses.extend(_ignore_losses(old, now))
-    losses.extend(_setting_losses(old, now))
-    losses.extend(_design_losses(old, now))
-    return losses, weak
-
-
-def _code_file_losses(old_folder: Path, now_root: Path, kind: str,
-                      label: str, cache, timeout: int,
-                      code_moves: dict[str, dict[str, str]]):
-    """Validators and helpers use one block: gone or changed text is a loss."""
-    losses: list[Loss] = []
-    weak: list[Error] = []
-    old_dir = old_folder / kind
-    new_dir = now_root / ".lekalo14" / kind
-    old_files = _code_under(old_dir)
-    new_files = _code_under(new_dir)
-    moves = code_moves[kind]
-    for old_id, path in sorted(old_files.items()):
-        old_text = path.read_text(encoding="utf-8")
-        new_id = old_id if old_id in new_files else moves.get(old_id)
-        if new_id is None:
-            losses.append(Loss(f".lekalo14/{kind}/{old_id}.py", 1,
-                               f"{label} {old_id} is gone (old {_fingerprint(old_text)})",
-                               f"put the old {label} back, or ask a person to consent",
-                               kind=label))
-            continue
-        new_text = cache_text(cache, now_root, f".lekalo14/{kind}/{new_id}.py")[0] or ""
-        if old_text == new_text or kind == "validators" \
-                and _helper_import_text(old_text, code_moves["helpers"]) == new_text:
-            continue
-        users = [old_id] if kind == "validators" else helper_users(
-            old_folder.parent, old_id, sorted(_code_under(old_folder / "validators")))
-        tested, weak_here = _probe_users(users, old_folder, now_root, timeout, cache,
-                                         code_moves["validators"])
-        weak.extend(weak_here)
-        if kind == "validators" and old_id == new_id \
-                and _samples_added_only(old_text, new_text) and not weak_here:
-            continue
-        shown = old_id if old_id == new_id else f"{old_id} -> {new_id}"
-        detail = (f"{label} {shown} text changed "
-                  f"(old {_fingerprint(old_text)}, new {_fingerprint(new_text)})")
-        if tested and not weak_here:
-            detail += "; every old bad example is still caught"
-        losses.append(Loss(f".lekalo14/{kind}/{new_id}.py", 1, detail,
-                           f"put the old {label} back, or ask a person to consent",
-                           kind=label))
-    return losses, weak
-
-
-def _probe_users(users: list[str], old_folder: Path, now_root: Path, timeout: int, cache,
-                 moves: dict[str, str]) -> tuple[int, list[Error]]:
-    """Ask the present validators about their old bad examples: how many had some, and the errors."""
-    from .runner import _probe_old_samples
-    tested, weak = 0, []
-    for user in users:
-        new_user = moves.get(user, user)
-        old_file = old_folder / "validators" / f"{user}.py"
-        if not old_file.is_file() \
-                or not (now_root / ".lekalo14" / "validators" / f"{new_user}.py").is_file():
-            continue
-        samples, _error, _line = bad_literal(old_file.read_text(encoding="utf-8"))
-        if samples:
-            tested += 1
-            weak.extend(_probe_old_samples(now_root, new_user, samples, timeout,
-                                           isolation=cache.isolation))
-    return tested, weak
-
-
-def _samples_added_only(old_text: str, new_text: str) -> bool:
-    """True when only BAD gained samples and the rest of the validator is unchanged."""
-    old_samples, old_error, _ = bad_literal(old_text)
-    new_samples, new_error, _ = bad_literal(new_text)
-    if old_error is not None or new_error is not None:
-        return False
-    if bad_rest(old_text) != bad_rest(new_text):
-        return False
-    if len(new_samples) < len(old_samples):
-        return False
-    position = 0
-    for sample in new_samples:
-        if position < len(old_samples) and sample == old_samples[position]:
-            position += 1
-    return position == len(old_samples)
-
-
-def _exception_losses(old: Config, now: Config) -> list[Loss]:
-    """A new exception permits an error that was not permitted before."""
-    losses: list[Loss] = []
-    for file, entries in now.exceptions.items():
-        before = old.exceptions.get(file, {})
-        for name, (_why, line) in entries.items():
-            if name not in before:
-                losses.append(Loss(file, line, f"exception {file}: {name} is new",
-                                   "remove the exception, or ask a person to consent"))
-    return losses
-
-
-def _debt_losses(old: Config, now: Config) -> list[Loss]:
-    """Debt that grew or changed its value is a new permission."""
-    losses: list[Loss] = []
-    for file, entries in now.debt.items():
-        before = old.debt.get(file, {})
-        for name, (value, line) in entries.items():
-            if before.get(name, (None,))[0] != value:
-                losses.append(Loss(file, line, f"debt {file}: {name}: {value} grew",
-                                   "repair the error, or ask a person to consent"))
-    return losses
-
-
-def _ignore_losses(old: Config, now: Config) -> list[Loss]:
-    """A new ignore path takes files out of every pattern."""
-    losses: list[Loss] = []
-    for entry in now.ignore:
-        if not any(entry["files"] == old_entry["files"] for old_entry in old.ignore):
-            for gap in entry["files"]:
-                losses.append(Loss(".lekalo14/project.yaml", entry["line"],
-                                   f"ignore {gap.raw} is new",
-                                   "remove the ignore, or ask a person to consent"))
-    return losses
-
-
-def _setting_losses(old: Config, now: Config) -> list[Loss]:
-    """A lower format or a softer profile is a loss of the description itself."""
-    losses: list[Loss] = []
-    if now.format < old.format:
-        losses.append(Loss(".lekalo14/project.yaml", 1,
-                           f"format {old.format} -> {now.format} is lower",
-                           "raise format back, or ask a person to consent"))
-    if old.profile == "strict" and now.profile == "soft":
-        losses.append(Loss(".lekalo14/project.yaml", 1,
-                           "profile strict -> soft is softer",
-                           "put profile: strict back, or ask a person to consent"))
-    return losses
-
-
-def _design_losses(old: Config, now: Config) -> list[Loss]:
-    """A design pattern that demands less than before."""
-    return [Loss(file, line, detail,
-                 "put the line back, or ask a person to consent")
-            for file, line, detail in design_losses(old.designs, now.designs)]
-
-
-def _fingerprint(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 
 
 def _new_patterns(old: Config, now: Config, present: list[str]) -> list[tuple[str, int, bool]]:

@@ -26,7 +26,7 @@ class Field:
 
 @dataclass
 class Config:
-    """The .lekalo14 folder, read and lifted to the newest format."""
+    """The .lekalo14 folder as the checks and the ratchet read it."""
 
     root: Path
     folder: Path
@@ -40,7 +40,6 @@ class Config:
     system_only: bool = False
     pattern_list: list[dict] = field(default_factory=list)
     todo_errors: list[Error] = field(default_factory=list)
-    errors: list[Error] = field(default_factory=list)
     code_hashes: dict[str, str] = field(default_factory=dict)
     designs: dict[str, object] = field(default_factory=dict)
 
@@ -192,7 +191,6 @@ def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Error]
                                 f"a project pattern name different from the system pattern {name!r}",
                                 "rename the project pattern"))
         config = _merge_configs(system, project, project_root, folder_path)
-        config.errors = errors
         return config, errors
     project.pattern_list = list(project.patterns.values())
     return project, errors
@@ -1041,7 +1039,7 @@ def _files_gap_names(pattern: dict) -> set[str]:
 
 def _check_code_file(kind: str, rel: str, name: str, errors: list[Error], root: Path,
                      cache: Cache, probe: bool, timeout: int) -> None:
-    """One validator or helper: it parses, holds its one function with a reason, and has BAD."""
+    """One validator or helper: it parses and holds its one named function with a reason."""
     word = f"a {kind[:-1]} file that loads"
     text, error = cache_text(cache, root, rel)
     if text is None:
@@ -1134,7 +1132,6 @@ def _bad_sample(value: object):
             return None
         return settings, sample[1]
     return None
-
 
 
 def _literal_value(node: ast.AST):

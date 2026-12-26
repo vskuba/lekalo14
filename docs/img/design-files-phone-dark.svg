@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 790" width="360" height="790" role="img" aria-label="A pattern looks at one file and cannot notice a file that is not there. A design pattern says which files make one whole thing: one pattern, one file with a tick, against the folder channels/sms/ with settings.py, sender.py, webhook.py and a missing template.">
+<text x="180" y="32" text-anchor="middle" xml:space="preserve" style="font:700 22px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">A pattern sees one file.</text>
+<text x="180" y="67" text-anchor="middle" xml:space="preserve" style="font:700 22px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">A design pattern sees the set.</text>
+<text x="180" y="99" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">Only the set shows which file is missing.</text>
+<rect x="18" y="160" width="324" height="200" rx="14" style="fill:#1D2538;stroke:#7484A5;stroke-width:1.5;"/>
+<text x="34" y="188" text-anchor="start" xml:space="preserve" style="font:700 17px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">One pattern, one file</text>
+<rect x="34" y="204" width="196" height="72" rx="10" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.5;"/>
+<g transform="translate(42 216) scale(0.95)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="78" y="238" text-anchor="start" xml:space="preserve" style="font:700 15px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">sender.py</text>
+<text x="78" y="258" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">one file</text>
+<circle cx="286" cy="240" r="15" style="fill:#173A30;stroke:#6FD39F;stroke-width:2"/>
+<path d="M279.4 240.3L284.2 245.1L292.9 234.6" style="fill:none;stroke:#6FD39F;stroke-width:3.0;stroke-linecap:round;stroke-linejoin:round"/>
+<text x="34" y="300" text-anchor="start" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">It judges this file.</text>
+<text x="34" y="322" text-anchor="start" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">A missing file is invisible.</text>
+<rect x="18" y="376" width="324" height="392" rx="14" style="fill:#1D2538;stroke:#7484A5;stroke-width:1.5;"/>
+<g transform="translate(34 390) scale(0.95)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M3 7.500A2.500 2.500 0 0 1 5.500 5H9l2.500 2.500h7A2.500 2.500 0 0 1 21 10v7a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 17z"/></g>
+<text x="64" y="408" text-anchor="start" xml:space="preserve" style="font:700 16px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">channels/sms/</text>
+<text x="64" y="429" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">one whole thing, a design pattern</text>
+<rect x="34" y="440" width="292" height="208" rx="10" style="fill:none;stroke:#7484A5;stroke-width:1.5;stroke-dasharray:6 5;stroke-linecap:round;"/>
+<rect x="46" y="448" width="268" height="44" rx="8" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.2;"/>
+<g transform="translate(52 458) scale(0.8)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="76" y="475" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">settings.py</text>
+<circle cx="294" cy="470" r="10" style="fill:#173A30;stroke:#6FD39F;stroke-width:2"/>
+<path d="M289.6 470.2L292.8 473.4L298.6 466.4" style="fill:none;stroke:#6FD39F;stroke-width:2.0;stroke-linecap:round;stroke-linejoin:round"/>
+<rect x="46" y="497" width="268" height="44" rx="8" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.2;"/>
+<g transform="translate(52 507) scale(0.8)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="76" y="524" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">sender.py</text>
+<circle cx="294" cy="519" r="10" style="fill:#173A30;stroke:#6FD39F;stroke-width:2"/>
+<path d="M289.6 519.2L292.8 522.4L298.6 515.4" style="fill:none;stroke:#6FD39F;stroke-width:2.0;stroke-linecap:round;stroke-linejoin:round"/>
+<rect x="46" y="546" width="268" height="44" rx="8" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.2;"/>
+<g transform="translate(52 556) scale(0.8)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="76" y="573" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">webhook.py</text>
+<circle cx="294" cy="568" r="10" style="fill:#173A30;stroke:#6FD39F;stroke-width:2"/>
+<path d="M289.6 568.2L292.8 571.4L298.6 564.4" style="fill:none;stroke:#6FD39F;stroke-width:2.0;stroke-linecap:round;stroke-linejoin:round"/>
+<rect x="46" y="595" width="268" height="44" rx="8" style="fill:#43222E;stroke:#FF9094;stroke-width:1.5;stroke-dasharray:6 5;stroke-linecap:round;"/>
+<g transform="translate(52 605) scale(0.8)" style="fill:none;stroke:#FF9094;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="76" y="622" text-anchor="start" xml:space="preserve" style="font:700 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#FF9094">{name}_template.py</text>
+<text x="302" y="622" text-anchor="end" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#FF9094">missing</text>
+<rect x="34" y="658" width="292" height="92" rx="8" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.2;"/>
+<text x="46" y="680" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">channel sms, create this</text>
+<text x="46" y="701" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">file in channels/sms/:</text>
+<text x="46" y="722" text-anchor="start" xml:space="preserve" style="font:700 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">{name}_template.py</text>
+<text x="46" y="743" text-anchor="start" xml:space="preserve" style="font:400 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">The text of one message</text>
+</svg>

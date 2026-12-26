@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lekalo14-analyzer"
+version = "1.4.0"
+description = "The Design Pattern Analyzer: reads the code of seven languages and draws its logic on the lekalo14 map"
+keywords = ["design-patterns", "architecture", "static-analysis", "lekalo14"]
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "lekalo14==1.4.0",
+    "numpy>=2,<3",
+    "tree-sitter>=0.25,<1",
+    "tree-sitter-java>=0.23.5,<1",
+    "tree-sitter-c-sharp>=0.23.1,<1",
+    "tree-sitter-rust>=0.24,<1",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development :: Quality Assurance",
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "setuptools>=77"]
+
+[project.urls]
+Homepage = "https://github.com/vskuba/lekalo14"
+Documentation = "https://github.com/vskuba/lekalo14/blob/master/docs/guide.md"
+Issues = "https://github.com/vskuba/lekalo14/issues"
+
+[project.scripts]
+lekalo14-analyzer = "lekalo14_analyzer.__main__:main"
+
+[tool.setuptools]
+packages = [
+    "lekalo14_analyzer",
+    "lekalo14_analyzer.steps",
+    "lekalo14_analyzer.trees",
+    "lekalo14_analyzer.trees.languages",
+]
+
+[tool.setuptools.package-data]
+lekalo14_analyzer = [
+    "catalog.json",
+    "patterns.json",
+    "scan.php",
+    "signs_php.php",
+    "src/engine.js",
+    "src/analyzer.js",
+    "src/architecture.js",
+    "src/analyzer.css",
+    "ico/*.svg",
+    "js/scan_js.js",
+    "js/signs_js.js",
+    "js/package.json",
+    "js/package-lock.json",
+    "js/vendor/babel-parser/lib/index.js",
+    "js/vendor/babel-parser/LICENSE",
+    "js/vendor/babel-parser/package.json",
+    "golang/scan_go.go",
+    "golang/signs_go.go",
+    "golang/go.mod",
+]

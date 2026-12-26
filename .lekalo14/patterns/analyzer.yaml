@@ -1,0 +1,195 @@
+# The Design Pattern Analyzer: reads the code of seven languages and draws its logic on the map.
+# The languages read through a grammar of tree-sitter.
+language_choice:
+  description: Takes the language by its short name and writes its facts
+  files: "lekalo14-analyzer/lekalo14_analyzer/trees/scan_tree.py"
+  anywhere:
+    contain: ["LANGUAGES = *", "from .languages.* import *", "def scan(lang, root, dirs):"]
+
+language_contract:
+  description: What every language must answer, and the steps that are the same for all
+  files: "lekalo14-analyzer/lekalo14_analyzer/trees/language.py"
+  anywhere:
+    contain: ["class Language(abc.ABC):", "@abc.abstractmethod"]
+    not_contain: ["from .languages*", "from languages*", "import languages*"]
+
+language_shared:
+  description: What languages have in common whose code lives in classes
+  files: "lekalo14-analyzer/lekalo14_analyzer/trees/classes.py"
+  anywhere:
+    contain: ["class ClassLanguage(Language):"]
+    not_contain: ["from .languages*", "from languages*", "import languages*"]
+
+language:
+  description: One language, its grammar and its words
+  files: "lekalo14-analyzer/lekalo14_analyzer/trees/languages/{name}.py"
+  except: "lekalo14-analyzer/lekalo14_analyzer/trees/languages/__init__.py"
+  anywhere:
+    contain: ["class *Language):", "ending = '.*'", "def grammar(self):"]
+    not_contain: ["from .languages*", "from languages*", "import languages*"]
+
+language_part:
+  description: A piece every language uses, it knows none of them
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/body.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/class_signs.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/nodes.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/rules.py"
+  anywhere:
+    not_contain: ["from .languages*", "from languages*", "import languages*"]
+
+language_test:
+  description: Proves the languages on small sources
+  files: "lekalo14-analyzer/lekalo14_analyzer/trees/scan_tree_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
+rust_signs:
+  description: How design patterns look in the words of Rust
+  files: "lekalo14-analyzer/lekalo14_analyzer/trees/rust_signs.py"
+
+rust_signs_test:
+  description: Proves the Rust signs on small sources
+  files: "lekalo14-analyzer/lekalo14_analyzer/trees/rust_signs_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
+# The languages read by a parser of their own.
+reader:
+  description: Reads the code of one language and writes its facts
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/scan.php"
+    - "lekalo14-analyzer/lekalo14_analyzer/scan_py.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/scan_js.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/scan_go.go"
+
+signs:
+  description: How design patterns look in the words of one language
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs_{language}.*"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/signs_js.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/signs_go.go"
+
+sign_groups:
+  description: Joins the signs into groups, the same for every language
+  files: "lekalo14-analyzer/lekalo14_analyzer/sign_groups.py"
+  anywhere:
+    contain: ["def join_*"]
+    not_contain: ["import signs_*", "from signs_*"]
+
+reader_test:
+  description: Proves a reader on small sources
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/scan_{language}_test.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/scan_js_test.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/scan_go_test.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/signs_go_test.go"
+
+# From the facts to the page.
+step:
+  description: One step from the facts to the page
+  files: "lekalo14-analyzer/lekalo14_analyzer/steps/{name}.py"
+  except:
+    - "lekalo14-analyzer/lekalo14_analyzer/steps/*_test.py"
+  anywhere:
+    not_contain: ["from proofs*", "import proofs*"]
+
+step_test:
+  description: Proves the steps, one alone or the whole chain
+  files: "lekalo14-analyzer/lekalo14_analyzer/steps/{test}_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
+proof:
+  description: Counts the same facts a second way, it shares no code with the readers and the steps
+  files: "lekalo14-analyzer/lekalo14_analyzer/proofs/{name}.py"
+  except:
+    - "lekalo14-analyzer/lekalo14_analyzer/proofs/*_test.py"
+  anywhere:
+    not_contain: ["from steps*", "import steps*", "from scan_*", "import scan_*"]
+
+proof_test:
+  description: Proves the second count on small sources
+  files: "lekalo14-analyzer/lekalo14_analyzer/proofs/{name}_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
+words:
+  description: The words of the page and the roles of the patterns
+  files: "lekalo14-analyzer/lekalo14_analyzer/steps/export.py"
+
+page_source:
+  description: The page itself, joined into one file by build.py
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/src/{name}.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/src/analyzer.css"
+
+page_check:
+  description: Looks at a built page in a real browser
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/*_check.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/behave.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/click.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/engine_run.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/inner.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/nest.js"
+
+icon:
+  description: The mark of a language or a framework
+  files: "lekalo14-analyzer/lekalo14_analyzer/ico/{name}.svg"
+
+command:
+  description: A command of the terminal
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/page.sh"
+  anywhere:
+    contain: ["#!/usr/bin/env bash"]
+
+criteria:
+  description: The criteria of logic and of patterns
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/catalog.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/catalog.json"
+    - "lekalo14-analyzer/lekalo14_analyzer/patterns.json"
+
+needs:
+  description: What a language needs from outside
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/js/package.json"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/package-lock.json"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/vendor/babel-parser/package.json"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/vendor/babel-parser/LICENSE"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/vendor/babel-parser/lib/index.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/go.mod"
+
+page:
+  description: Reads one language and puts its logic on the map
+  files: "lekalo14-analyzer/lekalo14_analyzer/page.py"
+  anywhere:
+    contain: ["def page_add(*"]
+
+page_test:
+  description: Proves the analyzer page on a small project
+  files: "lekalo14-analyzer/lekalo14_analyzer/page_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
+package_test:
+  description: Proves the package speaks English only and knows no private project
+  files: "lekalo14-analyzer/lekalo14_analyzer/package_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
+entry:
+  description: The command of the package, `python -m lekalo14_analyzer`
+  files: "lekalo14-analyzer/lekalo14_analyzer/__main__.py"
+  anywhere:
+    contain: ["def main(*"]
+
+package_file:
+  description: A file of the analyzer package itself
+  files:
+    - "lekalo14-analyzer/pyproject.toml"
+    - "lekalo14-analyzer/setup.py"
+    - "lekalo14-analyzer/README.md"
+    - "lekalo14-analyzer/LICENSE"

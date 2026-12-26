@@ -1,0 +1,10 @@
+// An inner circle opens by a click without moving the slider, flies back to its shell, and the slider stays fast.
+const p=require('puppeteer-core');(async()=>{const b=await p.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage']});const w=t=>new Promise(r=>setTimeout(r,t));const q=await b.newPage();q.on('pageerror',e=>console.log('ERR',e.message));await q.setViewport({width:1850,height:1000});await q.goto('file://'+__dirname+'/'+(process.argv[2]||'map.html')+'#/analyzer');await w(1500);
+const set=z=>q.evaluate(z=>{const r=document.getElementById('z');r.value=z;r.dispatchEvent(new Event('input',{bubbles:true}))},z),st=()=>q.evaluate(()=>[document.getElementById('a').classList.contains('open'),document.getElementById('z').value,(document.querySelector('#a h2')||{}).textContent]);
+await set(100);await w(2600);const c=await(await q.$('#c')).boundingBox();const names={};let shell=0;
+for(let i=2;i<15;i++)for(let j=2;j<15;j++){await q.mouse.move(c.x+c.width*i/16,c.y+Math.min(c.height,1000-c.y)*j/16);const t=await q.evaluate(()=>document.getElementById('c').title);if(t)names[t.slice(0,60)]=[c.x+c.width*i/16,c.y+Math.min(c.height,1000-c.y)*j/16]}
+const N=Object.entries(names);console.log(N.length,'different circles under the mouse');
+const inner=N.find(([t])=>/^Gateway/.test(t))||N[1];await q.mouse.click(...inner[1]);await w(250);await q.screenshot({path:'i1.png'});await w(1200);const a=await st();console.log(inner[0],a);await q.screenshot({path:'i2.png'});
+await q.click('[data-close]');await w(300);await q.screenshot({path:'i3.png'});await w(1200);const e=await st();console.log(e);await q.screenshot({path:'i4.png'});
+console.log('median ms',await q.evaluate(()=>{const r=document.getElementById('z'),t=[];for(let i=0;i<200;i++){r.value=40+i*.3;const a=performance.now();r.dispatchEvent(new Event('input',{bubbles:true}));t.push(performance.now()-a)}t.sort((x,y)=>x-y);return[t[100],t[190],t[199]].map(x=>+x.toFixed(1))}));
+console.log(a[0]&&a[1]=='100'&&!e[0]&&e[1]=='100'&&N.length>5?'OK':'BAD');await b.close()})()

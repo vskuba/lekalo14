@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 1102" width="880" height="1102" role="img" aria-label="Three parts. The project: the code and the .lekalo14 folder with the rules; the AI agent can change everything here. The lekalo14 package reads the rules and the code and checks that the rules did not become weaker. The deploy server: the agent cannot get in; it keeps the last version that was deployed and the permission code from a person.">
+<rect id="page" width="100%" height="100%" rx="14" style="fill:#0d1117"/>
 <text x="440" y="30.0" text-anchor="middle" xml:space="preserve" style="font:700 22px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">lekalo14 checks the code against the rules of the project</text>
 <text x="440" y="56.0" text-anchor="middle" xml:space="preserve" style="font:400 17px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">and makes sure the AI agent does not make the rules weaker</text>
 <rect x="8" y="78" width="864" height="654" rx="16" style="fill:none;stroke:#7484A5;stroke-width:2.5;stroke-dasharray:9 8;stroke-linecap:round"/>

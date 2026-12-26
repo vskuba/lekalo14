@@ -1,7 +1,10 @@
 """cli: check exit codes, --pay, --base, --changed, map, init."""
 import subprocess
 
+import yaml
+
 from lekalo14.cli import main
+from lekalo14.report import error_value, lekalo14_report
 
 
 def repo(tmp_path, files, patterns=None, extra=None):
@@ -49,6 +52,30 @@ def test_pay_shrinks_debt(tmp_path):
                 PATTERNS, {"debt.yaml": 'tools/db_/db_read.py:\n  "Search: *": "Search: *"\n'})
     assert main(["check", "--pay", str(root)]) == 0
     assert not (root / ".lekalo14" / "debt.yaml").exists()
+
+
+def test_pay_keeps_the_debt_of_a_missing_file(tmp_path):
+    """--pay keeps the debt of a design pattern error that still stands."""
+    root = repo(tmp_path, {"pay/One/client.py": "x = 1\n"},
+                'client:\n  description: Sends\n  files: "pay/{pay}/client.py"\n'
+                'builder:\n  description: Builds\n  files: "pay/{pay}/builder.py"\n',
+                {"design_patterns.yaml": 'way:\n  description: One way to pay\n  kind: adapter\n'
+                                         '  patterns: [client, builder]\n'})
+    error = next(one for one in lekalo14_report(root) if "builder" in one.expected)
+    debt = root / ".lekalo14" / "debt.yaml"
+    entry = {error.file: {error.name: error_value(error)}}
+    debt.write_text(yaml.safe_dump(entry), encoding="utf-8")
+    assert main(["check", "--profile", "soft", "--pay", str(root)]) == 0
+    assert yaml.safe_load(debt.read_text(encoding="utf-8")) == entry
+
+
+def test_a_second_description_after_a_line_of_dashes_is_an_error(tmp_path, capsys):
+    """Rules behind `---` were read by nobody and nobody said so."""
+    root = repo(tmp_path, {"tools/db_/db_read.py": '"""Read.\n\nSearch: read\n"""\n'},
+                PATTERNS + '---\nlost:\n  description: Lost\n  files: "*.txt"\n')
+    assert main(["check", str(root)]) == 1
+    output = capsys.readouterr().out
+    assert "one description in a file" in output and "remove the line ---" in output
 
 
 def test_base_names_a_deleted_rule(tmp_path, capsys):
@@ -195,7 +222,8 @@ def test_singular_words_in_statistics_and_new_pattern_note(tmp_path, capsys):
 def test_singular_rule_in_the_lock_line():
     """A lock over one rule says one rule, not one rules."""
     from types import SimpleNamespace
-    from lekalo14.cli import Lock, _lock_line
+    from lekalo14.commands.check_report import _lock_line
+    from lekalo14.report import Lock
     result = SimpleNamespace(after=1, status="ok", losses=[], added=0, ref="HEAD")
     lock = Lock(result, False, False, None)
     assert _lock_line(lock, True) == "lock    1 rule, 0 lost, 0 added since the last deploy (HEAD)"

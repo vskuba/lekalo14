@@ -1,0 +1,1552 @@
+{
+ "adds": {
+  "symfony": {
+   "lang": "php",
+   "title": "Symfony",
+   "set": [
+    "route",
+    "reply",
+    "form",
+    "rule",
+    "event",
+    "config"
+   ]
+  },
+  "laravel": {
+   "lang": "php",
+   "title": "Laravel",
+   "set": [
+    "route",
+    "reply",
+    "rule",
+    "inject",
+    "orm",
+    "event",
+    "config"
+   ]
+  },
+  "django": {
+   "lang": "py",
+   "title": "Django",
+   "set": [
+    "route",
+    "reply",
+    "form",
+    "rule",
+    "orm"
+   ]
+  },
+  "fastapi": {
+   "lang": "py",
+   "title": "FastAPI",
+   "set": [
+    "route",
+    "reply",
+    "rule",
+    "inject",
+    "async"
+   ]
+  },
+  "node": {
+   "lang": "js",
+   "title": "Node.js",
+   "set": [
+    "route",
+    "reply",
+    "file",
+    "stream",
+    "config",
+    "remote",
+    "store",
+    "event"
+   ]
+  },
+  "react": {
+   "lang": "js",
+   "title": "React",
+   "set": [
+    "hook",
+    "effect",
+    "view",
+    "memo",
+    "click"
+   ]
+  },
+  "browser": {
+   "lang": "js",
+   "title": "Browser",
+   "set": [
+    "ui",
+    "click",
+    "bstore",
+    "event",
+    "remote"
+   ]
+  },
+  "ts": {
+   "lang": "js",
+   "title": "TypeScript",
+   "set": [
+    "typed",
+    "type"
+   ]
+  },
+  "spring": {
+   "lang": "java",
+   "title": "Spring",
+   "set": [
+    "route",
+    "reply",
+    "rule",
+    "inject",
+    "config",
+    "tx"
+   ]
+  },
+  "dotnet": {
+   "lang": "cs",
+   "title": ".NET",
+   "set": [
+    "route",
+    "reply",
+    "rule",
+    "inject",
+    "config",
+    "tx"
+   ]
+  }
+ },
+ "langs": {
+  "php": "PHP",
+  "py": "Python",
+  "js": "JavaScript",
+  "go": "Go",
+  "java": "Java",
+  "cs": "C#",
+  "rust": "Rust"
+ },
+ "sets": {
+  "php": [
+   "if",
+   "case",
+   "ternary",
+   "coalesce",
+   "guard",
+   "loop",
+   "map",
+   "format",
+   "calc",
+   "remote",
+   "store",
+   "secret",
+   "event",
+   "collect",
+   "regex",
+   "status",
+   "failure"
+  ],
+  "py": [
+   "if",
+   "ternary",
+   "coalesce",
+   "guard",
+   "loop",
+   "comprehension",
+   "collect",
+   "map",
+   "format",
+   "regex",
+   "calc",
+   "failure",
+   "context",
+   "mark",
+   "file",
+   "remote",
+   "store",
+   "secret",
+   "generator"
+  ],
+  "js": [
+   "if",
+   "case",
+   "ternary",
+   "coalesce",
+   "safe",
+   "collect",
+   "closure",
+   "map",
+   "format",
+   "async",
+   "failure",
+   "state"
+  ],
+  "go": [
+   "if",
+   "case",
+   "errvalue",
+   "finally",
+   "loop",
+   "map",
+   "format",
+   "calc",
+   "remote",
+   "store",
+   "thread",
+   "channel",
+   "lock"
+  ],
+  "java": [
+   "if",
+   "case",
+   "ternary",
+   "guard",
+   "loop",
+   "collect",
+   "map",
+   "format",
+   "calc",
+   "failure",
+   "throw",
+   "mark",
+   "new",
+   "remote",
+   "store",
+   "event",
+   "lock"
+  ],
+  "cs": [
+   "if",
+   "case",
+   "ternary",
+   "coalesce",
+   "safe",
+   "guard",
+   "loop",
+   "collect",
+   "map",
+   "format",
+   "calc",
+   "failure",
+   "async",
+   "context",
+   "mark",
+   "remote",
+   "store",
+   "event"
+  ],
+  "rust": [
+   "case",
+   "errvalue",
+   "if",
+   "loop",
+   "collect",
+   "map",
+   "format",
+   "calc",
+   "closure",
+   "async",
+   "thread",
+   "channel",
+   "lock",
+   "remote",
+   "store"
+  ]
+ },
+ "list": [
+  {
+   "id": "if",
+   "title": "Condition",
+   "group": "Decisions",
+   "sign": "if, else if",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "case",
+   "title": "Choice of cases",
+   "group": "Decisions",
+   "sign": "case, match, switch",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "ternary",
+   "title": "Ternary",
+   "group": "Decisions",
+   "sign": "?:, if in one line",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "coalesce",
+   "title": "Default value",
+   "group": "Decisions",
+   "sign": "??, or, Optional",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "guard",
+   "title": "Guard clause",
+   "group": "Decisions",
+   "sign": "a condition that ends in an error",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1,
+    "calls": "^abortIf$|^validate$"
+   },
+   "adds": []
+  },
+  {
+   "id": "logic",
+   "title": "Compound condition",
+   "group": "Decisions",
+   "sign": "&&, ||, and, or",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "type",
+   "title": "Type check",
+   "group": "Decisions",
+   "sign": "instanceof, isinstance, typeof",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1,
+    "functions": "^(is_[a-z]+|get_class|gettype)$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^(isinstance|issubclass)$"
+   }
+  },
+  {
+   "id": "safe",
+   "title": "Safe call",
+   "group": "Decisions",
+   "sign": "?-> or ?.",
+   "langs": [
+    "php",
+    "js",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "loop",
+   "title": "Loop",
+   "group": "Repetition",
+   "sign": "foreach, for, while",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "collect",
+   "title": "List processing",
+   "group": "Repetition",
+   "sign": "array_map, map, filter, stream",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^array_(map|filter|reduce|walk|column|merge|unique|intersect\\w*|diff\\w*)$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^(map|filter|sorted|reversed)$"
+   }
+  },
+  {
+   "id": "sort",
+   "title": "Sorting",
+   "group": "Repetition",
+   "sign": "sort, usort, sorted",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^[ukar]*sort$",
+    "calls": "^(orderBy|addOrderBy|sort)$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^sorted$",
+    "calls": "^sort$"
+   }
+  },
+  {
+   "id": "recursion",
+   "title": "Recursion",
+   "group": "Repetition",
+   "sign": "a method calls itself",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "generator",
+   "title": "Generator",
+   "group": "Repetition",
+   "sign": "yield",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "cs"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "comprehension",
+   "title": "List comprehension",
+   "group": "Repetition",
+   "sign": "[x for x in …]",
+   "langs": [
+    "py"
+   ],
+   "find": {},
+   "adds": []
+  },
+  {
+   "id": "map",
+   "title": "Data mapping",
+   "group": "Data",
+   "sign": "three or more named fields",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "format",
+   "title": "Format parsing",
+   "group": "Data",
+   "sign": "JSON, XML",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^(json_(en|de)code|simplexml_load_string|parse_str|http_build_query|serialize|unserialize)$",
+    "calls": "^(loadFromJson|deserialize|serialize)$"
+   },
+   "adds": [],
+   "find_py": {
+    "full": "^(?:json\\.(?:loads?|dumps?)|yaml\\.(?:safe_load|load|loads?|dumps?)|toml\\.(?:loads?|dumps?)|pickle\\.(?:loads?|dumps?)|xml\\.etree\\.ElementTree\\.(?:fromstring|parse)|base64\\.(?:b64encode|b64decode|encodebytes|decodebytes))$"
+   }
+  },
+  {
+   "id": "regex",
+   "title": "Regular expression",
+   "group": "Data",
+   "sign": "preg_match, re, RegExp",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^preg_\\w+$"
+   },
+   "adds": [],
+   "find_py": {
+    "full": "^re\\.(?:compile|match|search|finditer|findall|sub|subn|fullmatch|split|escape)$"
+   }
+  },
+  {
+   "id": "text",
+   "title": "Text processing",
+   "group": "Data",
+   "sign": "join, split, replace",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^(sprintf|implode|explode|str_\\w+|substr|trim|ltrim|rtrim|strto\\w+|ucfirst|lcfirst|ucwords|mb_\\w+|strpos|strlen)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(join|split|rsplit|replace|strip|lstrip|rstrip|startswith|endswith|format|removeprefix|removesuffix|partition|rpartition|encode|decode)$"
+   }
+  },
+  {
+   "id": "cast",
+   "title": "Type cast",
+   "group": "Data",
+   "sign": "(int), str(), parseInt",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1,
+    "functions": "^(intval|floatval|strval)$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^(int|float|str|bool|bytes|complex|chr|ord)$"
+   }
+  },
+  {
+   "id": "calc",
+   "title": "Calculation",
+   "group": "Data",
+   "sign": "sum, product, rounding",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1,
+    "functions": "^(round|floor|ceil|number_format|bc\\w+|array_sum|max|min)$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^(round|abs|max|min|sum|pow|divmod)$"
+   }
+  },
+  {
+   "id": "date",
+   "title": "Date and time",
+   "group": "Data",
+   "sign": "DateTime, date, strtotime",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "new": "DateTime",
+    "functions": "^(date|gmdate|strtotime|time|microtime|mktime)$"
+   },
+   "adds": [],
+   "find_py": {
+    "full": "^(?:datetime\\..*|time\\.(?:time|localtime|strftime|strptime|gmtime|ctime|monotonic|perf_counter|monotonic_ns|perf_counter_ns)|calendar\\..*)$"
+   }
+  },
+  {
+   "id": "state",
+   "title": "Object state",
+   "group": "Data",
+   "sign": "$this->x = …, self.x = …",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "failure",
+   "title": "Failure handling",
+   "group": "Errors",
+   "sign": "catch, except",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "throw",
+   "title": "Raising an error",
+   "group": "Errors",
+   "sign": "throw, raise, panic",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "finally",
+   "title": "Always at the end",
+   "group": "Errors",
+   "sign": "finally, defer",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "log",
+   "title": "Logging",
+   "group": "Errors",
+   "sign": "info, warning, error",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(info|error|warning|debug|critical|notice|alert)$"
+   },
+   "adds": [],
+   "find_py": {
+    "full": "^logging\\.(?:info|debug|warning|warn|error|exception|critical|log)$",
+    "calls": "^(info|debug|warning|warn|error|exception|critical|log)$"
+   }
+  },
+  {
+   "id": "errvalue",
+   "title": "Error as a value",
+   "group": "Errors",
+   "sign": "if err != nil, Result, ?",
+   "langs": [
+    "go",
+    "rust"
+   ],
+   "find": {},
+   "adds": []
+  },
+  {
+   "id": "remote",
+   "title": "External call",
+   "group": "Outside world",
+   "sign": "an HTTP request is sent",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(sendRequest|request|post|executeRequest)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(get|post|put|delete|patch|head|options|request|urlopen|fetch|send)$"
+   }
+  },
+  {
+   "id": "store",
+   "title": "Database access",
+   "group": "Outside world",
+   "sign": "flush, persist, find…, save",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(flush|persist|remove|find|findBy|findOneBy\\w*|findAll|createQueryBuilder)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(execute|executemany|executescript|fetchall|fetchone|fetchmany|commit|rollback|query|get|find|find_one|find_one_and_update|insert|insert_one|update|update_one|delete|delete_one|save|persist|flush|all|filter|create|add|remove|drop|first|last|count|collection|connect)$"
+   }
+  },
+  {
+   "id": "sql",
+   "title": "Query building",
+   "group": "Outside world",
+   "sign": "where, join, select",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(select|where|andWhere|orWhere|leftJoin|innerJoin|setParameter|executeQuery|executeStatement|fetch\\w*)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(select|where|filter|order_by|annotate|aggregate|get|all|first|exclude|values|values_list|raw|join|inner_join|left_join|limit|offset)$"
+   }
+  },
+  {
+   "id": "file",
+   "title": "Work with files",
+   "group": "Outside world",
+   "sign": "open, read, write",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^(fopen|fwrite|fread|fclose|file_get_contents|file_put_contents|file_exists|is_file|unlink|mkdir|fputcsv)$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^open$",
+    "calls": "^(read_text|write_text|read_bytes|write_bytes|open|read|write|close|exists|is_file|is_dir|mkdir|unlink|rename|listdir|scandir|glob|touch|stat|chmod|iterdir|remove|makedirs|copy|move)$"
+   }
+  },
+  {
+   "id": "event",
+   "title": "Message or event",
+   "group": "Outside world",
+   "sign": "publish, dispatch, emit",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(publish|dispatch|emit)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(publish|emit|dispatch|send|notify|trigger|post|signal|put|get)$"
+   }
+  },
+  {
+   "id": "cache",
+   "title": "Cache",
+   "group": "Outside world",
+   "sign": "read from it, write to it",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(getItem|save|expiresAfter|hasItem|invalidateTags)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(get|set|delete|clear|has|put|add|expire|ttl|incr|decr|setex|getdel|setnx|exists|remove|update)$"
+   }
+  },
+  {
+   "id": "config",
+   "title": "Reading a setting",
+   "group": "Outside world",
+   "sign": "setting, environment",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^getenv$",
+    "calls": "^(getParameter|getSetting\\w*|hasSetting\\w*)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(get|getenv|load_dotenv|parse|read|get_config|config|has|sections|option)$"
+   }
+  },
+  {
+   "id": "wait",
+   "title": "Waiting",
+   "group": "Outside world",
+   "sign": "sleep, timer",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^u?sleep$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^(sleep|wait|pause)$"
+   }
+  },
+  {
+   "id": "status",
+   "title": "Status change",
+   "group": "Domain logic",
+   "sign": "setStatus, Status::…",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "constants": "OrderStatus::STATUS_",
+    "calls": "^(setStatus|createFailedStatus)$"
+   },
+   "adds": [],
+   "find_py": {
+    "constants": "^(?:\\w*Status|\\w*State)::\\w+$",
+    "calls": "^(set_status|setStatus|update_status|change_status)$"
+   }
+  },
+  {
+   "id": "link",
+   "title": "URL building",
+   "group": "Domain logic",
+   "sign": "generateUrl, createUri, redirect",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(generate\\w*Url|createUri|buildUrl|generateUrl|redirect|redirectToRoute)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(url_for|reverse|redirect|build_url|generate_url|href|link_to|get_absolute_url)$"
+   }
+  },
+  {
+   "id": "secret",
+   "title": "Signing, encryption",
+   "group": "Security",
+   "sign": "hash, md5, openssl…",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^(hash|hash_hmac|md5|sha1|openssl_\\w+|hash_equals|base64_\\w+)$",
+    "calls": "^(encrypt|decrypt)$"
+   },
+   "adds": [],
+   "find_py": {
+    "full": "^(?:hashlib\\.(?:sha256|sha1|md5|sha512|sha3_256|blake2_|new)|hmac\\.(?:new|digest|compare_digest)|base64\\.(?:b64encode|b64decode)|secrets\\.(?:token_hex|token_urlsafe|choice|compare_digest)|cryptography\\..*|bcrypt\\.(?:hashpw|checkpw)|uuid\\.(?:uuid4|uuid1))$",
+    "calls": "^(hexdigest|digest|encrypt|decrypt|sign|verify|hashpw|checkpw)$"
+   }
+  },
+  {
+   "id": "random",
+   "title": "Random value",
+   "group": "Security",
+   "sign": "random, uuid",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "functions": "^(random_\\w+|uniqid|mt_rand|rand)$",
+    "calls": "^uuid4$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^(random|randint|choice|shuffle|sample|uniform|randrange|getrandbits|token_hex|token_urlsafe|uuid4)$",
+    "full": "^(?:random\\.(?:random|randint|choice|shuffle|sample|uniform|randrange|getrandbits)|secrets\\.(?:token_hex|token_urlsafe|choice|compare_digest)|uuid\\.(?:uuid4|uuid1|uuid3|uuid5))$"
+   }
+  },
+  {
+   "id": "access",
+   "title": "Access check",
+   "group": "Security",
+   "sign": "isGranted, permission",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(isGranted|denyAccessUnlessGranted|isPasswordValid|supports)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(is_granted|is_allowed|has_permission|check_permission|require_login|authenticate|authorize|permission_required|login_required)$"
+   }
+  },
+  {
+   "id": "hide",
+   "title": "Hiding data",
+   "group": "Security",
+   "sign": "mask, hide, sanitize",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(hide|mask|sanitize)\\w*$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(hide|mask|sanitize|redact|obfuscate)\\w*$"
+   }
+  },
+  {
+   "id": "new",
+   "title": "Creating an object",
+   "group": "Code structure",
+   "sign": "new, a constructor call",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs"
+   ],
+   "find": {
+    "new": "."
+   },
+   "adds": [],
+   "find_py": {
+    "new": "."
+   }
+  },
+  {
+   "id": "closure",
+   "title": "Anonymous function",
+   "group": "Code structure",
+   "sign": "fn, lambda, =>",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "static",
+   "title": "Static call",
+   "group": "Code structure",
+   "sign": "Class::method()",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "dynamic",
+   "title": "Reflection",
+   "group": "Code structure",
+   "sign": "method_exists, getattr, reflection",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs"
+   ],
+   "find": {
+    "node": 1,
+    "functions": "^(method_exists|class_exists|property_exists|call_user_func\\w*|is_a|is_subclass_of)$"
+   },
+   "adds": [],
+   "find_py": {
+    "functions": "^(getattr|setattr|delattr|hasattr|vars|globals|locals|eval|exec|__import__|import_module)$"
+   }
+  },
+  {
+   "id": "mark",
+   "title": "Attribute on a method",
+   "group": "Code structure",
+   "sign": "#[…], @decorator, @Annotation",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": []
+  },
+  {
+   "id": "context",
+   "title": "Resource block",
+   "group": "Code structure",
+   "sign": "with, using, try(…)",
+   "langs": [
+    "py",
+    "java",
+    "cs"
+   ],
+   "find": {},
+   "adds": []
+  },
+  {
+   "id": "async",
+   "title": "Asynchronous call",
+   "group": "Concurrency",
+   "sign": "async, await",
+   "langs": [
+    "py",
+    "js",
+    "cs",
+    "rust"
+   ],
+   "find": {},
+   "adds": []
+  },
+  {
+   "id": "thread",
+   "title": "Thread start",
+   "group": "Concurrency",
+   "sign": "go, Thread, spawn",
+   "langs": [
+    "go",
+    "java",
+    "cs",
+    "rust",
+    "py"
+   ],
+   "find": {},
+   "adds": [],
+   "find_py": {
+    "functions": "^(Thread|Process|Pool|Executor)$"
+   }
+  },
+  {
+   "id": "channel",
+   "title": "Channel",
+   "group": "Concurrency",
+   "sign": "chan, select",
+   "langs": [
+    "go",
+    "rust"
+   ],
+   "find": {},
+   "adds": []
+  },
+  {
+   "id": "lock",
+   "title": "Lock",
+   "group": "Concurrency",
+   "sign": "mutex, synchronized, lock",
+   "langs": [
+    "go",
+    "java",
+    "cs",
+    "rust",
+    "py"
+   ],
+   "find": {},
+   "adds": [],
+   "find_py": {
+    "functions": "^(Lock|RLock|Semaphore|BoundedSemaphore|Condition|acquire|release)$"
+   }
+  },
+  {
+   "id": "ui",
+   "title": "Page changes",
+   "group": "Interface",
+   "sign": "document, querySelector",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "browser"
+   ]
+  },
+  {
+   "id": "click",
+   "title": "Event handler",
+   "group": "Interface",
+   "sign": "onClick, addEventListener",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "react",
+    "browser"
+   ]
+  },
+  {
+   "id": "bstore",
+   "title": "Browser storage",
+   "group": "Interface",
+   "sign": "localStorage, cookie",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "browser"
+   ]
+  },
+  {
+   "id": "hook",
+   "title": "Component state",
+   "group": "Interface",
+   "sign": "useState, useReducer",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "react"
+   ]
+  },
+  {
+   "id": "effect",
+   "title": "Effect after render",
+   "group": "Interface",
+   "sign": "useEffect",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "react"
+   ]
+  },
+  {
+   "id": "view",
+   "title": "Conditional rendering",
+   "group": "Interface",
+   "sign": "{ok && <Block/>}",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "react"
+   ]
+  },
+  {
+   "id": "memo",
+   "title": "Memoization",
+   "group": "Interface",
+   "sign": "useMemo, useCallback",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "react"
+   ]
+  },
+  {
+   "id": "typed",
+   "title": "Type refinement",
+   "group": "Data",
+   "sign": "x is T, as T",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "ts"
+   ]
+  },
+  {
+   "id": "stream",
+   "title": "Data stream",
+   "group": "Outside world",
+   "sign": "pipe, createReadStream",
+   "langs": [
+    "js"
+   ],
+   "find": {},
+   "adds": [
+    "node"
+   ]
+  },
+  {
+   "id": "tx",
+   "title": "Transaction",
+   "group": "Outside world",
+   "sign": "beginTransaction, commit, rollback",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "go",
+    "java",
+    "cs",
+    "rust"
+   ],
+   "find": {
+    "calls": "^(beginTransaction|commit|roll[bB]ack|wrapInTransaction|transactional)$"
+   },
+   "adds": [],
+   "find_py": {
+    "calls": "^(begin|commit|rollback|savepoint|transaction|begin_transaction|close|dispose)$"
+   }
+  },
+  {
+   "id": "route",
+   "title": "Route",
+   "group": "Web",
+   "sign": "@Route, @GetMapping, app.get",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs"
+   ],
+   "find": {
+    "node": 1
+   },
+   "adds": [
+    "symfony",
+    "laravel",
+    "django",
+    "fastapi",
+    "spring",
+    "dotnet",
+    "node"
+   ]
+  },
+  {
+   "id": "reply",
+   "title": "Page response",
+   "group": "Web",
+   "sign": "JsonResponse, render, res.json",
+   "langs": [
+    "php",
+    "py",
+    "js",
+    "java",
+    "cs"
+   ],
+   "find": {
+    "full": "HttpFoundation\\\\.*Response$",
+    "calls": "^(render|renderView|renderForm|json|redirectToRoute)$"
+   },
+   "adds": [
+    "symfony",
+    "laravel",
+    "django",
+    "fastapi",
+    "spring",
+    "dotnet",
+    "node"
+   ],
+   "find_py": {
+    "calls": "^(json_response|JsonResponse|render|Response|redirect)$",
+    "full": "^(?:fastapi\\.responses|django\\.http|flask\\.jsonify)\\..*$"
+   }
+  },
+  {
+   "id": "form",
+   "title": "Form",
+   "group": "Web",
+   "sign": "createForm, handleRequest",
+   "langs": [
+    "php",
+    "py"
+   ],
+   "find": {
+    "calls": "^(createForm|createFormBuilder|handleRequest)$"
+   },
+   "adds": [
+    "symfony",
+    "django"
+   ],
+   "find_py": {
+    "calls": "^(create_form|Form|ModelForm|handle_request|validate_form)$",
+    "full": "^(?:django\\.forms|flask_wtf|wtforms)\\..*$"
+   }
+  },
+  {
+   "id": "rule",
+   "title": "Validation rule",
+   "group": "Web",
+   "sign": "Assert, buildViolation, pydantic",
+   "langs": [
+    "php",
+    "py",
+    "java",
+    "cs"
+   ],
+   "find": {
+    "full": "Validator\\\\Constraints\\\\",
+    "calls": "^(buildViolation|addViolation)$"
+   },
+   "adds": [
+    "symfony",
+    "laravel",
+    "django",
+    "fastapi",
+    "spring",
+    "dotnet"
+   ],
+   "find_py": {
+    "calls": "^(Field|constr|validator)$",
+    "full": "^(?:pydantic|marshmallow|voluptuous)\\..*$"
+   }
+  },
+  {
+   "id": "inject",
+   "title": "Service injection",
+   "group": "Web",
+   "sign": "@Autowired, Depends, AddScoped",
+   "langs": [
+    "php",
+    "py",
+    "java",
+    "cs"
+   ],
+   "find": {},
+   "adds": [
+    "laravel",
+    "fastapi",
+    "spring",
+    "dotnet"
+   ],
+   "find_py": {
+    "functions": "^(Depends|inject)$"
+   }
+  },
+  {
+   "id": "orm",
+   "title": "Model query",
+   "group": "Web",
+   "sign": "User::where, objects.filter",
+   "langs": [
+    "php",
+    "py"
+   ],
+   "find": {},
+   "adds": [
+    "laravel",
+    "django"
+   ]
+  }
+ ]
+}

@@ -1,13 +1,30 @@
-"""Group project paths into patterns and give them names a person would give.
+"""Files alike by name and place, with the lines their files require.
 
 Search: group project paths by shape, name pattern groups
 Documentation: lekalo14_propose
 """
+from __future__ import annotations
+
 from pathlib import Path
 
-from .gaps import GapError, gaps_path
+from ..gaps import GapError, gaps_path
+from .base import Draft, _clean_name, _key
+from .sources import propose_lines
 
 _PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+
+def step(draft: Draft) -> Draft:
+    """Group the paths no earlier step took, and ask each group for its required lines."""
+    taken = draft.taken
+    for group in propose_groups([path for path in draft.paths if path not in taken]):
+        files = sorted(group["files"])
+        lines = propose_lines(draft.root, files)
+        draft.patterns.append({"name": group["name"], "path": group["path"],
+                               "paths": [group["path"]], "files": files,
+                               "lines": lines, "except": [],
+                               "total": group.get("total", len(files))})
+    return draft
+
 
 def propose_groups(paths):
     """Group paths whose shape is the same and give each group one path with gaps.
@@ -31,13 +48,6 @@ def propose_groups(paths):
             continue
         found.append({'name': '', 'path': template, 'files': fitted, 'key': key, 'total': len(files)})
     return _assign_names(found)
-
-def _key(path):
-    """The shape of a path: first folder, depth, extension and test name flag."""
-    parts = path.split('/')
-    stem = Path(path).stem
-    test = Path(path).suffix == '.py' and (stem.endswith('_test') or stem.startswith('test_'))
-    return (parts[0] if len(parts) > 1 else '.', len(parts), Path(path).suffix, test)
 
 def _partner_pairs(code_files, test_files):
     """Pairs of a code file and its test, by test_ prefix or _test suffix in any folder."""
@@ -117,11 +127,6 @@ def _name_candidates(group, partner=None):
         if candidate and candidate not in out:
             out.append(candidate)
     return out or ['pattern']
-
-def _clean_name(word):
-    """A pattern name with only lower-case ASCII letters, digits and underscores."""
-    word = word.strip('_.-').lower()
-    return ''.join(ch if ch.isascii() and (ch.isalnum() or ch == '_') else '_' for ch in word).strip('_')
 
 def _fixed_folder(template, files, keep_repeated=False):
     """The last fixed folder, skipping layout and generic container folders."""

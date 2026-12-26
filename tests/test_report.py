@@ -3,7 +3,6 @@ import subprocess
 from pathlib import Path
 
 from lekalo14 import lekalo14_check, lekalo14_report
-from lekalo14.config import config_read
 
 
 def project(tmp_path, patterns, files, extra=None):

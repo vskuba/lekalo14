@@ -10,3 +10,72 @@ drawing:
     - drawing_dark
     - drawing_phone_light
     - drawing_phone_dark
+
+scanning:
+  description: One scanned language is one file, the common ways are shared
+  kind: strategy
+  patterns:
+    - scanned_languages
+    - scanned_language_base
+    - scanned_language_parts
+    - scanned_language+
+
+languages:
+  description: The languages the analyzer reads, one is taken by its name
+  kind: strategy
+  patterns:
+    - language_choice
+    - language_contract
+    - language_shared
+    - language+
+    - language_part+
+    - language_test
+
+page_making:
+  description: The facts of the code go through the steps one after another and come out as the page
+  kind: pipes_and_filters
+  patterns:
+    - step+
+    - step_test+
+
+loss:
+  description: One rule of the lock and the test that proves it
+  kind: custom
+  patterns:
+    - loss_rule
+    - loss_test
+
+lock:
+  description: Every way a description can become softer is one rule in one file
+  kind: specification
+  patterns:
+    - loss_rules
+    - loss_base
+    - loss+
+
+drafting:
+  description: Drafting a pattern is one step per file over one draft
+  kind: pipes_and_filters
+  patterns:
+    - draft_steps
+    - draft_base
+    - draft_sources
+    - draft_step+
+
+commands:
+  description: One command is one file, the list asks every command for its options
+  kind: command
+  patterns:
+    - command_list
+    - command_base
+    - command_file+
+    - check_report
+
+validation:
+  description: One validator is a subject, the parent asks a proxy, the child is the real one
+  kind: proxy
+  patterns:
+    - validation_base
+    - validation_proxy
+    - validation_real
+    - validation_messages

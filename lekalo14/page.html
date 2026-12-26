@@ -11,13 +11,13 @@
   --must:#14693F;--must-bg:#D9EFE2;--never:#AE2433;--never-bg:#FBE1E2;--thread:#B93D08;--thread-bg:#FBE8DA;
   --sans:"Segoe UI","Noto Sans",Ubuntu,"Helvetica Neue",Arial,sans-serif;
   --mono:"SF Mono",Consolas,"Ubuntu Mono","DejaVu Sans Mono",Menlo,monospace;
-  --k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-errors:#B3261E;
+  --k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;
   color-scheme:light;
 }
 :root[data-theme=dark]{
   --bg:#141A29;--paper:#1D2538;--ink:#EDF1F9;--muted:#B0BBD1;--line:#7484A5;--soft:#2A3450;--hair:#354162;
   --must:#6FD39F;--must-bg:#173A30;--never:#FF9094;--never-bg:#43222E;--thread:#FF9F1C;--thread-bg:#3D3120;
-  --k-design:#FF9F43;--k-pattern:#5CB8FF;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-errors:#FF8F8F;
+  --k-design:#FF9F43;--k-pattern:#5CB8FF;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-analyzer:#A3ABFF;--k-errors:#FF8F8F;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -52,6 +52,10 @@ ul{list-style:none}
 .menu a:hover{background:var(--soft)}
 .menu a[aria-current]{background:var(--ink);color:var(--paper);font-weight:600}
 .menu a[aria-current] .n{color:inherit}
+.menu a.off:not([aria-current]){color:var(--muted)}
+.command{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:10px 0 26px}
+.command code{font:15px/1.5 var(--mono);padding:9px 14px;border:1.5px solid var(--hair);border-radius:8px;background:var(--paper);overflow-wrap:anywhere}
+.command [role=status]{color:var(--muted)}
 .menu .n{color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}
 .menu .none{padding:10px;color:var(--muted);font-size:14px}
 .top{display:none}
@@ -61,13 +65,13 @@ main:focus{outline:none}
 
 /* the icon of a kind: one shape and one colour everywhere */
 .kind{width:17px;height:17px;flex:none;vertical-align:-3px}
-.kind.errors{color:var(--k-errors)}.kind.design{color:var(--k-design)}.kind.table{color:var(--k-overview)}.kind.tree{color:var(--k-validator)}.kind.pattern{color:var(--k-pattern)}.kind.system{color:var(--k-system)}.kind.validator{color:var(--k-validator)}.kind.helper{color:var(--k-helper)}.kind.files{color:var(--k-files)}.kind.exceptions{color:var(--k-exceptions)}.kind.overview{color:var(--k-overview)}
+.kind.errors{color:var(--k-errors)}.kind.analyzer{color:var(--k-analyzer)}.kind.design{color:var(--k-design)}.kind.table{color:var(--k-overview)}.kind.tree{color:var(--k-validator)}.kind.pattern{color:var(--k-pattern)}.kind.system{color:var(--k-system)}.kind.validator{color:var(--k-validator)}.kind.helper{color:var(--k-helper)}.kind.files{color:var(--k-files)}.kind.exceptions{color:var(--k-exceptions)}.kind.overview{color:var(--k-overview)}
 .menu a .kind{margin-right:5px}
 .menu h2{display:flex;align-items:center;gap:9px;position:sticky;top:0;z-index:1;margin:14px -8px 6px;padding:8px 18px;font-size:14px;background:color-mix(in srgb,var(--c) 17%,var(--paper));border-top:1.5px solid color-mix(in srgb,var(--c) 55%,var(--paper))}
 .menu h2 .n{margin-left:auto;font-weight:400;color:var(--ink)}.menu h2 .kind{width:20px;height:20px}
-.menu a[aria-current],.views .btn[aria-pressed=true]{--k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-errors:#B3261E;}
-:root[data-theme=dark] :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-errors:#B3261E;}
-:root:not([data-theme=dark]) :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#FF9F43;--k-pattern:#5CB8FF;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-errors:#FF8F8F;}
+.menu a[aria-current],.views .btn[aria-pressed=true]{--k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;}
+:root[data-theme=dark] :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;}
+:root:not([data-theme=dark]) :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#FF9F43;--k-pattern:#5CB8FF;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-analyzer:#A3ABFF;--k-errors:#FF8F8F;}
 .head h1 .kind{width:32px;height:32px;margin-right:12px;vertical-align:-4px}
 .yoke .kind{margin-right:7px}
 
@@ -112,8 +116,8 @@ main:focus{outline:none}
 .split{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:36px;align-items:start}
 /* the tree: a line from the trunk to every branch and leaf; the way to the chosen leaf is lit */
 .boughs{list-style:none;margin:0;padding:0 0 0 30px}.scheme>:is(.boughs:first-child,.lead+.boughs){padding-left:0}
-.boughs{--step:30px}.boughs li{position:relative;padding:2px 0 2px calc(var(--more,0)*var(--step))}.boughs li[data-fold]{--more:0}
-.boughs .boughs>li::before,.branch+.boughs>li::before{content:"";position:absolute;left:-19px;top:-3px;width:calc(17px + var(--more,0)*var(--step));height:22px;border:solid var(--line);border-width:0 0 2px 2px;border-radius:0 0 0 9px}
+.boughs li{position:relative;padding:2px 0}
+.boughs .boughs>li::before,.branch+.boughs>li::before{content:"";position:absolute;left:-19px;top:-3px;width:17px;height:22px;border:solid var(--line);border-width:0 0 2px 2px;border-radius:0 0 0 9px}
 .boughs .boughs>li:not(:last-child)::after,.branch+.boughs>li:not(:last-child)::after{content:"";position:absolute;left:-19px;top:0;bottom:-3px;border-left:2px solid var(--line)}
 .boughs .boughs>li.on::before,.branch+.boughs>li.on::before{border-color:var(--thread);z-index:1}
 .boughs li:has(~li.on)::after{border-color:var(--thread)!important;z-index:1}
@@ -327,7 +331,6 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
   .three,.two-col{display:flex;flex-direction:column;gap:26px}
   .three>*,.two-col>*{width:100%}
   .three>.mid{order:-1}
-  .boughs{--step:0px}
   .sample{padding:22px 22px 28px}.sample .yoke{font-size:16px;padding:14px 18px 0}
   .role .piece{padding:18px 20px 24px}
   .tbl>*,.tbl.two>*{grid-template-columns:minmax(0,1fr);gap:2px}
@@ -399,6 +402,7 @@ function icon(k) {
 }
 const KIND = {
   overview: [["M2 2h7v7H2zM11 2h7v4h-7zM11 8h7v10h-7zM2 11h7v7H2z", 1]],
+  analyzer: [["M5 1.800a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM15.200 2.500a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600zM11 8.500a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM3.600 12a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z", 1]],
   table: [["M2 3h16v4H2zM2 8.500h4.500v3.500H2zM8 8.500h10v3.500H8zM2 13.500h4.500V17H2zM8 13.500h10V17H8z", 1]],
   reset: [["M4 7.200A7 7 0 1 1 3 11.500", 0], ["M3.200 2.800v4.900h4.900", 0]],
   tree: [["M2 1.500h7v5H2zM12 7.500h6.500v4.500H12zM12 14.500h6.500V19H12z", 1], ["M5.500 7v9.800h6M5.500 9.800h6", 0]],
@@ -619,7 +623,7 @@ function filesView(p, pins, debt) {
     seen.opened.add(p.name); seen.reveal = true; const walk = (l, top) => l.forEach(x => { if (x.kids) { if (!top || l.length > 1) who.folded.add(x.id); walk(x.kids); } }); if (p.at.length > 40) walk(nodes, true);
   }
   const board = h("div.scheme.of-files", { style: side.style }, side.lead, boughs(nodes, ({ file: a, from }) => h("button.leaf", { type: "button", "data-file": a[0].path, "aria-pressed": "false" },
-    leafIcon(""), h("b", {}, lay(a, from)), faulty.has(a[0].path) && h("small.miss", {}, "✕ error"), side.of([a[0].path], many(a[0].length, "line"))), x => many(count(x), "file")));
+    h("b", {}, lay(a, from)), faulty.has(a[0].path) && h("small.miss", {}, "✕ error"), side.of([a[0].path], many(a[0].length, "line"))), x => many(count(x), "file")));
   const panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen file" }), leafOf = path => [...board.querySelectorAll(".leaf")].find(el => el.dataset.file === path);
   const show = (el, byHand) => {
     const path = seen.file = el.dataset.file, fit = fits.get(path), more = fit[0].judged.filter(j => P[j[0]] !== p), mine = pins.filter(r => r[0] === path);
@@ -700,7 +704,7 @@ function legend(chosen, files) {
   const row = (mark, sign, text) => h("li", {}, h("span.mark", {}, mark), h("span.ym", {}, sign), h("span", {}, text));
   const leaf = (mark, cls) => { const i = leafIcon(mark); if (cls) i.classList.add(cls); return i; };
   return h("section.legend", { "aria-label": "What the marks mean" },
-    h("div", {}, h("h3", {}, "In the tree"), h("ul", {}, files ? [row(leaf(""), "", "a file of the pattern"), row(kind("files"), "", "a folder"), row(kind("exceptions"), "", "has an exception with a reason")] : [
+    h("div", {}, h("h3", {}, "In the tree"), h("ul", {}, files ? [row(kind("files"), "", "a folder"), row(kind("exceptions"), "", "has an exception with a reason")] : [
       row(leaf(""), "", "exactly one file"), row(leaf("?"), "?", "one file or none"), row(leaf("+"), "+", "one file or more"), row(leaf("*"), "*", "any number of files, or none"),
       chosen ? [row(leaf("", "red"), "", "missing: it must be here"), row(leaf("", "pale"), "", "not used, and that is allowed")] : "",
       row(kind("files"), "", "a folder"), row(kind("design"), "", "the design pattern it belongs to")])),
@@ -720,14 +724,12 @@ function treeOf(nodes, values, found) {
     return [many(names.length, "pattern"), bad ? h("b.miss", {}, ` ✕ ${bad} missing`) : ""];
   });
 }
-/* every leaf stands on the line of the deepest one: a leaf nearer the root gets a longer elbow */
-const deepest = (nodes, d = 0) => Math.max(0, ...nodes.map(x => x.kids ? deepest(x.kids, d + 1) : d));
 /* any tree with folding branches: `leaf` draws a leaf, `inside` says what a folded branch holds */
-function boughs(nodes, leaf, inside, d = 0, last = deepest(nodes)) {
+function boughs(nodes, leaf, inside) {
   return h("ul.boughs", {}, nodes.map(x => {
-    if (!x.kids) return h("li", d ? { style: `--more:${last - d}` } : {}, leaf(x));
+    if (!x.kids) return h("li", {}, leaf(x));
     const li = h("li", { "data-fold": x.id }, h("div.branch", { role: "button", tabindex: 0, "aria-pressed": "false" },
-      h("button.turn", { type: "button", "aria-label": "Fold or unfold", onclick: e => { e.stopPropagation(); fold([li], !li.classList.contains("folded")); } }, "›"), x.head, h("span.inside", {}, inside(x)), x.tail), boughs(x.kids, leaf, inside, d + 1, last));
+      h("button.turn", { type: "button", "aria-label": "Fold or unfold", onclick: e => { e.stopPropagation(); fold([li], !li.classList.contains("folded")); } }, "›"), x.head, h("span.inside", {}, inside(x)), x.tail), boughs(x.kids, leaf, inside));
     li.firstChild.about = x.about; fold([li], who.folded.has(x.id)); return li;
   }));
 }
@@ -872,7 +874,7 @@ function realView(d, now) {
     who.opened.add(page); const walk = l => l.forEach(x => { if (x.kids) { if (l.length > 1) who.folded.add(x.id); walk(x.kids); } }); if (known.size > 40 && !now) walk(nodes);
   }
   const board = h("div.scheme.of-files", { style: side.style }, side.lead, boughs(nodes, x => h("button.leaf" + (isBad(x.st) ? ".bad" : x.there ? "" : x.st === "allowed" ? ".allowed" : ".off"), { type: "button", "data-real": x.id, "aria-pressed": "false" },
-    leafIcon(""), h("b", {}, gaps(x.path.split("/").pop())), h("small", {}, isBad(x.st) ? `✕ ${x.st}` : x.there ? "" : x.st === "allowed" ? "allowed to be missing" : "not used here"), side.of([x.path], x.name)), x => {
+    h("b", {}, gaps(x.path.split("/").pop())), h("small", {}, isBad(x.st) ? `✕ ${x.st}` : x.there ? "" : x.st === "allowed" ? "allowed to be missing" : "not used here"), side.of([x.path], x.name)), x => {
     const l = leaves(x), bad = l.filter(x => isBad(x.st)).length; return [says(l), bad ? h("b.miss", {}, ` ✕ ${num(bad)}`) : ""];
   }));
   const panel = h("aside.detail", { "aria-live": "polite", "aria-label": "The chosen file" }), all = [...board.querySelectorAll(".leaf")];
@@ -912,7 +914,7 @@ const copyStates = (d, c) => d.roles.map((r, i) => {
   const inner = r.names.filter(n => DS[n]).some(n => DS[n].copies.some(x => d.key.every(k => x.values[k] === c.values[k]) && copyStates(DS[n], x).some(isBad)));
   return isBad(st) || !inner ? st : "not whole inside";
 });
-const pip = (r, st) => s("svg", { viewBox: "0 0 14 14", class: "pip" + (isBad(st) ? " bad" : st === "allowed" ? " allowed" : ""), role: "img", "aria-label": `${r.names.join(" or ")}: ${st}` }, s("title", {}, `${r.names.join(" | ")}: ${st}`),
+const pip = (r, st, decorative = false) => s("svg", { viewBox: "0 0 14 14", class: "pip" + (isBad(st) ? " bad" : st === "allowed" ? " allowed" : ""), ...(decorative ? { "aria-hidden": "true" } : { role: "img", "aria-label": `${r.names.join(" or ")}: ${st}` }) }, ...(decorative ? [] : [s("title", {}, `${r.names.join(" | ")}: ${st}`)]),
   st === "missing" ? s("path", { d: "M3 3l8 8M11 3l-8 8" }) : st === "allowed" ? s("path", { d: "M7 1.500a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM7 7.500v5.500" }) : s("circle", { cx: 7, cy: 7, r: 4.6, class: st === "there" ? "full" : "", ...(st === "not used" ? { "stroke-dasharray": "2 2" } : {}) }));
 /* the colours of the columns: neighbours differ; red stays for what is missing */
 const COLUMN = ["overview", "files", "system", "validator", "design", "pattern"];
@@ -923,7 +925,7 @@ const who = { folded: new Set(), opened: new Set(), real: false, file: "", desig
 function copiesTable(d, now) {
   const wide = d.roles.length > 5, label = c => copyName(d, c), all = d.copies.map(c => { const st = copyStates(d, c); return { c, st, broken: st.some(isBad) }; }), bad = all.filter(x => x.broken).length;
   if (!bad) who.bad = false;
-  const mark = st => pip({ names: [""] }, st), go = c => { keep = scrollY; if (c !== now) inTree = true; location.hash = link("design", d.name, c === now ? "" : label(c)); };
+  const mark = st => pip({ names: [""] }, st, true), go = c => { keep = scrollY; if (c !== now) inTree = true; location.hash = link("design", d.name, c === now ? "" : label(c)); };
   const grid = h("div.grid" + (wide ? ".wide" : ""), { tabindex: 0, onscroll: e => { if (e.target.isConnected) { who.top = e.target.scrollTop; who.left = e.target.scrollLeft; } } });
   /* the names of many roles lie flat on poles of different height: the left half looks left, the right half
      looks right, and the highest stand in the middle, so no pole crosses a name */
@@ -1126,13 +1128,34 @@ function designOrder() {
   return out;
 }
 
+/* ---------- the analyzer: a package of its own, its page takes this place when it is installed ---------- */
+function analyzerItem(item) {
+  const one = item("#/analyzer", "Design Pattern Analyzer", null, "analyzer");
+  one.classList.add("off");
+  return one;
+}
+function command(text) {
+  const code = h("code", {}, text), said = h("span", { role: "status" });
+  const copy = async () => {
+    let done = true;
+    try { await navigator.clipboard.writeText(text); }
+    catch { getSelection().selectAllChildren(code); done = document.execCommand("copy"); }
+    said.textContent = done ? "Copied, paste it into the terminal" : "Select the command and copy it";
+  };
+  return h("div.command", {}, code, h("button.btn", { type: "button", onclick: copy }, "Copy"), said);
+}
+function viewAnalyzer() {
+  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("analyzer"), "Design Pattern Analyzer"),
+    h("p", {}, "Shows the logic of your code as circles and finds design patterns in it. It is a package of its own and is not installed.")),
+    h("p", {}, "Install it:"), command('pip install "lekalo14[analyzer]"'), h("p", {}, "Then draw the map again:"), command("lekalo14 map --html"));
+}
 /* ---------- menu, theme, picture ---------- */
 let here = "";
 function menu() {
   const q = $("q").value.trim().toLowerCase(), has = (...t) => !q || t.some(x => x.toLowerCase().includes(q)), out = [];
   const item = (href, name, n, k) => h("a", { href, "aria-current": here === href ? "page" : null }, h("span", { title: name }, k && [kind(k), " "], name), n != null && h("span.n", {}, typeof n === "number" ? num(n) : n));
   const pat = p => has(p.name, p.description, ...p.files, ...p.lines.map(l => l.raw)), add = (title, kids, k) => { if (kids.flat().length) out.push(h("h2", { style: `--c:var(--k-${k})` }, kind(k), title), ...kids.flat()); };
-  if (!q) out.push(item("#/", "Overview", null, "overview"), item("#/errors", "Errors", D.errors.length, "errors"), item("#/exceptions", "Exceptions", D.exceptions.length + D.debt.length, "exceptions"));
+  if (!q) out.push(item("#/", "Overview", null, "overview"), analyzerItem(item), item("#/errors", "Errors", D.errors.length, "errors"), item("#/exceptions", "Exceptions", D.exceptions.length + D.debt.length, "exceptions"));
   else { const n = D.files.filter(f => f.path.toLowerCase().includes(q)).length; if (n) out.push(item("#/files?" + encodeURIComponent($("q").value.trim()), `Files with “${$("q").value.trim()}”`, n, "files")); }
   add("Design patterns", designOrder().filter(d => has(d.name, d.description, ...d.roles.flatMap(r => r.names))).map(d => item(link("design", d.name), d.name, d.copies.length, "design")), "design");
   add("Patterns", groups().map(([file, list]) => { const l = largest(list.filter(pat)); return l.length ? [h("h3", {}, file), ...l.map(p => item(link("pattern", p.name), p.name, p.at.length, "pattern"))] : []; }), "pattern");
@@ -1143,7 +1166,7 @@ function menu() {
   $("menu").classList.toggle("faulty", D.errors.length > 0);
   $("menu").replaceChildren(...(out.length ? out : [h("p.none", {}, "Nothing found. Try a part of a name, a path or a line.")]));
 }
-const VIEW = { "": viewOverview, pattern: viewPattern, design: viewDesign, validators: viewValidators, validator: viewValidator, helpers: viewHelpers, helper: viewHelper, exceptions: viewExceptions, errors: viewErrors, files: (_, arg) => { seen.over = "project"; return viewOverview("", arg); } };
+const VIEW = { "": viewOverview, analyzer: viewAnalyzer, pattern: viewPattern, design: viewDesign, validators: viewValidators, validator: viewValidator, helpers: viewHelpers, helper: viewHelper, exceptions: viewExceptions, errors: viewErrors, files: (_, arg) => { seen.over = "project"; return viewOverview("", arg); } };
 let keep = null;
 function draw() {
   document.querySelectorAll(".piece").forEach(drawPiece);
@@ -1152,7 +1175,7 @@ function route() {
   const [path, arg] = location.hash.slice(2).split("?"), [kind, name] = path.split("/").map(decodeURIComponent);
   here = kind === "files" ? "#/" : "#/" + path; const view = (VIEW[kind] || missing)(name ?? kind, arg ? decodeURIComponent(arg) : "");
   $("main").replaceChildren(view); $("app").classList.remove("open"); $("open").setAttribute("aria-expanded", "false");
-  $("where").textContent = name || ({ "": D.project, files: D.project, validators: "Validators", helpers: "Helpers", exceptions: "Exceptions", errors: "Errors" })[kind] || "";
+  $("where").textContent = name || ({ "": D.project, files: D.project, analyzer: "Design Pattern Analyzer", validators: "Validators", helpers: "Helpers", exceptions: "Exceptions", errors: "Errors" })[kind] || "";
   document.title = `${name || $("where").textContent} · lekalo14 map`;
   menu(); draw(); scrollTo(0, keep ?? 0); keep = null;
   const m = $("menu"), a = m.querySelector("[aria-current]");

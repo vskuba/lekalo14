@@ -185,12 +185,11 @@ def _count_errors(design: Design, files, config) -> list[Error]:
             for name, paths in there.items():
                 if role.mark not in ("+", "*") and len(paths) > 1:
                     at = paths[1] if name not in designs else design.file
-                    group = (_whose(name, copy, designs), "fix",
-                             [(f"{at}:1", f"{name} is already {paths[0]}: remove one")])
+                    group = () if name in designs else (_whose(name, copy, designs), "fix",
+                        [(f"{at}:1", f"{name} is already {paths[0]}: remove one")])
                     errors.append(Error(at, 1, f"one {name}",
                                         f"{design.name} has one {name}, and {paths[0]} is there: "
-                                        "remove one", "", raw=True,
-                                        group=group if name not in designs else ()))
+                                        "remove one", "", raw=True, group=group))
     return errors
 
 

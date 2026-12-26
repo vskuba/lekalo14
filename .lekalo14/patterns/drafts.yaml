@@ -1,0 +1,34 @@
+# The draft pipe: one step per file, over one draft.
+# A new step is a new file here and one word in STEPS, never a longer function.
+draft_steps:
+  description: Runs every draft step in order over one draft
+  files: "lekalo14/drafts/__init__.py"
+  code:
+    contain: ["STEPS = (*", "def propose_model(root, paths, all_paths=None):", "for step in STEPS:"]
+  validators: [one_statement, public_docstrings]
+
+draft_base:
+  description: One draft and what the steps share
+  files: "lekalo14/drafts/base.py"
+  code:
+    contain: ["class Draft:", "def taken(self) -> set[str]:"]
+  validators: [one_statement, public_docstrings]
+
+draft_sources:
+  description: Reading files and the lines a pattern requires
+  files: "lekalo14/drafts/sources.py"
+  code:
+    contain: ["def propose_lines(root, files):", "def _read(path):",
+              "def _sources(text, path):", "def _stands_source(source, candidate):"]
+  validators: [one_statement, public_docstrings]
+
+draft_step:
+  description: One draft step, it answers with the draft it was given
+  files: "lekalo14/drafts/{step}.py"
+  except: ["lekalo14/drafts/__init__.py", "lekalo14/drafts/base.py", "lekalo14/drafts/sources.py"]
+  code:
+    contain: ["def step(draft: Draft) -> Draft:"]
+    not_contain: ["from . import*", "from .generated import*", "from .groups import*",
+                  "from .rest import*", "from .names import*", "from .depth import*",
+                  "from .prefix import*", "from .excepts import*"]
+  validators: [one_statement, public_docstrings]

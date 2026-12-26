@@ -100,28 +100,9 @@ def judge_requirements(root: Path, infos: list[FileInfo], config: Config,
         by_name.setdefault(key[0], []).append((key, asks[key], dict(key[1])))
     files = sorted(info.path for info in infos)
     ambiguous = {info.path for info in infos if _ambiguous(info, config)}
-    _judge_queue(root, config, cache, by_name, files, errors, sources, ambiguous)
-    return errors, hits, sorted({key[0] for key in order})
-
-
-def _judge_queue(root: Path, config: Config, cache: Cache,
-                 by_name: dict[str, list], files: list[str],
-                 errors: list[Error], sources: dict | None = None,
-                 ambiguous: set[str] | None = None) -> None:
-    """Judge every validator from one queue, at most the shared budget alive.
-
-    The longest work goes first (bytes of the files asked about). A heavy
-    validator is split into shares, each with its own child, so no slow
-    validator holds a slot alone. A child is forked in this thread the
-    moment a slot frees, so the next share starts at once.
-    """
-    from .runner import ValidatorChild
-    from concurrent.futures import FIRST_COMPLETED, wait
-    budget = _judge_budget()
-    order = sorted(by_name, key=lambda name: _work_bytes(by_name[name]), reverse=True)
-    samples = {name: _validator_samples(root, name, cache) for name in order}
+    work_order = sorted(by_name, key=lambda name: _work_bytes(by_name[name]), reverse=True)
     items: list[tuple[str, list, int, list[str]]] = []
-    for name in order:
+    for name in work_order:
         work = by_name[name]
         count = _validator_workers(work)
         paths = _work_paths(work)
@@ -130,11 +111,43 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
         else:
             items.extend((name, _split_work(work, index, count), index,
                           paths[index::count]) for index in range(count))
+    answered, bad_answered, started_at = _judge_queue(
+        root, config, cache, work_order, items, files)
+    for name in work_order:
+        shares = [per_key for _index, per_key in sorted(answered[name])]
+        for key, asks, _settings in by_name[name]:
+            for error in _merge_share(name, key, asks, shares):
+                errors.extend(_validator_errors(error, key, sources or {},
+                                               ambiguous or set()))
+        for index in sorted(bad_answered.get(name, {})):
+            errors.extend(bad_answered[name][index])
+        cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
+    return errors, hits, sorted({key[0] for key in order})
+
+
+def _judge_queue(root: Path, config: Config, cache: Cache, order: list[str],
+                 items: list[tuple[str, list, int, list[str]]], files: list[str]):
+    """Judge every validator from one queue, at most the shared budget alive.
+
+    The longest work goes first (already in `order`). A heavy validator is
+    split into shares, each with its own child, so no slow validator holds a
+    slot alone. A child is forked in this thread the moment a slot frees, so
+    the next share starts at once.
+    """
+    from .validation.proxy import ValidatorChild
+    from concurrent.futures import FIRST_COMPLETED, wait
+    budget = _judge_budget()
+    samples = {name: _validator_samples(root, name, cache) for name in order}
     ignored = [gap for entry in config.ignore for gap in entry["files"]]
     snapshot = _read_snapshot(root, files, ignored, cache) if len(files) >= 16 else None
     answered: dict[str, list] = {}
     bad_answered: dict[str, dict[int, list]] = {}
     started_at: dict[str, float] = {}
+
+    def record(name: str, index: int, per_key: list, bad_errors: list) -> None:
+        answered.setdefault(name, []).append((index, dict(per_key)))
+        bad_answered.setdefault(name, {})[index] = bad_errors
+
     pending = iter(items)
     live: dict = {}
     with ThreadPoolExecutor(max_workers=budget) as pool:
@@ -152,10 +165,7 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                                            snapshot=snapshot,
                                            cache=cache).start()
                 except Exception as exc:  # noqa: BLE001
-                    per_key, bad_errors = _judge_failed(name, share, exc)
-                    answered.setdefault(name, []).append(
-                        (index, {key: one for key, one in per_key}))
-                    bad_answered.setdefault(name, {})[index] = bad_errors
+                    record(name, index, *_judge_failed(name, share, exc))
                     continue
                 live[pool.submit(_judge_one_validator, child, name, samples[name],
                                  share, files, bad_paths)] = (name, share, child, index)
@@ -168,19 +178,9 @@ def _judge_queue(root: Path, config: Config, cache: Cache,
                     per_key, bad_errors = future.result()
                 except Exception as exc:  # noqa: BLE001
                     per_key, bad_errors = _judge_failed(name, share, exc)
-                answered.setdefault(name, []).append(
-                    (index, {key: one for key, one in per_key}))
-                bad_answered.setdefault(name, {})[index] = bad_errors
+                record(name, index, per_key, bad_errors)
                 child.close()
-    for name in order:
-        shares = [per_key for _index, per_key in sorted(answered[name])]
-        for key, asks, _settings in by_name[name]:
-            for error in _merge_share(name, key, asks, shares):
-                errors.extend(_validator_errors(error, key, sources or {},
-                                               ambiguous or set()))
-        for index in sorted(bad_answered.get(name, {})):
-            errors.extend(bad_answered[name][index])
-        cache.timings.append((name, (time.perf_counter() - started_at[name]) * 1000.0))
+    return answered, bad_answered, started_at
 
 
 def _read_snapshot(root: Path, files: list[str], ignored: list[Gaps],
@@ -236,7 +236,7 @@ def _judge_one_validator(child, name: str, samples, work: list,
 
 def _judge_failed(name: str, work: list, exc: BaseException):
     """One parent failure while working with a child, as one error for its validator."""
-    from .runner import _unexpected_error
+    from .validation.proxy import _unexpected_error
     error = Error(f".lekalo14/validators/{name}.py", 1, name, _unexpected_error(exc),
                   "fix lekalo14: the check failed while working with the validator")
     return [(key, [[error] if number == 0 and place == 0 else [] for place in range(len(asks))])

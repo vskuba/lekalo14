@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from lekalo14 import lekalo14_check
-from lekalo14.runner import ValidatorChild
+from lekalo14.validation.proxy import ValidatorChild
 
 
 def test_a_high_inherited_descriptor_is_closed_in_the_child(tmp_path):
@@ -65,7 +65,7 @@ def guard_check(file):
 
 def test_isolate_failure_inside_child_runs_no_project_line(tmp_path, monkeypatch):
     """A failure of isolate inside the child stops before any project line runs."""
-    import lekalo14.runner as runner
+    from lekalo14 import isolation
     from lekalo14.isolation import isolation_works
     if not isolation_works():
         pytest.skip("kernel isolation is not available on this machine")
@@ -86,7 +86,7 @@ def guard_check(file):
     def broken():
         raise RuntimeError("isolation failed inside the child")
 
-    monkeypatch.setattr(runner, "isolate", broken)
+    monkeypatch.setattr(isolation, "isolate", broken)
     child = ValidatorChild(root, "guard_check", 5, isolation=True)
     try:
         child.start()
@@ -478,7 +478,7 @@ def b_swap(file):
 
 def test_an_unexpected_parent_exception_while_talking_is_one_error(tmp_path, monkeypatch, capsys):
     """An unexpected parent exception while working with a child is one clear validator error."""
-    import lekalo14.runner as runner
+    import lekalo14.validation.proxy as proxy
     from lekalo14.cli import main
     from lekalo14.isolation import isolation_works
     if not isolation_works():
@@ -501,7 +501,7 @@ def guard_check(file):
     def boom(self, payload, files):
         raise RuntimeError("parent exploded")
 
-    monkeypatch.setattr(runner.ValidatorChild, "_serve_read", boom)
+    monkeypatch.setattr(proxy.ValidatorChild, "_serve_read", boom)
     code = main(["check", str(root)])
     captured = capsys.readouterr()
     text = captured.out + captured.err

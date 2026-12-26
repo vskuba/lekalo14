@@ -14,7 +14,7 @@ import pytest
 from lekalo14 import lekalo14_check
 from lekalo14.cli import main
 from lekalo14.gaps import gaps_path
-from lekalo14.runner import ValidatorChild
+from lekalo14.validation.proxy import ValidatorChild
 
 REPO = Path(__file__).resolve().parent.parent
 GUIDANCE = "a validator only judges text; read another file of the project with file.open(path)"

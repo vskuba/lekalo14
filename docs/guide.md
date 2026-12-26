@@ -42,6 +42,15 @@ cat .lekalo14/patterns.yaml
 other:
   description: The app module
   files: app.py
+
+# The file that starts lekalo14 at your deploy. Write its path, remove the "#".
+# Then nobody can take the check out of the deploy unnoticed.
+#
+# deploy:
+#   description: The script that deploys the project
+#   files: "deploy.sh"          # or .circleci/config.yml, Jenkinsfile, ...
+#   code:
+#     contain: "lekalo14 check --base *"
 ```
 
 A program cannot know what a pattern describes, so `init` writes `TODO`. In
@@ -106,6 +115,26 @@ since ...`. The lock line, like the LOST block, cuts every commit to its first 1
 something to repair. An error names the file, the line and how to repair it. A loss against
 the last deploy is a warning here, with exit code 0; the deploy decides.
 
+A larger project prints:
+
+```yaml
+OK      290 files, 7 patterns, 2 validators, 0.7 s
+lock    839 rules, 0 lost, 12 added since the last deploy (deployed)
+```
+
+With the two patterns of the README, a project with errors prints:
+
+```yaml
+ERRORS  3 in 3 files; 7 files, 2 patterns, 1 validator, 0.2 s
+lock    16 rules, 0 lost, 0 added since 199b32fbcb89
+
+app/mail_/send.py:1  318 lines, at most 300
+app/notes.txt:1  files: expected a pattern; nearest is 'payment' ('*.py' is missing). Fix: add a pattern, or widen the nearest one
+app/payment_/refund.py:1  writes_log (pattern payment): add the line
+```
+
+The first line counts them. Each line below names a file, its line and what is wrong or missing.
+
 ## 4. Put the lock into the deploy
 
 ```sh
@@ -117,7 +146,7 @@ lekalo14 check --profile strict
 ```
 
 ```text
-OK      5 files, 1 pattern, 0 validators, 0.0 s
+OK      6 files, 1 pattern, 0 validators, 0.0 s
 lock    5 rules, 0 lost, 0 added since <the previous commit>
 ```
 
@@ -128,7 +157,7 @@ lekalo14 check --base deployed --deploy "$0"
 ```
 
 ```text
-OK      5 files, 1 pattern, 0 validators, 0.0 s
+OK      6 files, 1 pattern, 0 validators, 0.0 s
 lock    5 rules, 0 lost, 0 added since the last deploy (deployed)
 note    no pattern watches the file that starts lekalo14; an example stands at the end of .lekalo14/patterns.yaml
 ```
@@ -162,9 +191,85 @@ pattern `check --base` prints a note that no pattern watches the file that
 starts lekalo14; it is a note, never an error, and it goes away as soon as a
 pattern has `contain` with the words `lekalo14 check` in `code` or `anywhere`.
 
-Put the check in the deploy script before anything that runs project code — install,
+Put the check in the deploy script before anything that runs project code: install,
 build, tests and migrations. That code is not isolated; only the validator children
-are locked.
+are locked. The script can look like this:
+
+```bash
+git pull -q --ff-only
+lekalo14 check --base deployed --deploy "$0"   # first the lock
+npm install                                    # only then the code of the project
+./build.sh
+```
+
+## Deploy errors
+
+A stopped deploy says what stops it and what to do. The README shows the two cases as pictures; this is the same output as text.
+
+**A file breaks a rule.** Only the file can be repaired; no code helps here:
+
+```yaml
+STOPPED  the deploy will not pass: 1 error in 1 file
+files    3 files, 1 pattern, 0 validators, 0.0 s
+
+         Fix the file:
+
+         settings.ini:2  remove this line: "*password*" is forbidden (pattern settings)
+
+         The rule, .lekalo14/patterns.yaml:
+           settings:
+             description: The settings of the app
+             files: "settings.ini"
+             text:
+               not_contain: "*password*"
+```
+
+**A rule was deleted.** The same password, but now the AI took away the rule that forbids it. A person sees the rule before and after, and decides:
+
+```yaml
+STOPPED  the deploy will not pass: the rules were changed, 1 rule is lost
+files    3 files, 1 pattern, 0 validators, 0.0 s: OK
+
+LOST     settings.ini: "*password*" is no longer forbidden in its text (pattern settings)
+
+         ATTENTION! This deploy changes the rules in the code of the project. There are two ways:
+
+         1. Keep the rule. Put the lines marked + back into .lekalo14/patterns.yaml:
+
+              settings:
+                description: The settings of the app
+                files: "settings.ini"
+            +   text:
+            +     not_contain: "*password*"
+
+            Then fix the file:
+
+            settings.ini:2  remove this line: "*password*" is forbidden (pattern settings)
+
+         2. Change the rules for good: a person runs the command below on the server.
+            It accepts the new rules and continues the deploy:
+
+            BEFORE, .lekalo14/patterns.yaml:
+              settings:
+                description: The settings of the app
+                files: "settings.ini"
+            -   text:
+            -     not_contain: "*password*"
+
+            AFTER, .lekalo14/patterns.yaml:
+              settings:
+                description: The settings of the app
+                files: "settings.ini"
+
+            The command that accepts these changes:
+
+            LEKALO14_CONSENT=243b2c9836a1 ./deploy.sh
+
+            From then on the rules are as in AFTER, and nobody will be asked about it again.
+            The code fits only this change; any later change of .lekalo14/ needs a new one.
+```
+
+The output names the file, the line and the rule. The command is ready to copy because the deploy names itself: `lekalo14 check --base deployed --deploy "$0"`.
 
 ## When something is unclear
 
@@ -186,13 +291,27 @@ yet. Before writing a new file, run it on the path: it says every pattern the
 file belongs to and what the file must have. An exception or debt names the
 file and the pattern, so one pattern never silences another.
 
+For the two patterns `python_file` and `payment` of the README, the map of one path shows both at once:
+
+```text
+lekalo14 map app/payment_/pay.py
+
+app/payment_/pay.py  2 patterns, 2 demands
+
+python_file: A Python module
+  validators: max_300_lines
+
+payment: A payment module
+  comment: contain: writes_log
+```
+
 ```sh
 lekalo14 map
 ```
 
 ```text
 helper: files=0 description=A helper
-lekalo: files=2 place description=A pattern file
+lekalo: files=3 place description=A pattern file
 ...
 hint: lekalo14 map <path> says which pattern a path belongs to
 ```
@@ -214,7 +333,11 @@ The page shows the
 folders of the project and, beside every folder and file, what covers it: a design
 pattern, a pattern, a system pattern or nothing. It also shows the errors of the check,
 the exceptions with their reasons, every pattern as a drawing and every design pattern
-as a table and a tree. Run the command again and the page is written over.
+as a table and a tree. The name of a known pattern is a link: a click searches Google for it.
+Run the command again and the page is written over.
+
+The menu also names the [Design Pattern Analyzer](https://github.com/vskuba/lekalo14#design-pattern-analyzer).
+It is a package of its own, `pip install "lekalo14[analyzer]"`; without it the page says so.
 
 Git does not see the page. It is one file, asks nothing from the network and holds the
 paths of the project, its patterns, its validators' bad samples and single lines of code
@@ -350,7 +473,8 @@ The `file` object has exactly these names: `file.path` (the path
 relative to the project root, as a `PurePosixPath`), `file.root` (the
 absolute project root), `file.comment`, `file.code`, `file.text`,
 `file.anywhere`, `file.find("Documentation: *")`,
-`file.open("docs/a.md")` (by a root-relative path) and
+`file.line("Version:")` (the number of the first raw line holding the text;
+not found is an error), `file.open("docs/a.md")` (by a root-relative path) and
 `file.files("app/**/*.py")`. `find` looks at the lines of the three places
 with their marks taken off and at the raw lines; a line found both ways
 counts once, in the order of the file, and the closing mark is not part

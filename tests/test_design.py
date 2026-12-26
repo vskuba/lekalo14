@@ -72,6 +72,36 @@ def test_a_missing_role_names_the_file_to_create(tmp_path):
         "create this file or another of them (Receives the answer)"]
 
 
+def test_two_copies_of_a_nested_design_are_reported_not_crashed(tmp_path):
+    """A nested design role that stands twice names outer, not a crash in _whose."""
+    patterns = """a:
+  description: A
+  files: "shop/{x}/{y}/a.py"
+b:
+  description: B
+  files: "shop/{y}/b.py"
+c:
+  description: C
+  files: "shop/{x}/c.py"
+"""
+    design = """inner:
+  description: Inner
+  kind: custom
+  patterns: [a, b]
+outer:
+  description: Outer
+  kind: custom
+  patterns: [inner, c]
+"""
+    files = {"shop/x1/y1/a.py": "a\n", "shop/x1/y2/a.py": "a\n",
+             "shop/y1/b.py": "b\n", "shop/y2/b.py": "b\n",
+             "shop/x1/c.py": "c\n"}
+    root = _project(tmp_path, files, design=design, patterns=patterns, clean=True)
+    from lekalo14.report import check_outcome
+    errors = [str(error) for error in check_outcome(root).errors]
+    assert any("outer has one inner" in error for error in errors), errors
+
+
 def test_one_of_two_roles_is_enough_and_both_may_stand(tmp_path):
     """`a | b` asks for at least one of them."""
     redirect = {"pay/One/Redirect.php": "namespace Pay\\One;\nclass Redirect {}\n"}

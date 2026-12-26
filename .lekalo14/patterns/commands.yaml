@@ -1,0 +1,36 @@
+# The commands: one command is one file.
+# A new command is a new file here with COMMAND, one word in the import of
+# the list and one word in COMMANDS; the common ways stay in base.
+command_list:
+  description: The list of commands, in the order of the help
+  files: "lekalo14/commands/__init__.py"
+  code:
+    contain: ["from . import (*", "COMMANDS = (*"]
+  validators: [one_statement, public_docstrings]
+
+command_base:
+  description: The command contract and the ways several commands share
+  files: "lekalo14/commands/base.py"
+  code:
+    contain: ["class Command*", "def options(*", "def run(*"]
+    not_contain: ["from . import*", "from .. import*"]
+  validators: [one_statement, public_docstrings]
+
+command_file:
+  description: One command, its options and its run
+  files: "lekalo14/commands/{command}.py"
+  except: ["lekalo14/commands/__init__.py", "lekalo14/commands/base.py",
+           "lekalo14/commands/check_report.py"]
+  code:
+    contain: ["COMMAND = *", "def options(*", "def run(*"]
+    not_contain: ["from . import*", "from .check import*", "from .init import*",
+                  "from .map import*"]
+  validators: [one_statement, public_docstrings]
+
+check_report:
+  description: The lines of the check's report, kept out of the command file
+  files: "lekalo14/commands/check_report.py"
+  code:
+    contain: ["def _finish_check(*", "def _lock_line(*"]
+    not_contain: ["from .check import*", "from .init import*", "from .map import*"]
+  validators: [one_statement, public_docstrings]

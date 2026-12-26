@@ -8,8 +8,39 @@ os.environ.update(
     GIT_COMMITTER_NAME="test", GIT_COMMITTER_EMAIL="test@example.com")
 
 
-import os
+import subprocess
 import sys
+
+import pytest
 
 os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
 sys.dont_write_bytecode = False
+
+
+TOOL = 'tool:\n  description: Tools.\n  files: "app/*.py"\n'
+
+
+@pytest.fixture
+def softer(tmp_path):
+    """Commit a project, change its files, and answer with the losses the lock finds."""
+    from lekalo14.ratchet import ratchet_result
+
+    def write(files):
+        for name, text in files.items():
+            path = tmp_path / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if text is None:
+                path.unlink()
+            else:
+                path.write_text(text)
+
+    def losses(before, after):
+        write({".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": TOOL} | before)
+        for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
+            subprocess.run(["git", *command], cwd=tmp_path, check=True)
+        same = ratchet_result(tmp_path, "HEAD")
+        assert not same.losses and not same.errors, same
+        write(after)
+        return [loss.detail for loss in ratchet_result(tmp_path, "HEAD").losses]
+
+    return losses

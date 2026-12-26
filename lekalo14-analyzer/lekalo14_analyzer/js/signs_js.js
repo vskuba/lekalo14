@@ -1,0 +1,1811 @@
+"use strict";
+// How design patterns look in the words of JavaScript and TypeScript, the twin of signs_py.py.
+// scan_js.js calls join(records, root, files): it reads the sources once more, proves the signs and adds `groups`.
+const fs = require("fs"),
+  path = require("path"),
+  { parse } = require("./vendor/babel-parser/lib/index.js");
+
+const SOURCE = /\.(?:js|jsx|mjs|cjs|ts|tsx)$/;
+
+const lineOf = n => (n && n.loc && n.loc.start ? n.loc.start.line : 1);
+const isNode = n => n && typeof n.type === "string";
+const isFunction = n =>
+  !!n &&
+  /^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|ObjectMethod|ClassMethod|ClassPrivateMethod)$/.test(n.type);
+const isCall = n => !!n && (n.type === "CallExpression" || n.type === "OptionalCallExpression");
+const isMember = n => !!n && (n.type === "MemberExpression" || n.type === "OptionalMemberExpression");
+
+function children(n) {
+  const out = [];
+  for (const k of Object.keys(n)) {
+    if (k === "loc" || k === "parent" || /Comments$|^errors$|^tokens$/.test(k)) continue;
+    const v = n[k];
+    if (Array.isArray(v)) out.push(...v.filter(isNode));
+    else if (isNode(v)) out.push(v);
+  }
+  return out;
+}
+function walk(n, see) {
+  if (!isNode(n) || see(n) === false) return;
+  for (const c of children(n)) walk(c, see);
+}
+function keyName(k) {
+  if (!k) return null;
+  if (k.type === "Identifier") return k.name;
+  if (k.type === "StringLiteral") return k.value;
+  if (k.type === "NumericLiteral") return String(k.value);
+  if (k.type === "PrivateName") return k.id.name;
+  return null;
+}
+function propName(k) {
+  if (!k) return null;
+  return k.type === "PrivateName" ? "#" + k.id.name : keyName(k);
+}
+function lastName(n) {
+  if (!n) return null;
+  if (n.type === "Identifier") return n.name;
+  if (isMember(n) && !n.computed) return keyName(n.property);
+  return null;
+}
+function rootName(n) {
+  while (isMember(n) || isCall(n)) n = isCall(n) ? n.callee : n.object;
+  return n && n.type === "Identifier" ? n.name : n && n.type === "ThisExpression" ? "this" : null;
+}
+
+const parserOptions = file => ({
+  sourceType: "unambiguous",
+  allowReturnOutsideFunction: true,
+  errorRecovery: false,
+  plugins: [/\.tsx?$/.test(file) ? "typescript" : null, /\.ts$/.test(file) ? null : "jsx", "decorators-legacy"].filter(Boolean),
+});
+
+const moduleOf = rel => rel.replace(SOURCE, "").replace(/\./g, "_").split("/").join(".");
+
+/** The file a relative import points to. */
+function resolved(root, rel, source, files) {
+  if (!source.startsWith(".")) return null;
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(rel), source));
+  for (const tail of ["", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", "/index.js", "/index.ts", "/index.jsx", "/index.tsx"])
+    if (files.has(base + tail)) return base + tail;
+  return null;
+}
+
+/** The module a call to require/import names, or null. */
+function requiredSource(n) {
+  if (!isCall(n)) return null;
+  if (!((n.callee.type === "Identifier" && n.callee.name === "require") || n.callee.type === "Import")) return null;
+  const arg = n.arguments[0];
+  return arg && arg.type === "StringLiteral" ? arg.value : null;
+}
+
+/** Names a file brings in: local => {source, imported}, where imported is a name, "default" or "*". */
+function importsOf(tree) {
+  const out = new Map();
+  walk(tree, n => {
+    if (n.type === "ImportDeclaration") {
+      const source = n.source.value;
+      for (const s of n.specifiers || []) {
+        if (s.type === "ImportSpecifier") out.set(s.local.name, { source, imported: s.imported.name });
+        else if (s.type === "ImportDefaultSpecifier") out.set(s.local.name, { source, imported: "default" });
+        else if (s.type === "ImportNamespaceSpecifier") out.set(s.local.name, { source, imported: "*" });
+      }
+    }
+    if (n.type === "VariableDeclarator" && n.init) {
+      let source = null,
+        imported = "*";
+      const direct = requiredSource(n.init);
+      if (direct !== null) source = direct;
+      else if (n.init.type === "AwaitExpression") source = requiredSource(n.init.argument);
+      else if (isMember(n.init) && !n.init.computed) {
+        const inner = n.init.object;
+        const req = requiredSource(inner) ?? (inner.type === "AwaitExpression" ? requiredSource(inner.argument) : null);
+        if (req !== null) {
+          source = req;
+          imported = keyName(n.init.property);
+        }
+      }
+      if (source === null) return;
+      if (n.id.type === "Identifier") out.set(n.id.name, { source, imported });
+      else if (n.id.type === "ObjectPattern")
+        for (const p of n.id.properties || [])
+          if (p.type === "ObjectProperty" && p.value && p.value.type === "Identifier")
+            out.set(p.value.name, { source, imported: keyName(p.key) });
+    }
+  });
+  return out;
+}
+
+/** Top-level declarations of a file: local name => {full, kind, node}. */
+function declarationsOf(tree, file, fallback) {
+  const out = new Map();
+  const put = (name, kind, node) => {
+    if (name) out.set(name, { full: moduleOf(file) + "." + name, kind, node, name });
+  };
+  for (const raw of tree.body) {
+    let s = raw;
+    if ((s.type === "ExportNamedDeclaration" || s.type === "ExportDefaultDeclaration") && s.declaration) s = s.declaration;
+    if (s.type === "ClassDeclaration") put(s.id ? s.id.name : fallback, "class", s);
+    else if (s.type === "FunctionDeclaration") put(s.id ? s.id.name : fallback, "function", s);
+    else if (s.type === "TSInterfaceDeclaration") put(s.id.name, "interface", s);
+    else if (s.type === "TSTypeAliasDeclaration") put(s.id.name, "type", s);
+    else if (s.type === "VariableDeclaration") {
+      for (const v of s.declarations) {
+        if (v.id.type !== "Identifier" || !v.init) continue;
+        if (v.init.type === "ClassExpression") put(v.id.name, "class", v.init);
+        else if (isFunction(v.init)) put(v.id.name, "function", v.init);
+      }
+    } else if (s.type === "ExpressionStatement" && s.expression.type === "AssignmentExpression") {
+      const right = s.expression.right;
+      const left = s.expression.left;
+      if (right && right.type === "ClassExpression") {
+        const name = lastName(left) || fallback;
+        put(name, "class", right);
+      } else if (isFunction(right)) {
+        const name = lastName(left) || fallback;
+        put(name, "function", right);
+      }
+    }
+  }
+  return out;
+}
+
+function defaultExportName(tree, file) {
+  const fallback = path.basename(file).replace(SOURCE, "");
+  for (const s of tree.body) {
+    if (s.type !== "ExportDefaultDeclaration") continue;
+    const d = s.declaration;
+    if (!d) return null;
+    if ((d.type === "ClassDeclaration" || d.type === "FunctionDeclaration") && d.id) return d.id.name;
+    if (d.type === "Identifier") return d.name;
+    return fallback;
+  }
+  return null;
+}
+
+class Signs {
+  constructor(records, root, files) {
+    this.records = records;
+    this.root = root;
+    this.files = [...files];
+    this.knownFiles = new Set(files);
+    this.byName = new Map(records.map(r => [r.name, r]));
+    this.byFile = new Map();
+    for (const r of records) {
+      if (!this.byFile.has(r.file)) this.byFile.set(r.file, []);
+      this.byFile.get(r.file).push(r);
+    }
+    this.asts = new Map();
+    this.imports = new Map();
+    this.decls = new Map();
+    this.classes = new Map(); // full name => info
+    this.groups = []; // {kind, name, file, line, parts, owner}
+    this.paths = this.readPaths();
+    this.externalCache = new Map();
+    this.read();
+  }
+
+  readPaths() {
+    const out = [];
+    for (const name of ["tsconfig.json", "tsconfig.base.json"]) {
+      const file = path.join(this.root, name);
+      if (!fs.existsSync(file)) continue;
+      try {
+        const raw = fs.readFileSync(file, "utf8");
+        let text = "";
+        let inString = false;
+        let quote = "";
+        for (let i = 0; i < raw.length; i++) {
+          const ch = raw[i];
+          const next = raw[i + 1];
+          if (inString) {
+            text += ch;
+            if (ch === "\\") { text += raw[++i] || ""; continue; }
+            if (ch === quote) inString = false;
+            continue;
+          }
+          if (ch === '"' || ch === "'") { inString = true; quote = ch; text += ch; continue; }
+          if (ch === "/" && next === "/") { while (i < raw.length && raw[i] !== "\n") i++; text += "\n"; continue; }
+          if (ch === "/" && next === "*") { i += 2; while (i < raw.length && !(raw[i] === "*" && raw[i + 1] === "/")) i++; i++; continue; }
+          text += ch;
+        }
+        text = text.replace(/,(\s*[}\]])/g, "$1");
+        const data = JSON.parse(text);
+        const opts = data.compilerOptions || {};
+        const base = (opts.baseUrl || ".").replace(/\\/g, "/");
+        for (const [key, targets] of Object.entries(opts.paths || {}))
+          for (const target of Array.isArray(targets) ? targets : [targets])
+            out.push({ key, target: path.posix.normalize(path.posix.join(base, String(target))) });
+      } catch (e) {}
+    }
+    return out;
+  }
+
+  resolveExternal(source, what) {
+    if (!this.paths.length || what === "*") return null;
+    const key = source + "|" + what;
+    if (this.externalCache.has(key)) return this.externalCache.get(key);
+    let best = null;
+    for (const map of this.paths) {
+      if (map.key === source) {
+        if (!best || map.key.length > best.map.key.length) best = { map, rest: "" };
+      } else if (map.key.endsWith("/*")) {
+        const prefix = map.key.slice(0, -1);
+        if (source.startsWith(prefix) && (!best || map.key.length > best.map.key.length))
+          best = { map, rest: source.slice(prefix.length) };
+      }
+    }
+    let found = null;
+    if (best) {
+      let target = best.map.target;
+      if (best.rest) target = target.includes("*") ? target.replace("*", best.rest) : path.posix.join(target, best.rest);
+      const candidates = [];
+      for (const [file, decls] of this.decls)
+        if (file === target || file.startsWith(target + "/"))
+          for (const decl of decls.values()) if (decl.name === what) candidates.push({ full: decl.full, file });
+      if (candidates.length === 1) found = candidates[0].full;
+      else if (candidates.length > 1) {
+        const norm = text => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const want = norm(what);
+        const match = candidates.filter(one => norm(path.posix.basename(one.file)).includes(want));
+        if (match.length === 1) found = match[0].full;
+      }
+    }
+    this.externalCache.set(key, found);
+    return found;
+  }
+
+  read() {
+    for (const rel of this.files) {
+      try {
+        const tree = parse(fs.readFileSync(path.join(this.root, rel), "utf8"), parserOptions(rel)).program;
+        walk(tree, n => {
+          for (const c of children(n)) c.parent = n;
+        });
+        this.asts.set(rel, tree);
+        this.imports.set(rel, importsOf(tree));
+        this.decls.set(rel, declarationsOf(tree, rel, path.basename(rel).replace(SOURCE, "")));
+      } catch (e) {
+        // the reader already names a broken file; signs simply pass it by
+      }
+    }
+    for (const [file, tree] of this.asts) {
+      for (const [local, decl] of this.decls.get(file)) {
+        if (decl.kind !== "class") continue;
+        const record = this.byName.get(decl.full);
+        if (!record || record.kind === "module") continue;
+        this.classes.set(decl.full, this.classInfo(decl.node, local, file, record));
+      }
+    }
+  }
+
+  /** The full name of a class, interface or type brought in by a file, or the name itself when outside. */
+  resolveName(node, file) {
+    if (!node) return null;
+    if (node.type === "TSAsExpression" || node.type === "TSTypeAssertion" || node.type === "TSNonNullExpression")
+      return this.resolveName(node.expression, file);
+    if (node.type === "Identifier") return this.resolveLocal(node.name, file);
+    if (node.type === "MemberExpression" || node.type === "TSQualifiedName") {
+      const left = node.type === "MemberExpression" ? node.object : node.left;
+      const right = node.type === "MemberExpression" ? node.property : node.right;
+      const name = keyName(right);
+      if (!name) return null;
+      if (left.type === "Identifier") {
+        const imported = this.imports.get(file)?.get(left.name);
+        if (imported) {
+          const base = this.importTarget(file, imported.source, "*");
+          return base ? base + "." + name : imported.source + "." + name;
+        }
+        const local = this.resolveLocal(left.name, file);
+        if (local && local !== left.name) return local + "." + name;
+      }
+      const base = this.resolveName(left, file);
+      return base ? base + "." + name : name;
+    }
+    return null;
+  }
+
+  resolveLocal(name, file) {
+    const decl = this.decls.get(file)?.get(name);
+    if (decl) return decl.full;
+    const imported = this.imports.get(file)?.get(name);
+    if (imported) return this.resolveImport(file, imported);
+    return name;
+  }
+
+  resolveImport(file, imported) {
+    const { source, imported: what } = imported;
+    if (!source.startsWith(".")) {
+      const local = this.resolveExternal(source, what);
+      if (local) return local;
+      return source.replace(/\./g, "_") + "." + (what === "*" ? "" : what);
+    }
+    const target = resolved(this.root, file, source, this.knownFiles);
+    if (!target) return null;
+    if (what === "*") return moduleOf(target);
+    if (what === "default") {
+      const tree = this.asts.get(target);
+      const name = tree ? defaultExportName(tree, target) : null;
+      if (!name) return null;
+      const decl = this.decls.get(target)?.get(name);
+      return decl ? decl.full : moduleOf(target) + "." + name;
+    }
+    const decl = this.decls.get(target)?.get(what);
+    if (decl) return decl.full;
+    return moduleOf(target) + "." + what;
+  }
+
+  /** The module of a relative source file, for namespace imports. */
+  importTarget(file, source, what) {
+    if (what !== "*" || !source.startsWith(".")) return null;
+    const target = resolved(this.root, file, source, this.knownFiles);
+    return target ? moduleOf(target) : null;
+  }
+
+  /** A type from an annotation: {name, list, element}. */
+  typeOf(annotation, file) {
+    if (!annotation) return { name: null, list: false, element: null };
+    const node = annotation.type === "TSTypeAnnotation" ? annotation.typeAnnotation : annotation;
+    if (!node) return { name: null, list: false, element: null };
+    if (node.type === "TSArrayType") {
+      const element = this.typeOf(node.elementType, file).name;
+      return { name: null, list: true, element };
+    }
+    if (node.type === "TSTypeOperator") return this.typeOf(node.typeAnnotation, file);
+    if (node.type === "TSParenthesizedType") return this.typeOf(node.typeAnnotation, file);
+    if (node.type === "TSOptionalType") return this.typeOf(node.typeAnnotation, file);
+    if (node.type === "TSUnionType") {
+      const nonEmpty = node.types.filter(t => !["TSNullKeyword", "TSUndefinedKeyword", "TSVoidKeyword"].includes(t.type));
+      return nonEmpty.length === 1 ? this.typeOf(nonEmpty[0], file) : { name: null, list: false, element: null, any: true };
+    }
+    if (node.type === "TSIntersectionType") {
+      const first = node.types[0];
+      return first ? this.typeOf(first, file) : { name: null, list: false, element: null };
+    }
+    if (node.type === "TSTypeReference") {
+      const name = this.resolveName(node.typeName, file);
+      const args = node.typeArguments ? node.typeArguments.params || [] : [];
+      if (name && /^(Array|ReadonlyArray|Iterable|ReadonlyIterable|Set|ReadonlySet|Collection)$/.test(name.split(".").pop()) && args.length)
+        return { name: null, list: true, element: this.typeOf(args[0], file).name };
+      return { name, list: false, element: null };
+    }
+    if (/^(TSAnyKeyword|TSUnknownKeyword|TSNeverKeyword|TSObjectKeyword|TSStringKeyword|TSNumberKeyword|TSBooleanKeyword|TSSymbolKeyword|TSVoidKeyword|TSNullKeyword|TSUndefinedKeyword|TSBigIntKeyword|TSThisType|TSFunctionType|TSLiteralType)$/.test(node.type))
+      return { name: null, list: false, element: null, any: true };
+    return { name: null, list: false, element: null };
+  }
+
+  /** The class info of one class node: heritage, methods, fields, the constructor. */
+  classInfo(node, local, file, record) {
+    const full = record.name;
+    const info = {
+      full,
+      local,
+      file,
+      record,
+      node,
+      ext: [],
+      impl: [],
+      methods: new Map(),
+      fields: new Map(),
+      ctor: null,
+      given: new Map(),
+      set: new Map(),
+      late: new Map(),
+      created: new Map(),
+      symbolMethods: [],
+    };
+    if (node.superClass) {
+      const parent = this.resolveName(node.superClass, file);
+      if (parent) info.ext.push(parent);
+    }
+    for (const one of node.implements || []) {
+      const parent = this.resolveName(one.expression, file);
+      if (parent) info.impl.push(parent);
+    }
+    for (const member of node.body.body) {
+      if (member.type === "ClassMethod" || member.type === "ClassPrivateMethod") {
+        const name = propName(member.key);
+        if (member.kind === "constructor") {
+          info.ctor = member;
+          continue;
+        }
+        if (member.computed && member.key && member.key.type === "MemberExpression" && member.key.object.type === "Identifier" &&
+            member.key.object.name === "Symbol" && /^(iterator|asyncIterator)$/.test(keyName(member.key.property) || "")) {
+          info.symbolMethods.push({ name: keyName(member.key.property), node: member, static: !!member.static });
+        }
+        if (name) info.methods.set(name, { name, node: member, key: member.key, static: !!member.static, computed: !!member.computed });
+      } else if (member.type === "ClassProperty" || member.type === "ClassPrivateProperty" || member.type === "ClassAccessorProperty") {
+        const name = propName(member.key);
+        const type = this.typeOf(member.typeAnnotation, file);
+        if (name) info.fields.set(name, { name, node: member, type, static: !!member.static, value: member.value });
+        if (name && isFunction(member.value)) {
+          info.methods.set(name, { name, node: member.value, key: member.key, static: !!member.static, property: true });
+        }
+        if (member.computed && member.key && member.key.type === "MemberExpression" && member.key.object.type === "Identifier" &&
+            member.key.object.name === "Symbol" && /^(iterator|asyncIterator)$/.test(keyName(member.key.property) || "") && isFunction(member.value)) {
+          info.symbolMethods.push({ name: keyName(member.key.property), node: member.value, static: !!member.static });
+        }
+        if (name && member.value && member.value.type === "NewExpression") {
+          const made = this.newType(member.value, file);
+          if (made) info.created.set(name, made);
+        }
+      } else if (member.type === "TSDeclareMethod") {
+        const name = propName(member.key);
+        if (name) info.methods.set(name, { name, node: member, key: member.key, static: !!member.static, noBody: true });
+      }
+    }
+    this.readConstructor(info);
+    this.readAssignments(info);
+    return info;
+  }
+
+  /** The class an expression creates with new, or null. */
+  newType(node, file) {
+    if (!node || node.type !== "NewExpression") return null;
+    if (node.callee.type === "ThisExpression") return null;
+    return this.resolveName(node.callee, file);
+  }
+
+  /** Constructor parameters, parameter properties and fields given to the constructor. */
+  readConstructor(info) {
+    const ctor = info.ctor;
+    const params = new Map();
+    const list = ctor ? ctor.params || [] : [];
+    for (const raw of list) {
+      let param = raw;
+      let property = false;
+      if (param.type === "TSParameterProperty") {
+        property = true;
+        param = param.parameter;
+      }
+      if (param.type === "AssignmentPattern") {
+        const inner = this.paramInfo(param.left, info.file, property);
+        if (inner.name) {
+          if (!inner.type.name && param.right && param.right.type === "NewExpression") {
+            const made = this.newType(param.right, info.file);
+            if (made) inner.type = { name: made, list: false, element: null };
+          }
+          params.set(inner.name, inner);
+          if (property) info.fields.set(inner.name, { name: inner.name, node: param, type: inner.type, static: false, value: null });
+          if (property) info.given.set(inner.name, { type: inner.type, node: raw });
+        }
+        continue;
+      }
+      const one = this.paramInfo(param, info.file, property);
+      if (!one.name) continue;
+      params.set(one.name, one);
+      if (property) {
+        info.fields.set(one.name, { name: one.name, node: param, type: one.type, static: false, value: null });
+        info.given.set(one.name, { type: one.type, node: raw });
+      }
+    }
+    info.params = params;
+    if (!ctor) return;
+    const body = ctor.body;
+    if (!body) return;
+    walk(body, node => {
+      if (node.type !== "AssignmentExpression" || node.operator !== "=") return;
+      const field = this.thisField(node.left, info);
+      if (!field) return;
+      const right = node.right;
+      let type = null;
+      if (right.type === "Identifier" && params.has(right.name)) type = params.get(right.name).type;
+      else if (right.type === "NewExpression") type = { name: this.newType(right, info.file), list: false, element: null };
+      else if (right.type === "LogicalExpression" || right.type === "ConditionalExpression") {
+        const made = right.type === "NewExpression" ? right : null;
+        const candidates = [right.left, right.right, right.consequent, right.alternate].filter(Boolean);
+        const paramOne = candidates.find(c => c.type === "Identifier" && params.has(c.name));
+        const newOne = candidates.find(c => c.type === "NewExpression");
+        if (paramOne) type = params.get(paramOne.name).type;
+        if ((!type || !type.name) && newOne) type = { name: this.newType(newOne, info.file), list: false, element: null };
+        void made;
+      }
+      if (right.type === "NewExpression") {
+        const made = this.newType(right, info.file);
+        if (made) info.created.set(field, made);
+      }
+      if (right.type === "Identifier" && params.has(right.name)) {
+        const known = info.fields.get(field);
+        const givenType = type && type.name ? type : known && known.type && known.type.name ? known.type : { name: null, list: false, element: null };
+        info.given.set(field, { type: givenType, node });
+      }
+    });
+  }
+
+  paramInfo(param, file, property) {
+    if (!param) return { name: null, type: { name: null, list: false, element: null } };
+    if (param.type === "Identifier")
+      return { name: param.name, type: this.typeOf(param.typeAnnotation, file), property };
+    return { name: null, type: { name: null, list: false, element: null } };
+  }
+
+  /** this.field, or null. */
+  thisField(node, info) {
+    if (!node) return null;
+    if (isMember(node) && node.object.type === "ThisExpression" && !node.computed) {
+      const name = propName(node.property);
+      return name && (info.fields.has(name) || info.given.has(name) || info.set.has(name) || info.late.has(name) || info.created.has(name)) ? name : name;
+    }
+    return null;
+  }
+
+  /** Assignments in methods: fields set from a parameter, or created when first needed. */
+  readAssignments(info) {
+    for (const method of info.methods.values()) {
+      if (!method.node || method.noBody) continue;
+      const body = method.node.body;
+      if (!body) continue;
+      const params = new Map();
+      for (const raw of method.node.params || []) {
+        const one = this.paramInfo(raw, info.file, false);
+        if (one.name) params.set(one.name, one);
+      }
+      walk(body, node => {
+        if (node.type !== "AssignmentExpression") return;
+        const field = this.thisField(node.left, info);
+        if (!field) return;
+        const right = node.right;
+        if (right.type === "Identifier" && params.has(right.name)) {
+          if (!info.given.has(field)) {
+            const declared = info.fields.get(field);
+            const type = right.type && params.get(right.name).type.name ? params.get(right.name).type
+              : declared && declared.type && declared.type.name ? declared.type
+                : { name: null, list: false, element: null };
+            info.set.set(field, { type, node, param: right.name });
+          }
+        } else if (right.type === "NewExpression" || ((node.operator === "??=" || node.operator === "||=") && right.type === "NewExpression")) {
+          const made = this.newType(right, info.file);
+          if (made && !info.given.has(field)) {
+            const declared = info.fields.get(field);
+            const type = declared && declared.type && declared.type.name ? declared.type : { name: made, list: false, element: null };
+            info.late.set(field, { type, node });
+          }
+        } else if (right.type === "LogicalExpression" || right.type === "ConditionalExpression") {
+          const newOne = [right.left, right.right, right.consequent, right.alternate].find(c => c && c.type === "NewExpression");
+          if (newOne && !info.given.has(field)) {
+            const made = this.newType(newOne, info.file);
+            if (made) {
+              const declared = info.fields.get(field);
+              const type = declared && declared.type && declared.type.name ? declared.type : { name: made, list: false, element: null };
+              info.late.set(field, { type, node });
+            }
+          }
+        }
+      });
+    }
+  }
+
+  /** All parents of a class or interface, nearest first. */
+  above(name) {
+    const found = [];
+    const queue = [name];
+    while (queue.length) {
+      const one = queue.pop();
+      for (const parent of this.heritage(one)) {
+        if (!found.includes(parent)) {
+          found.push(parent);
+          queue.push(parent);
+        }
+      }
+    }
+    return found;
+  }
+
+  heritage(name) {
+    const info = this.classes.get(name);
+    if (info) return [...info.ext, ...info.impl];
+    for (const [file, decls] of this.decls) {
+      for (const decl of decls.values()) {
+        if (decl.full === name && decl.kind === "interface") {
+          return (decl.node.extends || []).map(e => this.resolveName(e.expression, file)).filter(Boolean);
+        }
+      }
+    }
+    return [];
+  }
+
+  /** All classes below a type. */
+  below(name) {
+    const found = [];
+    const seen = new Set([name]);
+    const queue = [name];
+    while (queue.length) {
+      const one = queue.pop();
+      for (const info of this.classes.values()) {
+        if (seen.has(info.full)) continue;
+        if ([...info.ext, ...info.impl].includes(one)) {
+          seen.add(info.full);
+          queue.push(info.full);
+          found.push(info.full);
+        }
+      }
+    }
+    return found;
+  }
+
+  addGroup(ownerRecord, kind, name, file, line, parts) {
+    if (!ownerRecord) return;
+    ownerRecord.groups = ownerRecord.groups || [];
+    ownerRecord.groups.push({ kind, name, file, line, parts: [...new Set(parts)].sort() });
+  }
+
+  ownerOf(file) {
+    return (this.byFile.get(file) || [])[0] || null;
+  }
+
+  join() {
+    this.singletons();
+    this.iterators();
+    this.strategies();
+    this.composites();
+    this.wrappers();
+    this.visitors();
+    this.pipes();
+    this.factories();
+    this.states();
+  }
+
+  singletons() {
+    for (const info of this.classes.values()) {
+      const made = [];
+      walk(info.node, n => {
+        if (n.type === "NewExpression" && this.createsClass(n, info)) made.push(n);
+      });
+      if (made.length !== 1) continue;
+      let place = null;
+      for (const method of info.methods.values()) {
+        if (!method.static || !method.node || method.noBody) continue;
+        const body = method.node.body;
+        if (!body) continue;
+        const node = body.type === "BlockStatement" ? body : null;
+        const steps = node ? node.body : [];
+        let keeps = null;
+        walk(body, n => {
+          if (keeps) return;
+          if (n.type === "AssignmentExpression") {
+            const field = this.staticField(n.left, info);
+            if (!field) return;
+            const right = n.right;
+            const creates = right.type === "NewExpression" && this.createsClass(right, info)
+              || right.type === "LogicalExpression" && [right.left, right.right].some(c => c.type === "NewExpression" && this.createsClass(c, info));
+            if (!creates) return;
+            if (this.whenEmpty(n, field, info)) keeps = n;
+          }
+        });
+        if (!keeps) {
+          // return Class.field ??= new Class()
+          walk(body, n => {
+            if (keeps) return;
+            if (n.type === "AssignmentExpression" && (n.operator === "??=" || n.operator === "||=")) {
+              const field = this.staticField(n.left, info);
+              if (field && n.right.type === "NewExpression" && this.createsClass(n.right, info)) keeps = n;
+            } else if (n.type === "LogicalExpression" && (n.operator === "??" || n.operator === "||")) {
+              const left = n.left;
+              if (left.type === "AssignmentExpression" && this.staticField(left.left, info) && left.right.type === "NewExpression" &&
+                  this.createsClass(left.right, info)) keeps = left;
+              else if (n.right.type === "AssignmentExpression" && this.staticField(n.right.left, info) && n.right.right.type === "NewExpression" &&
+                       this.createsClass(n.right.right, info)) keeps = n.right;
+            }
+          });
+        }
+        if (!keeps) continue;
+        const returns = [];
+        walk(body, n => {
+          if (n.type === "ReturnStatement" && n.argument) returns.push(n.argument);
+          if (n.type === "ArrowFunctionExpression") returns.push(n.body);
+        });
+        const returnsField = returns.some(r => {
+          const f = this.staticField(r, info);
+          if (f) return true;
+          if (r.type === "AssignmentExpression" && (r.operator === "??=" || r.operator === "||=") && this.staticField(r.left, info)) return true;
+          if (r.type === "LogicalExpression") return [r.left, r.right].some(c => this.staticField(c, info) || (c.type === "AssignmentExpression" && this.staticField(c.left, info)));
+          return false;
+        });
+        if (!returnsField) continue;
+        const newOne = [];
+        walk(keeps, n => {
+          if (n.type === "NewExpression" && this.createsClass(n, info)) newOne.push(n);
+        });
+        if (newOne.length) place = newOne[0];
+      }
+      if (!place) continue;
+      this.addGroup(info.record, "singleton", info.full, info.record.file, lineOf(place), [info.full]);
+    }
+  }
+
+  iterators() {
+    for (const info of this.classes.values()) {
+      for (const one of info.symbolMethods) {
+        if (one.static || !one.node) continue;
+        const body = one.node.body;
+        if (!body) continue;
+        let own = false;
+        walk(body, n => {
+          if (own) return false;
+          if (isMember(n) && n.object.type === "ThisExpression" && propName(n.property)) own = true;
+        });
+        if (!own) continue;
+        this.addGroup(info.record, "iterator", info.full, info.record.file, lineOf(one.node), [info.full]);
+        break;
+      }
+    }
+  }
+
+
+  /** Known functions and classes of the project: full names a table may hold. */
+  knownParts() {
+    const out = new Set();
+    for (const r of this.records) {
+      if (r.kind === "module") {
+        for (const name of Object.keys(r.methods || {})) if (name !== "top level") out.add(r.name + "." + name);
+      } else out.add(r.name);
+    }
+    return out;
+  }
+
+  /** The full name of a table part, when it is a function or class of the project. */
+  partName(node, file, known) {
+    if (!node) return null;
+    if (node.type === "TSAsExpression" || node.type === "TSTypeAssertion") return this.partName(node.expression, file, known);
+    if (node.type === "Identifier" || isMember(node) || node.type === "TSQualifiedName") {
+      const name = this.resolveName(node, file);
+      return name && known.has(name) ? name : null;
+    }
+    return null;
+  }
+
+  /** Tables of three or more functions or classes, module level: name => parts. */
+  tables() {
+    const known = this.knownParts();
+    const out = new Map();
+    for (const [file, tree] of this.asts) {
+      const module = moduleOf(file);
+      const open = new Map(); // variable name => { kind, parts }
+      for (const raw of tree.body) {
+        let s = raw;
+        if ((s.type === "ExportNamedDeclaration" || s.type === "ExportDefaultDeclaration") && s.declaration) s = s.declaration;
+        if (s.type === "VariableDeclaration") {
+          for (const v of s.declarations) {
+            if (v.id.type !== "Identifier" || !v.init) continue;
+            const name = module + "." + v.id.name;
+            const parts = this.tableParts(v.init, file, known);
+            if (parts) out.set(name, parts);
+            else if (v.init.type === "ObjectExpression" && !v.init.properties.length) open.set(v.id.name, { name, kind: "object", parts: [] });
+            else if (v.init.type === "NewExpression" && v.init.callee.type === "Identifier" && v.init.callee.name === "Map" &&
+                     (!v.init.arguments[0] || (v.init.arguments[0].type === "ArrayExpression" && !v.init.arguments[0].elements.length)))
+              open.set(v.id.name, { name, kind: "map", parts: [] });
+          }
+        } else if (s.type === "ExpressionStatement") {
+          const expr = s.expression;
+          if (expr.type === "AssignmentExpression" && expr.operator === "=" && isMember(expr.left) && expr.left.object.type === "Identifier") {
+            const one = open.get(expr.left.object.name);
+            if (one && one.kind === "object") {
+              const part = this.partName(expr.right, file, known);
+              if (part) one.parts.push(part);
+            }
+          } else if (isCall(expr) && isMember(expr.callee) && !expr.callee.computed &&
+                     keyName(expr.callee.property) === "set" && expr.callee.object.type === "Identifier" && expr.arguments.length >= 2) {
+            const one = open.get(expr.callee.object.name);
+            if (one && one.kind === "map") {
+              const part = this.partName(expr.arguments[1], file, known);
+              if (part) one.parts.push(part);
+            }
+          }
+        }
+      }
+      for (const one of open.values()) {
+        const parts = [...new Set(one.parts)];
+        if (parts.length >= 3) out.set(one.name, parts.sort());
+      }
+    }
+    return out;
+  }
+
+  tableParts(init, file, known) {
+    if (!init) return null;
+    while (init && (init.type === "TSAsExpression" || init.type === "TSSatisfiesExpression" ||
+                    init.type === "TSNonNullExpression" || init.type === "ParenthesizedExpression")) init = init.expression;
+    if (!init) return null;
+    if (init.type === "CallExpression" && isMember(init.callee) && !init.callee.computed &&
+        keyName(init.callee.property) === "freeze" && init.callee.object.type === "Identifier" &&
+        init.callee.object.name === "Object" && init.arguments.length)
+      return this.tableParts(init.arguments[0], file, known);
+    if (init.type === "ObjectExpression") {
+      if (init.properties.length < 3) return null;
+      const parts = [];
+      for (const p of init.properties) {
+        if (p.type !== "ObjectProperty") return null;
+        const one = this.partName(p.value, file, known);
+        if (!one) return null;
+        parts.push(one);
+      }
+      return new Set(parts).size >= 3 ? [...new Set(parts)].sort() : null;
+    }
+    if (init.type === "NewExpression" && init.callee.type === "Identifier" && init.callee.name === "Map") {
+      const arg = init.arguments[0];
+      if (!arg || arg.type !== "ArrayExpression" || arg.elements.length < 3) return null;
+      const parts = [];
+      for (const entry of arg.elements) {
+        if (!entry || entry.type !== "ArrayExpression" || entry.elements.length < 2) return null;
+        const one = this.partName(entry.elements[1], file, known);
+        if (!one) return null;
+        parts.push(one);
+      }
+      return new Set(parts).size >= 3 ? [...new Set(parts)].sort() : null;
+    }
+    return null;
+  }
+
+  dynamicKey(node) {
+    if (!node) return false;
+    if (node.type === "StringLiteral" || node.type === "NumericLiteral" || node.type === "BooleanLiteral" ||
+        node.type === "NullLiteral" || node.type === "BigIntLiteral" || node.type === "RegExpLiteral") return false;
+    if (node.type === "TemplateLiteral" && node.expressions.length === 0) return false;
+    return true;
+  }
+
+  tableName(node, file, tables) {
+    while (node && (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" ||
+                    node.type === "TSNonNullExpression" || node.type === "ParenthesizedExpression")) node = node.expression;
+    if (!node) return null;
+    const name = this.resolveName(node, file);
+    if (name && tables.has(name)) return name;
+    if (node.type === "Identifier") {
+      const local = moduleOf(file) + "." + node.name;
+      if (tables.has(local)) return local;
+    }
+    return null;
+  }
+
+  /** The table a call takes a part from, or null. */
+  takenFrom(node, file, tables) {
+    while (node && (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" ||
+                    node.type === "TSNonNullExpression" || node.type === "ParenthesizedExpression")) node = node.expression;
+    if (!node) return null;
+    if (isMember(node) && node.computed) {
+      if (!this.dynamicKey(node.property)) return null;
+      return this.tableName(node.object, file, tables);
+    }
+    if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "get" && node.arguments.length) {
+      if (!this.dynamicKey(node.arguments[0])) return null;
+      return this.tableName(node.callee.object, file, tables);
+    }
+    return null;
+  }
+
+  strategies() {
+    const tables = this.tables();
+    if (!tables.size) return;
+    const found = new Map();
+    for (const [file, tree] of this.asts) {
+      walk(tree, node => {
+        if (node.type === "CallExpression" || node.type === "OptionalCallExpression" || node.type === "NewExpression") {
+          const table = this.takenFrom(node.callee, file, tables);
+          if (table && !found.has(table)) found.set(table, { file, line: lineOf(node) });
+        }
+      });
+    }
+    for (const [table, where] of found) {
+      this.addGroup(this.ownerOf(where.file), "strategy", table, where.file, where.line, tables.get(table));
+    }
+  }
+
+
+  /** The method names a class or interface itself has. */
+  methodsOfType(name) {
+    const info = this.classes.get(name);
+    if (info) return new Set([...info.methods.keys()].filter(m => m !== "constructor"));
+    for (const [file, decls] of this.decls) {
+      for (const decl of decls.values()) {
+        if (decl.full !== name) continue;
+        if (decl.kind === "interface") {
+          const out = new Set();
+          for (const m of decl.node.body?.body || []) {
+            if (m.type === "TSMethodSignature") {
+              const n = propName(m.key);
+              if (n) out.add(n);
+            } else if (m.type === "TSPropertySignature" && m.typeAnnotation?.typeAnnotation?.type === "TSFunctionType") {
+              const n = propName(m.key);
+              if (n) out.add(n);
+            }
+          }
+          return out;
+        }
+      }
+    }
+    const record = this.byName.get(name);
+    if (record && record.kind !== "module")
+      return new Set(Object.keys(record.methods || {}).filter(m => !["constructor", "fields", "marks", "top level"].includes(m)));
+    return new Set();
+  }
+
+  hasMethodInTree(name, method) {
+    if (this.methodsOfType(name).has(method)) return true;
+    return this.above(name).some(parent => this.methodsOfType(parent).has(method));
+  }
+
+  /** The own interface a wrapper extends or implements for a method; plain JS has no field type to read. */
+  inferOwnInterface(info, method) {
+    for (const candidate of [...info.ext, ...info.impl]) {
+      if (this.hasMethodInTree(candidate, method)) return candidate;
+    }
+    return null;
+  }
+
+  /** The field type against the wrapper's own heritage: same type, or a common parent (a proxy). */
+  matchType(info, typeName, method) {
+    if (!typeName) return null;
+    if (typeName === info.full) return { of_type: typeName, exact: true };
+    const above = this.above(info.full);
+    if (above.includes(typeName)) return { of_type: typeName, exact: true };
+    const both = this.above(typeName).filter(parent => above.includes(parent) && this.methodsOfType(parent).has(method));
+    if (both.length) return { of_type: both[0], exact: false };
+    return null;
+  }
+
+  isKept(node) {
+    if (!node) return false;
+    if (node.type === "TSNonNullExpression" || node.type === "TSAsExpression") return this.isKept(node.expression);
+    if (isMember(node) && node.computed) return this.isKept(node.object);
+    if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "get") return this.isKept(node.callee.object);
+    return isMember(node) && !node.computed && node.object.type === "ThisExpression";
+  }
+
+  mentionsHeld(node, field, info) {
+    let found = false;
+    walk(node, n => {
+      if (found) return false;
+      if (isMember(n) && n.object.type === "ThisExpression" && !n.computed && propName(n.property) === field) found = true;
+    });
+    return found;
+  }
+
+  aboutHeld(condition, field, info) {
+    if (!this.mentionsHeld(condition, field, info)) return false;
+    let nullish = false;
+    walk(condition, n => {
+      if (n.type === "NullLiteral" || (n.type === "Identifier" && n.name === "undefined")) nullish = true;
+      if (n.type === "UnaryExpression" && n.operator === "!") nullish = true;
+      if (n.type === "BinaryExpression" && /^(==|===|!=|!==)$/.test(n.operator)) nullish = true;
+      if (n.type === "OptionalMemberExpression" || n.type === "OptionalCallExpression") nullish = true;
+    });
+    return nullish;
+  }
+
+  lastStatement(step) {
+    if (!step) return null;
+    if (step.type === "BlockStatement") return step.body[step.body.length - 1] || null;
+    if (step.type === "IfStatement") return this.lastStatement(step.consequent);
+    if (step.type === "ExpressionStatement" && step.expression && step.expression.type === "IfStatement") return this.lastStatement(step.expression);
+    return step;
+  }
+
+  constant(node) {
+    if (!node) return true;
+    if (["StringLiteral", "NumericLiteral", "BooleanLiteral", "NullLiteral", "BigIntLiteral", "RegExpLiteral"].includes(node.type)) return true;
+    if (node.type === "Identifier" && node.name === "undefined") return true;
+    if (node.type === "TemplateLiteral" && node.expressions.length === 0) return true;
+    return false;
+  }
+
+  refuses(step) {
+    const last = this.lastStatement(step);
+    if (!last) return false;
+    if (last.type === "ThrowStatement") return true;
+    if (last.type !== "ReturnStatement") return false;
+    const value = last.argument;
+    return !value || this.constant(value) || this.isKept(value);
+  }
+
+  /** What a method does with the call to the object it holds. */
+  wayOf(body, call, field, info, method) {
+    const callName = keyName(call.callee.property);
+    const steps = body ? (body.type === "BlockStatement" ? body.body : [body]) : [];
+    const holds = node => {
+      let found = false;
+      if (!node) return false;
+      walk(node, n => {
+        if (found) return false;
+        if (n === call) found = true;
+      });
+      return found;
+    };
+    const passes = nodes => {
+      let found = false;
+      for (const node of nodes) {
+        if (!node) continue;
+        walk(node, n => {
+          if (found) return false;
+          if (isCall(n) && isMember(n.callee) && keyName(n.callee.property) === callName) found = true;
+        });
+      }
+      return found;
+    };
+    const optional = () => (info.set.has(field) ? "chain_of_responsibility" : "decorator");
+    // return this.kept[x] ??= this.inner.send(x), or the same as a logical expression
+    let coalesced = null;
+    walk(body, n => {
+      if (coalesced) return false;
+      if (n.type === "AssignmentExpression" && (n.operator === "??=" || n.operator === "||=") && this.isKept(n.left) && holds(n.right))
+        coalesced = "proxy";
+      if (n.type === "LogicalExpression" && (n.operator === "??" || n.operator === "||")) {
+        const left = n.left;
+        if (this.isKept(left) && holds(n.right)) coalesced = "proxy";
+        if (left.type === "AssignmentExpression" && (left.operator === "??=" || left.operator === "||=") && this.isKept(left.left) && holds(left.right))
+          coalesced = "proxy";
+        if (n.right.type === "AssignmentExpression" && (n.right.operator === "??=" || n.right.operator === "||=") &&
+            this.isKept(n.right.left) && holds(n.right.right)) coalesced = "proxy";
+      }
+      if (n.type === "ConditionalExpression" && this.isKept(n.consequent) && holds(n.alternate)) coalesced = "proxy";
+      if (n.type === "ConditionalExpression" && this.isKept(n.alternate) && holds(n.consequent)) coalesced = "proxy";
+    });
+    if (coalesced) return coalesced;
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i];
+      if (step.type === "IfStatement") {
+        const condition = step.test;
+        const then = step.consequent;
+        const other = step.alternate;
+        if (holds(then) || holds(other)) {
+          const here = holds(then) ? then : other;
+          const rest = holds(then) ? (other ? [other] : steps.slice(i + 1)) : [then];
+          if (this.aboutHeld(condition, field, info) && !this.assignsField(here, field, info)) return optional();
+          let keeps = false;
+          walk(here, n => {
+            if (n.type === "AssignmentExpression" && this.isKept(n.left) && holds(n.right)) keeps = true;
+          });
+          if (keeps) return "proxy";
+          if (passes(rest)) return "decorator";
+          const asked = condition;
+          const tried = asked.type === "UnaryExpression" && asked.operator === "!" &&
+            isCall(asked.argument) && isMember(asked.argument.callee) && asked.argument.callee.object.type === "ThisExpression";
+          const alone = steps.length === 1 && !other && !tried;
+          if (alone) return "proxy";
+          return "chain_of_responsibility";
+        }
+        if (this.aboutHeld(condition, field, info) && !this.assignsField(then, field, info)) return optional();
+        const last = this.lastStatement(step);
+        if (last && last.type === "ThrowStatement") return "proxy";
+        if (last && last.type === "ReturnStatement") {
+          const value = last.argument;
+          return !value || this.constant(value) || this.isKept(value) ? "proxy" : "chain_of_responsibility";
+        }
+        continue;
+      }
+      if (holds(step)) {
+        const expr = step.type === "ReturnStatement" ? step.argument : step.type === "ExpressionStatement" ? step.expression : null;
+        if (expr && expr.type === "ConditionalExpression") {
+          const a = holds(expr.consequent);
+          const b = holds(expr.alternate);
+          if (a && b) return "decorator";
+          if ((a && this.isKept(expr.alternate)) || (b && this.isKept(expr.consequent)) ||
+              (a && this.constant(expr.alternate)) || (b && this.constant(expr.consequent))) return "proxy";
+          if (a || b) return "chain_of_responsibility";
+        }
+        return "decorator";
+      }
+    }
+    return "decorator";
+  }
+
+  assignsField(node, field, info) {
+    let found = false;
+    walk(node, n => {
+      if (found) return false;
+      if (n.type === "AssignmentExpression" && isMember(n.left) && n.left.object.type === "ThisExpression" &&
+          !n.left.computed && propName(n.left.property) === field) found = true;
+    });
+    return found;
+  }
+
+  asksNext(body, field, info) {
+    let found = false;
+    walk(body, n => {
+      if (found) return false;
+      if ((n.type === "BinaryExpression" && /^(==|===|!=|!==)$/.test(n.operator) &&
+           (n.left.type === "NullLiteral" || n.right.type === "NullLiteral" ||
+            (n.left.type === "Identifier" && n.left.name === "undefined") || (n.right.type === "Identifier" && n.right.name === "undefined")) &&
+           this.mentionsHeld(n, field, info)) ||
+          n.type === "OptionalMemberExpression" && this.mentionsHeld(n, field, info)) found = true;
+    });
+    return found;
+  }
+
+  wrappers() {
+    const rows = [];
+    for (const info of this.classes.values()) {
+      for (const method of info.methods.values()) {
+        if (method.static || !method.node || method.noBody) continue;
+        const body = method.node.body;
+        if (!body) continue;
+        const seen = new Set();
+        walk(body, call => {
+          if (!isCall(call)) return;
+          if (!isMember(call.callee) || call.callee.computed) return;
+          if (keyName(call.callee.property) !== method.name) return;
+          const target = call.callee.object;
+          if (!isMember(target) || target.computed || target.object.type !== "ThisExpression") return;
+          const field = propName(target.property);
+          if (!field) return;
+          const how = info.late.has(field) ? "late" : info.set.has(field) ? "set" : info.given.has(field) ? "given" : null;
+          if (!how) return;
+          const key = field + ":" + lineOf(call);
+          if (seen.has(key)) return;
+          seen.add(key);
+          const entry = info.late.get(field) || info.set.get(field) || info.given.get(field);
+          const declared = info.fields.get(field);
+          const typeName = (entry && entry.type && entry.type.name) || (declared && declared.type && declared.type.name) || null;
+          let matched = null;
+          const opaque = (entry && entry.type && entry.type.any) || (declared && declared.type && declared.type.any);
+          if (typeName) matched = this.matchType(info, typeName, method.name);
+          else if (!opaque) {
+            const inferred = this.inferOwnInterface(info, method.name);
+            if (inferred) matched = { of_type: inferred, exact: true };
+            else if (info.set.has(field) || info.given.has(field)) {
+              const heirs = this.below(info.full).filter(heir => this.hasMethodInTree(heir, method.name));
+              if (heirs.length >= 2) matched = { of_type: info.full, exact: true };
+            }
+          }
+          if (!matched) return;
+          let kind = how === "late" ? "proxy" : this.wayOf(body, call, field, info, method);
+          if (how === "set" && kind === "decorator" && this.asksNext(body, field, info)) kind = "chain_of_responsibility";
+          rows.push({ kind, class: info.full, of_type: matched.of_type, file: info.file, line: lineOf(call), same: [method.name] });
+        });
+        // the next link comes with the call: handle(x, next) { return next.handle(x); }
+        const params = new Map();
+        for (const raw of method.node.params || []) {
+          let p = raw;
+          if (p.type === "AssignmentPattern") p = p.left;
+          if (p.type === "TSParameterProperty") p = p.parameter;
+          if (p.type === "Identifier") params.set(p.name, { node: p, type: this.typeOf(p.typeAnnotation, info.file).name });
+        }
+        if (params.size > 1) {
+          walk(body, call => {
+            if (!isCall(call)) return;
+            let param = null;
+            if (isMember(call.callee) && !call.callee.computed && call.callee.object.type === "Identifier") {
+              const p = params.get(call.callee.object.name);
+              if (p && keyName(call.callee.property) === method.name) {
+                const byName = call.callee.object.name.toLowerCase().startsWith("next");
+                const byType = p.type && (this.above(info.full).includes(p.type) || p.type === info.full);
+                if (byName || byType) param = p;
+              }
+            } else if (call.callee.type === "Identifier") {
+              const p = params.get(call.callee.name);
+              if (p && call.callee.name.toLowerCase().startsWith("next")) param = p;
+            }
+            if (!param) return;
+            rows.push({ kind: "chain_of_responsibility", class: info.full, of_type: null, file: info.file, line: lineOf(call), same: [method.name] });
+          });
+        }
+      }
+    }
+    this.joinWrappers(rows);
+  }
+
+  joinWrappers(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+      const info = this.classes.get(row.class);
+      if (!info) continue;
+      let kind = row.kind;
+      let ofType = row.of_type;
+      const above = this.above(row.class);
+      const same = new Set(row.same || []);
+      if (ofType === row.class && kind === "composite") {
+        if (!this.below(row.class).length) continue;
+      } else if (ofType === row.class) {
+        const heirs = this.below(row.class).filter(heir => [...same].some(m => this.methodsOfType(heir).has(m)));
+        if (heirs.length < 2) continue;
+      } else if (ofType !== null && !above.includes(ofType)) {
+        const both = kind !== "decorator"
+          ? this.above(ofType).filter(parent => above.includes(parent) && [...same].some(m => this.methodsOfType(parent).has(m)))
+          : [];
+        if (!both.length) continue;
+        kind = kind === "composite" ? kind : "proxy";
+        ofType = both[0];
+      }
+      if (ofType && ofType !== row.class && same.size) {
+        const can = this.methodsOfType(ofType);
+        const shared = [...same].filter(m => can.has(m)).length;
+        if (2 * shared < can.size) continue;
+      }
+      if (ofType === null && (kind === "visitor" || kind === "chain_of_responsibility")) {
+        const shared = above.filter(parent => [...same].some(m => this.methodsOfType(parent).has(m)));
+        if (!shared.length && kind !== "visitor") continue;
+        ofType = shared.length ? shared[shared.length - 1] : row.class;
+      }
+      const key = kind + "\u0000" + (ofType || row.class);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ ...row, kind, of_type: ofType });
+    }
+    for (const all of groups.values()) {
+      const first = all[0];
+      const parts = new Set(all.map(one => one.class));
+      if (first.kind === "decorator" || first.kind === "chain_of_responsibility") {
+        for (const one of all) for (const heir of this.below(one.class)) parts.add(heir);
+      }
+      const owner = this.byName.get(first.class);
+      this.addGroup(owner, first.kind, first.of_type, first.file, first.line, [...parts]);
+    }
+  }
+
+  composites() {
+    const rows = [];
+    for (const info of this.classes.values()) {
+      for (const method of info.methods.values()) {
+        if (method.static || !method.node || method.noBody) continue;
+        const body = method.node.body;
+        if (!body) continue;
+        const seen = new Set();
+        const fieldOf = node => {
+          if (!isMember(node) || node.computed || node.object.type !== "ThisExpression") return null;
+          const name = propName(node.property);
+          if (!name) return null;
+          return info.fields.has(name) || info.given.has(name) || info.set.has(name) || info.late.has(name) || info.created.has(name) ? name : null;
+        };
+        const elementOf = field => {
+          const entry = info.given.get(field) || info.set.get(field) || info.late.get(field);
+          const declared = info.fields.get(field);
+          const type = (declared && declared.type && (declared.type.list || declared.type.name) ? declared.type : null) ||
+            (entry && entry.type && (entry.type.list || entry.type.name) ? entry.type : null);
+          if (type && type.list && type.element) return type.element;
+          if (type && type.name) return type.name;
+          if (type && type.any) return null;
+          return this.inferOwnInterface(info, method.name);
+        };
+        const calls = (node, variable) => {
+          let found = false;
+          walk(node, n => {
+            if (found) return false;
+            if (isCall(n) && isMember(n.callee) && !n.callee.computed && keyName(n.callee.property) === method.name &&
+                n.callee.object.type === "Identifier" && n.callee.object.name === variable) found = true;
+          });
+          return found;
+        };
+        const record = (place, field) => {
+          const key = field + ":" + lineOf(place);
+          if (seen.has(key)) return;
+          seen.add(key);
+          const element = elementOf(field);
+          if (!element) return;
+          const matched = this.matchType(info, element, method.name);
+          if (!matched) return;
+          rows.push({ kind: "composite", class: info.full, of_type: matched.of_type, file: info.file, line: lineOf(place), same: [method.name] });
+        };
+        walk(body, node => {
+          if (node.type === "ForOfStatement") {
+            const field = fieldOf(node.right);
+            if (!field) return;
+            let variable = null;
+            if (node.left.type === "VariableDeclaration" && node.left.declarations.length === 1) {
+              const id = node.left.declarations[0].id;
+              if (id.type === "Identifier") variable = id.name;
+            } else if (node.left.type === "Identifier") variable = node.left.name;
+            if (variable && calls(node.body, variable)) record(node, field);
+          } else if (isCall(node) && isMember(node.callee) && !node.callee.computed &&
+                     /^(forEach|map)$/.test(keyName(node.callee.property) || "") && node.arguments.length) {
+            const field = fieldOf(node.callee.object);
+            const fn = node.arguments[0];
+            if (!field || !fn || !(isFunction(fn) || fn.type === "Identifier")) return;
+            let variable = null;
+            if (fn.type === "Identifier") variable = fn.name;
+            else if (fn.params && fn.params[0] && fn.params[0].type === "Identifier") variable = fn.params[0].name;
+            if (!variable) return;
+            const inside = fn.type === "Identifier" ? null : fn.body;
+            if (inside ? calls(inside, variable) : this.callsNamed(body, fn.name, method.name)) record(node, field);
+          }
+        });
+      }
+    }
+    this.joinWrappers(rows);
+  }
+
+  callsNamed(body, functionName, methodName) {
+    let found = false;
+    walk(body, n => {
+      if (found) return false;
+      if (isCall(n) && isMember(n.callee) && keyName(n.callee.property) === functionName) found = true;
+    });
+    return found;
+  }
+
+
+  visitors() {
+    const rows = [];
+    for (const info of this.classes.values()) {
+      for (const method of info.methods.values()) {
+        if (method.static || !method.node || method.noBody) continue;
+        const body = method.node.body;
+        if (!body) continue;
+        const params = new Set();
+        for (const raw of method.node.params || []) {
+          let p = raw;
+          if (p.type === "AssignmentPattern") p = p.left;
+          if (p.type === "TSParameterProperty") p = p.parameter;
+          if (p.type === "Identifier") params.add(p.name);
+        }
+        const seen = new Set();
+        walk(body, call => {
+          if (!isCall(call) || !isMember(call.callee) || call.callee.computed) return;
+          const visitor = call.callee.object;
+          if (!visitor || visitor.type !== "Identifier" || !params.has(visitor.name)) return;
+          const name = keyName(call.callee.property);
+          if (!name || !name.startsWith("visit")) return;
+          if (!call.arguments.length || call.arguments[0].type !== "ThisExpression") return;
+          const key = visitor.name + ":" + lineOf(call);
+          if (seen.has(key)) return;
+          seen.add(key);
+          rows.push({ kind: "visitor", class: info.full, of_type: null, file: info.file, line: lineOf(call), same: [method.name] });
+        });
+      }
+    }
+    this.joinWrappers(rows);
+  }
+
+
+  /** Function declarations and functions kept in module variables. */
+  moduleFunctions(file) {
+    const out = new Map();
+    const tree = this.asts.get(file);
+    if (!tree) return out;
+    for (const raw of tree.body) {
+      let s = raw;
+      if ((s.type === "ExportNamedDeclaration" || s.type === "ExportDefaultDeclaration") && s.declaration) s = s.declaration;
+      if (s.type === "FunctionDeclaration" && s.id) out.set(s.id.name, moduleOf(file) + "." + s.id.name);
+      else if (s.type === "VariableDeclaration") {
+        for (const v of s.declarations)
+          if (v.id.type === "Identifier" && v.init && isFunction(v.init)) out.set(v.id.name, moduleOf(file) + "." + v.id.name);
+      }
+    }
+    return out;
+  }
+
+  knownPipes() {
+    const out = this.knownParts();
+    for (const info of this.classes.values())
+      for (const name of info.methods.keys()) if (name !== "constructor") out.add(info.full + "." + name);
+    return out;
+  }
+
+  pipes() {
+    const known = this.knownPipes();
+    const rows = [];
+    for (const [file, tree] of this.asts) {
+      const module = moduleOf(file);
+      const moduleFns = this.moduleFunctions(file);
+      const readBody = (body, local, home, fullName, startLine) => {
+        const names = new Set(local.keys());
+        const own = call => {
+          if (!isCall(call)) return null;
+          if (call.callee.type === "Identifier") return names.has(call.callee.name) ? local.get(call.callee.name) : null;
+          if (isMember(call.callee) && !call.callee.computed && call.callee.object.type === "ThisExpression") {
+            const n = keyName(call.callee.property);
+            return n && names.has(n) ? local.get(n) : null;
+          }
+          return null;
+        };
+        const called = call => {
+          const mine = own(call);
+          if (mine) return mine;
+          if (isCall(call) && call.callee && (call.callee.type === "Identifier" || isMember(call.callee)))
+            return this.resolveName(call.callee, file);
+          return null;
+        };
+        const through = (call, variable) => {
+          if (!isCall(call)) return [];
+          const given = call.arguments || [];
+          const inner = given.filter(a => isCall(a) && through(a, variable).length);
+          const mine = called(call);
+          if (!mine) return [];
+          const takes = inner.length || given.some(a => a.type === "Identifier" && a.name === variable);
+          if (!takes) return [];
+          return (inner.length ? through(inner[0], variable) : []).concat([mine]);
+        };
+        const kept = new Map();
+        const changed = new Map();
+        const add = (map, name, values) => {
+          if (!name || !values.length) return;
+          if (!map.has(name)) map.set(name, []);
+          map.get(name).push(...values);
+        };
+        const read = steps => {
+          for (const step of steps) {
+            if (step.type === "IfStatement" && !step.alternate) {
+              const body = step.consequent.type === "BlockStatement" ? step.consequent.body : [step.consequent];
+              const last = body[body.length - 1];
+              if (last && !["ReturnStatement", "ContinueStatement", "BreakStatement", "ThrowStatement"].includes(last.type)) read(body);
+            } else if (step.type === "ExpressionStatement" && step.expression.type === "AssignmentExpression" && step.expression.operator === "=" &&
+                       step.expression.left.type === "Identifier") {
+              add(kept, step.expression.left.name, through(step.expression.right, step.expression.left.name));
+            } else if (step.type === "ExpressionStatement" && isCall(step.expression) && step.expression.arguments.length &&
+                       step.expression.arguments[0].type === "Identifier") {
+              const mine = called(step.expression);
+              if (mine) add(changed, step.expression.arguments[0].name, [mine]);
+            }
+          }
+        };
+        read(body.type === "BlockStatement" ? body.body : [body]);
+        for (const [name, steps] of kept) {
+          if (new Set(steps).size < 2) continue;
+          const all = [...new Set([...steps, ...(changed.get(name) || [])])];
+          const parts = new Set(all.filter(one => known.has(one) && one !== fullName));
+          if (parts.size >= 3) rows.push({ file, line: startLine, name: fullName, parts: [...parts].sort() });
+        }
+      };
+      // module-level functions
+      const moduleLocal = new Map(moduleFns);
+      for (const raw of tree.body) {
+        let s = raw;
+        if ((s.type === "ExportNamedDeclaration" || s.type === "ExportDefaultDeclaration") && s.declaration) s = s.declaration;
+        if (s.type === "FunctionDeclaration" && s.id) readBody(s.body, moduleLocal, module, moduleLocal.get(s.id.name), lineOf(s));
+        else if (s.type === "VariableDeclaration") {
+          for (const v of s.declarations)
+            if (v.id.type === "Identifier" && v.init && isFunction(v.init)) readBody(v.init.body, moduleLocal, module, moduleLocal.get(v.id.name), lineOf(v.init));
+        }
+      }
+      // class methods
+      for (const info of this.classes.values()) {
+        if (info.file !== file) continue;
+        const local = new Map();
+        for (const m of info.methods.values()) local.set(m.name, info.full + "." + m.name);
+        for (const m of info.methods.values()) {
+          if (!m.node || m.noBody || !m.node.body) continue;
+          readBody(m.node.body, local, info.full, info.full + "." + m.name, lineOf(m.node));
+        }
+      }
+    }
+    for (const row of rows) {
+      const owner = this.ownerOf(row.file);
+      if (owner) this.addGroup(owner, "pipes_and_filters", row.name, row.file, row.line, row.parts);
+    }
+  }
+
+
+  factories() {
+    const rows = new Map(); // parent::method -> {parent, method, line, parts}
+    const calledBy = new Map(); // class -> method -> line of a call on this
+    for (const info of this.classes.values()) {
+      const read = body => {
+        if (!body) return;
+        walk(body, call => {
+          if (!isCall(call) || !isMember(call.callee) || call.callee.computed) return;
+          if (call.callee.object.type !== "ThisExpression") return;
+          const name = keyName(call.callee.property);
+          if (!name) return;
+          if (!calledBy.has(info.full)) calledBy.set(info.full, new Map());
+          if (!calledBy.get(info.full).has(name)) calledBy.get(info.full).set(name, lineOf(call));
+        });
+      };
+      for (const method of info.methods.values()) {
+        if (!method.node || method.noBody) continue;
+        read(method.node.body);
+      }
+      if (info.ctor) read(info.ctor.body);
+    }
+    for (const info of this.classes.values()) {
+      for (const method of info.methods.values()) {
+        if (!method.node || method.noBody) continue;
+        const body = method.node.body;
+        if (!body) continue;
+        const made = [];
+        let bad = false;
+        let returns = 0;
+        walk(body, n => {
+          if (n.type !== "ReturnStatement") return;
+          returns++;
+          const value = n.argument;
+          if (!value || value.type !== "NewExpression") {
+            bad = true;
+            return;
+          }
+          const name = this.resolveName(value.callee, info.file);
+          if (!name || !this.classes.has(name)) bad = true;
+          else made.push(name);
+        });
+        if (!returns || bad || !made.length) continue;
+        for (const parent of this.above(info.full)) {
+          const parentInfo = this.classes.get(parent);
+          if (!parentInfo) continue;
+          if (!parentInfo.methods.has(method.name)) continue;
+          const line = calledBy.get(parent)?.get(method.name);
+          if (line === undefined) continue;
+          const key = parent + "::" + method.name;
+          if (!rows.has(key)) rows.set(key, { parent, method: method.name, line, parts: new Set(), file: parentInfo.file });
+          rows.get(key).parts.add(info.full);
+        }
+      }
+    }
+    for (const one of rows.values()) {
+      if (one.parts.size < 3) continue;
+      const owner = this.byName.get(one.parent);
+      this.addGroup(owner, "factory_method", one.parent + "::" + one.method, one.file, one.line, [...one.parts]);
+    }
+  }
+
+
+  fieldTypeName(info, field) {
+    if (!info || !field) return null;
+    const declared = info.fields.get(field);
+    if (declared && declared.type && declared.type.name) return declared.type.name;
+    for (const map of [info.given, info.set, info.late]) {
+      const entry = map.get(field);
+      if (entry && entry.type && entry.type.name) return entry.type.name;
+    }
+    return info.created.get(field) || null;
+  }
+
+  parentFromType(typeName, method) {
+    if (!typeName) return null;
+    for (const one of [typeName, ...this.above(typeName)])
+      if (this.methodsOfType(one).has(method) && this.below(one).length >= 3) return one;
+    return null;
+  }
+
+  states() {
+    const classes = this.classes;
+    // a context calls a method on the object it keeps in a field
+    const calls = new Map();
+    for (const info of classes.values()) {
+      for (const method of info.methods.values()) {
+        if (!method.node || method.noBody) continue;
+        const body = method.node.body;
+        if (!body) continue;
+        walk(body, call => {
+          if (!isCall(call) || !isMember(call.callee) || call.callee.computed) return;
+          const object = call.callee.object;
+          if (!isMember(object) || object.computed || object.object.type !== "ThisExpression") return;
+          const F = propName(object.property);
+          const M = keyName(call.callee.property);
+          if (!F || !M) return;
+          const key = info.full + "|" + F + "|" + M;
+          if (!calls.has(key)) calls.set(key, { C: info.full, F, M, file: info.file, line: lineOf(call) });
+        });
+      }
+    }
+    // setters of the context: setState(state) { this.state = state; }
+    const setters = new Map();
+    for (const info of classes.values()) {
+      const map = new Map();
+      for (const method of info.methods.values()) {
+        if (!method.node || method.noBody || !method.node.body) continue;
+        const raw = method.node.params || [];
+        if (raw.length !== 1) continue;
+        let p = raw[0];
+        if (p.type === "AssignmentPattern") p = p.left;
+        if (p.type === "TSParameterProperty") p = p.parameter;
+        if (p.type !== "Identifier") continue;
+        walk(method.node.body, n => {
+          if (n.type !== "AssignmentExpression" || n.operator !== "=") return;
+          if (!isMember(n.left) || n.left.computed || n.left.object.type !== "ThisExpression") return;
+          if (n.right.type !== "Identifier" || n.right.name !== p.name) return;
+          const F = propName(n.left.property);
+          if (F) map.set(method.name, F);
+        });
+      }
+      if (map.size) setters.set(info.full, map);
+    }
+    const transition = (Sinfo, method, line, target, X, extra) => {
+      if (!target || !X || !classes.has(X)) return null;
+      return { S: Sinfo.full, M: method.name, line, X, target, ...extra };
+    };
+    const parseTarget = (object, Sinfo, params) => {
+      if (object.type === "Identifier" && params.has(object.name))
+        return { kind: "param", name: object.name, type: params.get(object.name) };
+      if (isMember(object) && !object.computed && object.object.type === "ThisExpression") {
+        const ctxField = propName(object.property);
+        if (ctxField) return { kind: "thisField", field: ctxField, type: this.fieldTypeName(Sinfo, ctxField) };
+      }
+      return null;
+    };
+    const transitions = [];
+    for (const Sinfo of classes.values()) {
+      for (const method of Sinfo.methods.values()) {
+        if (!method.node || method.noBody) continue;
+        const body = method.node.body;
+        if (!body) continue;
+        const params = new Map();
+        for (const raw of method.node.params || []) {
+          let p = raw;
+          if (p.type === "AssignmentPattern") p = p.left;
+          if (p.type === "TSParameterProperty") p = p.parameter;
+          if (p.type === "Identifier") params.set(p.name, this.typeOf(p.typeAnnotation, Sinfo.file).name);
+        }
+        const made = new Map();
+        walk(body, n => {
+          if (n.type === "VariableDeclarator" && n.id.type === "Identifier" && n.init && n.init.type === "NewExpression") {
+            const name = this.newType(n.init, Sinfo.file);
+            if (name) made.set(n.id.name, name);
+          }
+        });
+        const classOf = node => {
+          if (!node) return null;
+          if (node.type === "NewExpression") return this.newType(node, Sinfo.file);
+          if (node.type === "Identifier" && made.has(node.name)) return made.get(node.name);
+          return null;
+        };
+        walk(body, n => {
+          if (n.type === "AssignmentExpression" && n.operator === "=" && isMember(n.left) && !n.left.computed) {
+            const F = propName(n.left.property);
+            const target = parseTarget(n.left.object, Sinfo, params);
+            const X = classOf(n.right);
+            if (F && target && X) {
+              const one = transition(Sinfo, method, lineOf(n), target, X, { F, setter: null });
+              if (one) transitions.push(one);
+            }
+          } else if (isCall(n) && isMember(n.callee) && !n.callee.computed && n.arguments.length) {
+            const setterName = keyName(n.callee.property);
+            const target = parseTarget(n.callee.object, Sinfo, params);
+            const X = classOf(n.arguments[0]);
+            if (setterName && target && X) {
+              const one = transition(Sinfo, method, lineOf(n), target, X, { F: null, setter: setterName });
+              if (one) transitions.push(one);
+            }
+          }
+        });
+      }
+    }
+    const resolved = [];
+    for (const tr of transitions) {
+      const targetType = tr.target.type;
+      let candidates = [];
+      if (tr.setter) {
+        for (const entry of calls.values()) {
+          if (entry.M !== tr.M) continue;
+          const F = setters.get(entry.C)?.get(tr.setter);
+          if (F !== entry.F) continue;
+          if (targetType && entry.C !== targetType) continue;
+          candidates.push(entry);
+        }
+      } else {
+        for (const entry of calls.values()) {
+          if (entry.F !== tr.F || entry.M !== tr.M) continue;
+          if (targetType && entry.C !== targetType) continue;
+          candidates.push(entry);
+        }
+      }
+      const compatible = entry => {
+        const info = classes.get(entry.C);
+        if (!info) return false;
+        if (!tr.setter && !(info.fields.has(entry.F) || info.given.has(entry.F) || info.set.has(entry.F) || info.late.has(entry.F) || info.created.has(entry.F)))
+          return false;
+        const T = this.fieldTypeName(info, entry.F);
+        if (!T) return true;
+        const holds = name => T === name || this.above(name).includes(T);
+        return holds(tr.S) && holds(tr.X);
+      };
+      candidates = candidates.filter(compatible);
+      if (candidates.length > 1) {
+        const depth = entry => {
+          const T = this.fieldTypeName(classes.get(entry.C), entry.F);
+          return T ? this.above(T).length : -1;
+        };
+        const best = Math.max(...candidates.map(depth));
+        const top = candidates.filter(entry => depth(entry) === best);
+        if (top.length === 1) candidates = top;
+        else candidates = [];
+      }
+      if (candidates.length !== 1) continue;
+      const entry = candidates[0];
+      resolved.push({ ...tr, C: entry.C, F: tr.setter ? setters.get(entry.C).get(tr.setter) : tr.F, contextLine: entry.line, contextFile: entry.file });
+    }
+    const groups = new Map();
+    for (const tr of resolved) {
+      const key = tr.C + "|" + tr.F + "|" + tr.M;
+      if (!groups.has(key)) groups.set(key, { C: tr.C, F: tr.F, M: tr.M, file: tr.contextFile, line: tr.contextLine, transitions: [] });
+      groups.get(key).transitions.push(tr);
+    }
+    const found = new Map();
+    for (const group of groups.values()) {
+      const info = classes.get(group.C);
+      const T = this.fieldTypeName(info, group.F);
+      let P = T ? this.parentFromType(T, group.M) : null;
+      if (!P) {
+        let common = null;
+        for (const tr of group.transitions) {
+          const parents = [tr.S, ...this.above(tr.S)].filter(parent =>
+            this.methodsOfType(parent).has(group.M) && this.below(parent).length >= 3 &&
+            (tr.X === parent || this.below(parent).includes(tr.X)));
+          common = common === null ? new Set(parents) : new Set([...common].filter(one => parents.includes(one)));
+        }
+        if (!common || !common.size) continue;
+        P = [...common].sort((a, b) => this.above(b).length - this.above(a).length)[0];
+      }
+      if (!P || !this.methodsOfType(P).has(group.M) || this.below(P).length < 3) continue;
+      const states = new Set();
+      for (const tr of group.transitions) {
+        if (tr.S !== P && !this.below(P).includes(tr.S)) continue;
+        if (tr.X !== P && !this.below(P).includes(tr.X)) continue;
+        states.add(tr.S);
+      }
+      if (states.size < 3) continue;
+      if (!found.has(P)) found.set(P, { file: group.file, line: group.line, owner: classes.get(group.C)?.record, parts: new Set() });
+      for (const one of states) found.get(P).parts.add(one);
+    }
+    for (const [P, one] of found) this.addGroup(one.owner, "state", P, one.file, one.line, [...one.parts]);
+  }
+
+  createsClass(node, info) {
+    if (!node || node.type !== "NewExpression") return false;
+    if (node.callee.type === "ThisExpression") return true;
+    const name = this.resolveName(node.callee, info.file);
+    return name === info.full || (node.callee.type === "Identifier" && node.callee.name === info.local);
+  }
+
+  staticField(node, info) {
+    if (!node) return null;
+    if (node.type === "AssignmentExpression") return this.staticField(node.left, info);
+    if (!isMember(node) || node.computed) return null;
+    const name = propName(node.property);
+    if (!name) return null;
+    if (node.object.type === "ThisExpression") return info.fields.get(name)?.static ? name : name;
+    if (node.object.type === "Identifier" && (node.object.name === info.local || node.object.name === info.full.split(".").pop())) return name;
+    if (node.object.type === "Identifier") {
+      const resolved = this.resolveName(node.object, info.file);
+      if (resolved === info.full) return name;
+    }
+    return null;
+  }
+
+  whenEmpty(node, field, info) {
+    // the assignment itself is the nullish/logical assignment, or it stands inside if (!Class.field)
+    if (node.type === "AssignmentExpression" && (node.operator === "??=" || node.operator === "||=")) return true;
+    let cur = node;
+    let up = node.parent;
+    while (up) {
+      if (up.type === "IfStatement") {
+        return this.mentionsField(up.test, field, info);
+      }
+      if (up.type === "LogicalExpression" && (up.operator === "??" || up.operator === "||")) {
+        return this.mentionsField(up.left, field, info);
+      }
+      if (up.type === "ConditionalExpression") return this.mentionsField(up.test, field, info);
+      if (up.type === "BlockStatement" || up.type === "Program") {
+        const index = up.body.indexOf(cur);
+        for (let i = 0; i < index; i++) {
+          const step = up.body[i];
+          if (step.type === "IfStatement" && this.presentTest(step.test, field, info) &&
+              this.returnsFieldIn(step.consequent, field, info)) return true;
+        }
+        break;
+      }
+      cur = up;
+      up = up.parent;
+    }
+    return false;
+  }
+
+  presentTest(test, field, info) {
+    if (!test || (test.type === "UnaryExpression" && test.operator === "!")) return false;
+    if (test.type === "BinaryExpression" && /^(==|===|!=|!==)$/.test(test.operator)) {
+      const other = test.left.type === "Identifier" || test.left.type === "MemberExpression" ? test.right : test.left;
+      const nullish = other.type === "NullLiteral" || (other.type === "Identifier" && other.name === "undefined");
+      if (nullish) return test.operator === "!=" || test.operator === "!==";
+    }
+    return this.mentionsField(test, field, info);
+  }
+
+  returnsFieldIn(node, field, info) {
+    let found = false;
+    walk(node, n => {
+      if (found) return false;
+      if (n.type === "ReturnStatement" && n.argument && this.staticField(n.argument, info) === field) found = true;
+    });
+    return found;
+  }
+
+  mentionsField(node, field, info) {
+    let found = false;
+    walk(node, n => {
+      if (found) return false;
+      if (this.staticField(n, info) === field) found = true;
+    });
+    return found;
+  }
+}
+
+function join(records, root, files) {
+  const signs = new Signs(records, root, files);
+  signs.join();
+}
+
+module.exports = { join };

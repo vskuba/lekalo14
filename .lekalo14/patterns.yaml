@@ -1,4 +1,10 @@
 # Format 1 description of this package.
 import:
   - patterns/code.yaml
+  - patterns/losses.yaml
+  - patterns/drafts.yaml
+  - patterns/analyzer.yaml
   - patterns/docs.yaml
+  - patterns/languages.yaml
+  - patterns/commands.yaml
+  - patterns/validation.yaml

@@ -2,6 +2,18 @@
 
 A change that finds less is named first.
 
+## 1.4.0
+
+- The Design Pattern Analyzer, a second package: `pip install "lekalo14[analyzer]"`. `lekalo14 map --html`
+  then has one more page: it reads the code of a project in Python, PHP, JavaScript and TypeScript, Go, Java,
+  C# or Rust, joins its actions into circles, names the design patterns it sees, shows the files such
+  a pattern could have, and gives the architecture a score of 30. It starts from the design patterns of
+  `.lekalo14`. Without the package the page says how to install it. The check does not use it.
+- The page of the map has one header everywhere: the project, its folder, Download PNG and the theme.
+- `lekalo14` without a command shows the help; before it ended with a traceback.
+- Inside, the engine is built from design patterns of its own: one file per command, per language and per
+  step of a draft, and the validator child is a proxy. The check and its output are the same.
+
 ## 1.3.9
 
 - The page of `lekalo14 map --html`: a design pattern has a tab Project Files, the tree with the real files

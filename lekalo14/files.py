@@ -53,7 +53,7 @@ class WriteRefused(OSError):
 
 
 def files_file_write(root, rel, data, replace: bool = False) -> None:
-    """Write one file under root, refusing a link in any path part; False keeps existing.
+    """Write one file under root without links; replace=False refuses an existing file.
 
     Search: safe write file, write without links, write inside project.
     """
@@ -179,6 +179,33 @@ def _owner(rel: str, config: Config,
     return (hits[0][0], hits[0][2]) if hits else (None, {})
 
 
+def _raw_error(rel: str, name: str, expected: str, fix: str = "", raw: bool = True) -> Error:
+    """A file error whose message is not a gap line."""
+    return Error(rel, 1, name, expected, fix, raw=raw)
+
+
+def _file_problem(rel: str, absolute: Path, is_link: bool, link: str,
+                  gitlink: bool, asks: bool) -> Error | None:
+    """The error for a file that has no content to check, or None."""
+    if link == "outside":
+        return _raw_error(rel, "files", "the link leads outside the project: replace it with a regular file or remove it")
+    if link == "nowhere":
+        return _raw_error(rel, "files", "the link leads nowhere: remove it or correct its target")
+    if link == "folder" and asks:
+        return _raw_error(rel, "files", "a link to a folder has no content to check: put the file here, or give the link its own pattern without demands")
+    if link == "special" and asks:
+        return _raw_error(rel, "files", "a link to a named pipe or device has no content to check: replace it with a regular file or remove it")
+    if not is_link and (absolute.is_dir() or gitlink) and asks:
+        return _raw_error(rel, "files", "a submodule is not checked: check it in its own repository, and give it its own pattern without demands")
+    if not is_link and not absolute.exists() and not gitlink and asks:
+        return _raw_error(rel, "read", "a file that stays while the check runs", "run the check again", raw=False)
+    if not is_link and not absolute.is_file() and asks:
+        if absolute.is_fifo():
+            return _raw_error(rel, "files", "a named pipe has no content to check: replace it with a regular file or remove it")
+        return _raw_error(rel, "files", "a socket or device has no content to check: replace it with a regular file or remove it")
+    return None
+
+
 def assign(root: Path, names: list[str], config: Config,
            cache: Cache | None = None,
            gitlinks: Iterable[str] = ()) -> tuple[list[FileInfo], list[Error]]:
@@ -198,52 +225,21 @@ def assign(root: Path, names: list[str], config: Config,
         symlink_out = link == "outside"
         info = FileInfo(path=rel, symlink_out=symlink_out)
         info.matches = [(name, captures) for name, _pattern, captures in matches]
+        asks = _asks_content(info.matches, config)
         gitlink = rel in gitlink_set
         if ignored:  # only system patterns are left in matches
             owner, captures = matches[0][0], matches[0][2]
         else:
             owner, captures = _owner(rel, config, matches)
         info.owner, info.captures = owner, captures
-        if link == "outside":
-            errors.append(Error(rel, 1, "files",
-                                "the link leads outside the project: replace it with a regular file or remove it",
-                                "", raw=True))
-        elif link == "nowhere":
-            errors.append(Error(rel, 1, "files",
-                                "the link leads nowhere: remove it or correct its target",
-                                "", raw=True))
-        elif link == "folder" and _asks_content(info.matches, config):
-            errors.append(Error(rel, 1, "files",
-                                "a link to a folder has no content to check: put the file here, or give the link its own pattern without demands",
-                                "", raw=True))
-        elif link == "special" and _asks_content(info.matches, config):
-            errors.append(Error(rel, 1, "files",
-                                "a link to a named pipe or device has no content to check: replace it with a regular file or remove it",
-                                "", raw=True))
-        elif not is_link and (absolute.is_dir() or gitlink) \
-                and _asks_content(info.matches, config):
-            errors.append(Error(rel, 1, "files",
-                                "a submodule is not checked: check it in its own repository, and give it its own pattern without demands",
-                                "", raw=True))
-        elif not is_link and not absolute.exists() and not gitlink \
-                and _asks_content(info.matches, config):
-            errors.append(Error(rel, 1, "read", "a file that stays while the check runs",
-                                "run the check again"))
-        elif not is_link and not absolute.is_file() and _asks_content(info.matches, config):
-            if absolute.is_fifo():
-                errors.append(Error(rel, 1, "files",
-                                    "a named pipe has no content to check: replace it with a regular file or remove it",
-                                    "", raw=True))
-            else:
-                errors.append(Error(rel, 1, "files",
-                                    "a socket or device has no content to check: replace it with a regular file or remove it",
-                                    "", raw=True))
+        problem = _file_problem(rel, absolute, is_link, link, gitlink, asks)
+        if problem is not None:
+            errors.append(problem)
         if not matches:
             nearest, part = _nearest(rel, config)
             errors.append(Error(rel, 1, "files", f"a pattern; nearest is {nearest!r} ({part})",
                                 "add a pattern, or widen the nearest one"))
-        if not gitlink and _has_content(absolute, link) \
-                and _asks_content(info.matches, config):
+        if not gitlink and _has_content(absolute, link) and asks:
             text, error = cache_text(cache, root, rel)
             info.text, info.read_error = text, error
             if error is not None:
@@ -275,7 +271,9 @@ def _segment_fits(segment: str, part: str) -> bool:
     while index < len(segment):
         if segment[index] == "{":
             end = segment.find("}", index)
-            regex += "[A-Za-z0-9_-]*" if segment[index + 1:end].endswith("?") else "[A-Za-z0-9_-]+"
+            end = index if end < 0 else end
+            regex += re.escape(segment[index]) if end == index else (
+                "[A-Za-z0-9_-]*" if segment[index + 1:end].endswith("?") else "[A-Za-z0-9_-]+")
             index = end + 1
         elif segment[index] == "*":
             regex += "[^/]*"

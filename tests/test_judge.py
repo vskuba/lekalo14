@@ -1,6 +1,4 @@
 """The fixed-text shortcut: same answers as scanning, without taking the file apart."""
-from pathlib import Path
-
 from lekalo14.files import FileInfo
 from lekalo14.gaps import gaps_line
 from lekalo14.judge import _judge_one, _validator_workers
@@ -230,7 +228,8 @@ def test_one_cache_per_child_for_the_whole_run(tmp_path):
     tools.mkdir()
     (tools / "a.py").write_text("x = 1\n")
     (tools / "b.py").write_text("y = 2\n")
-    from lekalo14.runner import ValidatorChild, ask_child
+    from lekalo14.runner import ask_child
+    from lekalo14.validation.proxy import ValidatorChild
     child = ValidatorChild(root, "shared_view", 60).start()
     try:
         errors = ask_child("shared_view", child,

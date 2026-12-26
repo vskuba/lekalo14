@@ -1,7 +1,6 @@
 """A validator that takes the channel cannot crash or hang the parent."""
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 
@@ -62,10 +61,12 @@ CASES = {
             pass
     space = [k.__init__.__globals__ for k in object.__subclasses__() if "modules" in getattr(getattr(k.__init__, "__globals__", {}).get("sys"), "__dict__", {})][0]
     names = space["sys"].modules
-    runner = names["lekalo14.runner"]
-    for key in list(vars(runner)):
-        if key.startswith("_read"):
-            setattr(runner, key, lambda *a, **k: time.sleep(600))
+    for modname in list(names):
+        if modname == "lekalo14.runner" or modname.startswith("lekalo14.validation."):
+            module = names[modname]
+            for key in list(vars(module)):
+                if key.startswith("_read"):
+                    setattr(module, key, lambda *a, **k: time.sleep(600))
     return True
 ''',
     "stop itself": '    _posix()._exit(0)\n',

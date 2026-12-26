@@ -9,8 +9,10 @@ import ast
 import os
 from pathlib import Path
 
+from .drafts import propose_model
+from .drafts.base import _builtin
+from .drafts.sources import _read, _sources, _stands_source
 from .files import list_files
-from .propose_lines import _builtin, _read, _sources, _stands_source, propose_model
 from .scanner import CannotTakeApart, take_apart
 
 TEST_FILE = 'tests/test_lekalo14.py'
@@ -164,7 +166,7 @@ def _deploy_block(root):
 
 
 def _deploy_path(root):
-    """The first project file whose code has the line `lekalo14 check`, if any."""
+    """The first project file whose code or text has the line `lekalo14 check`, if any."""
     for rel in _tracked_files(root):
         if rel == ".lekalo14" or rel.startswith(".lekalo14/"):
             continue

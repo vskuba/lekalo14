@@ -2,7 +2,6 @@
 import os
 import subprocess
 
-from lekalo14 import lekalo14_check
 from lekalo14.cli import main
 from lekalo14.ratchet import ratchet_result
 

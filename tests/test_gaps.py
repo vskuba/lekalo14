@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from lekalo14.gaps import GapError, gaps_line, gaps_path
+from lekalo14.gaps import GapError, gaps_bind, gaps_line, gaps_path
 
 TOOL = 'tools/{topic}_/{topic}_{matter?}.py'
 
@@ -50,6 +50,13 @@ def test_fill_needs_every_name():
     path = gaps_path('tools/{topic}_/{topic}_{matter?}_test.py')
     assert path.fill({'topic': 'db', 'matter': ''}) == 'tools/db_/db__test.py'
     assert path.fill({'topic': 'db'}) is None
+
+
+def test_binding_an_empty_optional_gap_at_the_edge():
+    """An empty optional capture at the line edge still binds to a usable line."""
+    bound = gaps_bind(gaps_line("Search: {name?}"), (("name", ""),))
+    assert bound.raw == "Search:"
+    assert bound.match("Search:") == {}
 
 
 @pytest.mark.parametrize('compile_it, raw', [

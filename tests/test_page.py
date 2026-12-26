@@ -4,6 +4,7 @@ import re
 import subprocess
 
 import pytest
+from pathlib import Path
 
 from lekalo14 import lekalo14_check
 from lekalo14.cli import main
@@ -125,6 +126,24 @@ def test_the_name_of_the_project_and_its_text_stay_text(shop):
     assert "shop <b>" not in text
 
 
+def test_a_project_named_like_the_data_marker_still_writes(tmp_path):
+    """A folder name equal to the template marker does not split the template twice."""
+    root = tmp_path / "__DATA__"
+    root.mkdir()
+    files = {
+        ".lekalo14/project.yaml": "format: 1\n",
+        ".lekalo14/patterns.yaml": 'screen:\n  description: A screen\n  files: "*.py"\n',
+        "screen.py": "x = 1\n",
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    for words in (["init", "-q", "-b", "master"], ["add", "-A"], ["commit", "-qm", "base"]):
+        subprocess.run(["git", *words], cwd=root, check=True)
+    assert main(["map", "--html", str(root)]) == 0
+    assert "<title>__DATA__ · lekalo14 map</title>" in (root / ".lekalo14/map.html").read_text()
+
+
 def test_the_page_asks_nothing_from_the_network(shop):
     """The names of the two XML languages, and one link that only a click opens."""
     text = page(shop)[0]
@@ -157,3 +176,11 @@ def test_a_broken_description_writes_no_page(shop, capsys):
     assert main(["map", "--html", str(shop)]) == 1
     assert "patterns.yaml" in capsys.readouterr().out
     assert not (shop / ".lekalo14/map.html").exists()
+
+
+def test_the_analyzer_keeps_its_place_when_it_is_not_installed():
+    """The menu names it on every map, and its page says how to install it."""
+    text = (Path(__file__).parents[1] / "lekalo14/page.html").read_text(encoding="utf-8")
+    assert text.count("analyzerItem(item), ") == 1
+    assert "analyzer: viewAnalyzer" in text
+    assert """command('pip install "lekalo14[analyzer]"')""" in text

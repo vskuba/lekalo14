@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 420" width="880" height="420" role="img" aria-label="The same part after the work: a design pattern of your own. The circle Delivery is orange. The box says: your design pattern delivery, the analyzer sees here Strategy. Beside it the lines of .lekalo14 that describe it and the files with their roles: delivery.py is the Context, carrier/base.py the Strategy, courier.py, pickup.py and post.py are ConcreteStrategy. Architecture: 30 of 30.">
+<text x="440" y="30" text-anchor="middle" xml:space="preserve" style="font:700 20px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">You describe it, and the check keeps it</text>
+<text x="440" y="56" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">The same part after the work: orange, with your own lines beside it.</text>
+<rect x="28" y="84" width="300" height="314" rx="14" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.5"/>
+<circle cx="178" cy="156" r="54" style="fill:#3D3436;stroke:#FF9F43;stroke-width:4.5"/>
+<text x="178" y="154" text-anchor="middle" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Delivery</text>
+<text x="178" y="173" text-anchor="middle" xml:space="preserve" style="font:700 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#7FD858">Strategy</text>
+<rect x="46" y="230" width="264" height="88" rx="10" style="fill:none;stroke:#FF9F43;stroke-width:2"/>
+<text x="60" y="254" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Your design pattern <tspan style="text-decoration:underline">delivery</tspan></text>
+<text x="60" y="278" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">The analyzer sees here:</text>
+<circle cx="66" cy="294" r="3.4" style="fill:#7FD858"/>
+<circle cx="75" cy="295" r="2.7" style="fill:#7FD858"/>
+<circle cx="71" cy="303" r="5" style="fill:#7FD858"/>
+<circle cx="63" cy="303" r="2" style="fill:#7FD858"/>
+<text x="84" y="304" text-anchor="start" xml:space="preserve" style="font:700 16px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Strategy</text>
+<text x="46" y="346" text-anchor="start" xml:space="preserve" style="font:700 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Architecture</text>
+<text x="310" y="346" text-anchor="end" xml:space="preserve" style="font:700 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">30 of 30</text>
+<rect x="46" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="54.4" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="62.8" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="71.2" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="79.6" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="88" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="96.4" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="104.8" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="113.2" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="121.6" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="135" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="143.4" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="151.8" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="160.2" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="168.6" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="177" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="185.4" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="193.8" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="202.2" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="210.6" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="224" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="232.4" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="240.8" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="249.2" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="257.6" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="266" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="274.4" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="282.8" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="291.2" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="299.6" y="358" width="6.6" height="16" rx="1.5" style="fill:#8FD400"/>
+<rect x="348" y="84" width="230" height="314" rx="14" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.5"/>
+<text x="366" y="112" text-anchor="start" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">Your lines</text>
+<text x="366" y="142" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">delivery:</tspan></text>
+<text x="366" y="165" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">  description: </tspan></text>
+<text x="366" y="188" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">    </tspan>Ways to deliver</text>
+<text x="366" y="211" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">  kind: </tspan>strategy</text>
+<text x="366" y="234" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">  patterns:</tspan></text>
+<text x="366" y="257" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">    - </tspan>delivery_choice</text>
+<text x="366" y="280" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">    - </tspan>carrier_base</text>
+<text x="366" y="303" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9"><tspan style="fill:#5CB8FF">    - </tspan>carrier+</text>
+<text x="366" y="334" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">carrier+ is one or more:</text>
+<text x="366" y="354" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">a new way to deliver is</text>
+<text x="366" y="374" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">one new file.</text>
+<rect x="598" y="84" width="254" height="314" rx="14" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.5"/>
+<text x="616" y="112" text-anchor="start" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">Files</text>
+<text x="616" y="146" text-anchor="start" xml:space="preserve" style="font:700 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">shop/</text>
+<path d="M622 154V197H634M622 170H634" style="stroke:#7484A5;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round"/>
+<text x="640" y="175" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">delivery.py</text>
+<text x="740.95" y="175" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">-</text>
+<rect x="753.95" y="160" width="65.7" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="786.8" y="175" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Context</text>
+<text x="640" y="202" text-anchor="start" xml:space="preserve" style="font:700 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">carrier/</text>
+<path d="M646 210V355H658M646 226H658M646 261H658M646 308H658" style="stroke:#7484A5;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round"/>
+<text x="664" y="231" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">base.py</text>
+<text x="731.15" y="231" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">-</text>
+<rect x="744.15" y="216" width="72.8" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="780.55" y="231" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Strategy</text>
+<text x="664" y="266" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">courier.py</text>
+<rect x="664" y="273" width="130" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="729" y="288" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">ConcreteStrategy</text>
+<text x="664" y="313" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">pickup.py</text>
+<rect x="664" y="320" width="130" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="729" y="335" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">ConcreteStrategy</text>
+<text x="664" y="360" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">post.py</text>
+<rect x="664" y="367" width="130" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="729" y="382" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">ConcreteStrategy</text>
+</svg>

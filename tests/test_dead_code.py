@@ -3,7 +3,6 @@ import subprocess
 
 import pytest
 
-import lekalo14
 from lekalo14 import cli, files, judge, runner
 
 

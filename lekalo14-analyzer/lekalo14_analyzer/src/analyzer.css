@@ -1,0 +1,1033 @@
+.az,
+.known {
+  --az-p: #2f7d1e;
+}
+.az {
+  --lab: 404px;
+  --az-o: var(--k-design);
+  --az-f: var(--k-pattern);
+  --az-r: var(--k-system);
+  --az-l: var(--line);
+  --az-hit: color-mix(in srgb, var(--k-pattern) 22%, var(--paper));
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / var(--lab) minmax(0, 1fr);
+  transition: grid-template-columns 0.45s ease;
+  height: calc(100vh - var(--head));
+  background: var(--paper);
+  font-size: 15px;
+}
+main:has(> .az) {
+  padding: 0;
+  max-width: none;
+}
+.az * {
+  min-width: 0;
+}
+.az [hidden] {
+  display: none !important;
+}
+.az .lab {
+  grid-row: 1/3;
+  display: flex;
+  flex-direction: column;
+  border-right: 1.5px solid var(--hair);
+  padding: 20px 0 0 16px;
+  min-height: 0;
+  transition:
+    transform 0.45s ease,
+    visibility 0.45s;
+}
+/* a circle is open: the criteria step aside, the text takes their place */
+@media (min-width: 821px) {
+  .az:has(#a.open) {
+    grid-template-columns: 0 minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .az .lab {
+    width: var(--lab);
+  }
+  .az:has(#a.open) .lab {
+    transform: translateX(calc(-1 * var(--lab)));
+    visibility: hidden;
+  }
+}
+.az h1 {
+  font-size: 22px;
+  line-height: 1.15;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.az h1 .kind {
+  width: 24px;
+  height: 24px;
+}
+.az header {
+  padding: 12px 18px 4px;
+}
+.az #top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  justify-content: space-between;
+}
+.az #note,
+.az #stage {
+  color: var(--muted);
+}
+.az #note b,
+.az #stage b {
+  color: var(--ink);
+}
+.az button {
+  color: inherit;
+}
+.az .langs {
+  display: flex;
+  gap: 6px;
+  margin: 14px 0 9px;
+  padding-right: 12px;
+}
+.az .langs button {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  height: 42px;
+  padding: 0;
+  border: 1.5px solid var(--hair);
+  border-radius: 9px;
+  background: var(--paper);
+  cursor: pointer;
+}
+.az .langs button:hover,
+.az .adds button:hover {
+  background: var(--soft);
+}
+.az .langs button[aria-pressed="true"],
+.az .adds button[aria-pressed="true"] {
+  background: var(--az-hit);
+  border-color: var(--k-pattern);
+}
+.az .langs button.was {
+  border: 2px dashed var(--k-pattern);
+}
+.az .g {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: center/contain no-repeat;
+}
+.az .g.g-php,
+.az .g.g-go {
+  width: 21px;
+}
+.az .langs .g {
+  width: 26px;
+  height: 26px;
+}
+.az .langs .g-php,
+.az .langs .g-go {
+  width: 34px;
+}
+.az .adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 11px;
+  padding-right: 12px;
+  min-height: 34px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+.az .adds button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 10px 0 8px;
+  border: 1.5px solid var(--hair);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  cursor: pointer;
+}
+.az .adds .g {
+  width: 18px;
+  height: 18px;
+}
+.az .tabs2 {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1.5px solid var(--hair);
+}
+.az .tabs2 button {
+  border: 0;
+  background: none;
+  padding: 7px 10px;
+  font-size: 14px;
+  cursor: pointer;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1.5px;
+}
+.az .tabs2 button[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-color: var(--ink);
+}
+.az #logic,
+.az #pats {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.az #pats {
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-left: -16px;
+  padding: 0 10px 24px 16px;
+  font-size: 14px;
+}
+.az #pats > p {
+  margin: 12px 8px 12px;
+}
+.az #pats li {
+  padding: 6px 8px;
+}
+.az #pats li:first-child {
+  border-top: 0;
+}
+.az #pats li b {
+  display: flex;
+  align-items: center;
+}
+.az #pats li b .mid {
+  margin-left: auto;
+  font-weight: 400;
+}
+.az #pats li > .mid {
+  display: block;
+}
+.az .zall {
+  display: flex;
+  gap: 6px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 9px 8px 5px;
+}
+.az .zall > span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.az #list {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-left: -16px;
+  padding: 0 10px 20px 16px;
+}
+/* the bands of the menu, all in the colour of the analyzer: the other colours of the map already name kinds of patterns */
+.az :is(#list, #pats) h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 12px -10px 6px -16px;
+  padding: 7px 18px 7px 24px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--k-analyzer) 20%, var(--paper));
+  border-top: 1.5px solid color-mix(in srgb, var(--k-analyzer) 60%, var(--paper));
+}
+.az :is(#list, #pats) h2:first-child {
+  margin-top: 0;
+}
+.az #pats h2 .kind {
+  width: 18px;
+  height: 18px;
+}
+.az #list h2 svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--k-analyzer);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.az :is(#list, #pats) h2 .mid {
+  margin-left: auto;
+  font-weight: 400;
+}
+.az .k {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 31px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--paper);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.az .k:hover {
+  background: var(--soft);
+}
+.az .k:focus-visible {
+  outline-offset: -3px;
+}
+.az .k b {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.az .k[aria-checked="false"] b {
+  font-weight: 400;
+}
+.az .k .s {
+  flex: 1 1 0;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.az .k .s:empty {
+  display: none;
+}
+.az .gs {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  flex: none;
+  margin-left: auto;
+}
+.az .gs em {
+  font-style: normal;
+  font-size: 13px;
+  color: var(--muted);
+}
+.az .k .n {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 38px;
+  text-align: right;
+}
+.az .k i {
+  flex: none;
+  width: 32px;
+  height: 19px;
+  border-radius: 10px;
+  background: var(--line);
+  position: relative;
+  transition: background 0.2s;
+}
+.az .k i::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform 0.2s;
+}
+.az .k[aria-checked="true"] i {
+  background: var(--k-pattern);
+}
+.az .k[aria-checked="true"] i::after {
+  transform: translateX(13px);
+}
+.az .ctl {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-top: 4px;
+}
+.az #run {
+  position: relative;
+  flex: none;
+}
+.az #assemble {
+  min-width: 104px;
+  height: 40px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ink);
+  color: var(--paper);
+  cursor: pointer;
+}
+.az #run-how {
+  position: absolute;
+  z-index: 8;
+  left: 0;
+  top: calc(100% + 8px);
+  width: max-content;
+  max-width: min(560px, 80vw);
+  padding: 14px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.3);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.az #run-how:not([hidden]) {
+  display: grid;
+  gap: 10px;
+}
+.az #run-how code {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--hair);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.az #pc {
+  flex: none;
+  width: 76px;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.az .sl {
+  flex: 1;
+}
+.az input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 40px;
+  margin: 0 0 -6px;
+  background: none;
+  cursor: pointer;
+  display: block;
+}
+.az input::-webkit-slider-runnable-track {
+  height: 9px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--ink) var(--v, 0%), var(--hair) var(--v, 0%));
+}
+.az input::-moz-range-track {
+  height: 9px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--ink) var(--v, 0%), var(--hair) var(--v, 0%));
+}
+.az input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 8px solid var(--ink);
+  margin-top: -9.5px;
+}
+.az input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 8px solid var(--ink);
+}
+.az #cu {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 0 14px;
+  height: 24px;
+}
+.az #cu path {
+  fill: color-mix(in srgb, var(--k-pattern) 28%, var(--paper));
+}
+.az .zkey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: 14px;
+}
+.az .zkey span::before {
+  content: "";
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--c);
+}
+.az .zbar {
+  display: flex;
+  height: 11px;
+  gap: 2px;
+  margin: 4px 0 6px;
+}
+.az .zbar i {
+  border-radius: 2px;
+}
+.az #box {
+  position: relative;
+  overflow: hidden;
+}
+.az canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.az #a {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(90px);
+  transition:
+    opacity 0.2s,
+    transform 0.3s,
+    visibility 0s 0.3s;
+  overflow-wrap: anywhere;
+}
+.az #a.open {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.35s 0.3s,
+    transform 0.45s 0.25s cubic-bezier(0.2, 0.7, 0.3, 1),
+    visibility 0s;
+}
+.az canvas:focus {
+  outline: none;
+}
+.az .az-top {
+  flex: none;
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  position: relative;
+  min-height: 148px;
+  padding: 6px 22px 6px 8px;
+}
+.az .az-top > div {
+  max-width: 90ch;
+}
+.az .az-back {
+  flex: none;
+  width: 134px;
+  height: 134px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.az .az-back:hover {
+  box-shadow: 0 0 0 5px var(--az-hit);
+}
+.az #a h2 {
+  font-size: 25px;
+  line-height: 1.2;
+  margin: 0 0 5px;
+}
+.az #a p {
+  margin: 0 0 7px;
+}
+.az .az-top p:last-child {
+  margin: 0;
+}
+.az .az-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 22px 24px 18px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 0 36px;
+  align-content: start;
+}
+.az #a h3 {
+  font-size: 15px;
+  margin: 14px 0 5px;
+}
+.az .az-body section > h3:first-child {
+  margin-top: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .az,
+  .az .lab,
+  .az #a,
+  .az #a.open {
+    transition: none;
+  }
+}
+.az :is(#pats b, .pt strong, .pt li b) .kind {
+  width: 19px;
+  height: 19px;
+  margin-right: 7px;
+  vertical-align: -4px;
+}
+.az .mid {
+  color: var(--muted);
+}
+.az li {
+  border-top: 1px solid var(--hair);
+  padding: 6px 0;
+}
+.az li button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.az li button:hover b {
+  text-decoration: underline;
+}
+.az code {
+  font: 12.5px/1.45 var(--mono);
+}
+.az .pt {
+  border: 2px solid var(--az-p);
+  border-radius: 10px;
+  padding: 9px 13px;
+  margin: 0 0 12px;
+}
+.az .pt.no {
+  border: 2px dashed var(--az-r);
+}
+.az .pt strong {
+  display: block;
+  font-size: 17px;
+}
+.az .pt .known {
+  margin-left: 0;
+  font-size: 17px;
+}
+.az .cr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px 42px;
+  gap: 3px 8px;
+  align-items: center;
+}
+.az .cr i {
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.az .cr span:nth-child(3n) {
+  text-align: right;
+}
+.az #wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--paper) 72%, transparent);
+}
+.az #wait i {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 5px solid var(--hair);
+  border-top-color: var(--ink);
+  animation: azsp 0.8s linear infinite;
+}
+@keyframes azsp {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (max-width: 1180px) {
+  .az {
+    --lab: 340px;
+  }
+  .az .k .s {
+    display: none;
+  }
+}
+@media (max-width: 820px) {
+  .az {
+    display: block;
+    height: auto;
+  }
+  .az .lab {
+    border: 0;
+    padding: 16px 0 0 14px;
+  }
+  .az #logic {
+    display: block;
+  }
+  .az #list,
+  .az #pats {
+    max-height: 280px;
+  }
+  .az .k {
+    min-height: 44px;
+  }
+  .az header {
+    position: sticky;
+    top: var(--head);
+    background: var(--paper);
+    z-index: 3;
+    border-top: 1.5px solid var(--hair);
+    padding: 8px 14px;
+  }
+  .az #box {
+    height: 78vh;
+    min-height: 420px;
+  }
+  .az .az-top {
+    min-height: 108px;
+    gap: 10px;
+    padding-left: 4px;
+    align-items: flex-start;
+  }
+  .az .az-back {
+    width: 92px;
+    height: 92px;
+    margin-top: 4px;
+  }
+  .az #a h2 {
+    font-size: 20px;
+  }
+  .az .az-top p {
+    font-size: 14px;
+  }
+  .az .ctl {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .az .sl {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .az #pc {
+    margin-left: auto;
+  }
+}
+.az .pt .own {
+  margin: 0 0 6px;
+  font-weight: 650;
+}
+.az .pt .own + .mid {
+  margin: 10px 0 2px;
+}
+.az .pt:has(.own) {
+  border-color: var(--az-o);
+}
+.az .pt:has(.own.files) {
+  border-color: var(--az-f);
+}
+.az .src {
+  margin: 22px 0 0;
+}
+.az .src pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.az .pt .own .kind {
+  width: 19px;
+  height: 19px;
+  margin: 0 5px 0 3px;
+  vertical-align: -4px;
+}
+/* orange is a design pattern of .lekalo14, blue a pattern of files, green is what the analyzer finds */
+.az :is(#pats b, .pt strong, .pt li b) .kind.analyzer {
+  color: var(--az-p);
+}
+.az .pt.no strong .kind {
+  color: var(--az-r);
+}
+.az .az-files ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.az .az-files ul ul {
+  margin-left: 7px;
+  padding-left: 14px;
+  border-left: 1.5px solid var(--hair);
+}
+.az .az-files li {
+  border: 0;
+  padding: 0;
+  line-height: 1.75;
+}
+.az .az-files li > a {
+  margin-left: 18px;
+}
+.az .az-files summary {
+  cursor: pointer;
+  list-style: none;
+  padding-left: 18px;
+  position: relative;
+}
+.az .az-files summary::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0.62em;
+  border: 5px solid transparent;
+  border-left-color: var(--muted);
+}
+.az .az-files details[open] > summary::before {
+  transform: rotate(90deg);
+  transform-origin: 2.5px 5px;
+}
+.az .az-files summary i {
+  font-style: normal;
+  color: var(--az-o);
+}
+.az .az-files summary .mid {
+  white-space: nowrap;
+  font-size: 13px;
+  margin-left: 4px;
+}
+.az .az-files details p {
+  margin: 0 0 6px 18px;
+  font-size: 14px;
+}
+.az .az-files {
+  font: 14px/1.75 var(--mono);
+}
+:root[data-theme="dark"] :is(.az, .known) {
+  --az-p: #7fd858;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.az, .known) {
+    --az-p: #7fd858;
+  }
+}
+.az .pt .new {
+  margin: 0 0 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.az #score {
+  position: relative;
+  z-index: 6;
+}
+.az #score > button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 15px/1.4 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.az .bricks {
+  display: inline-flex;
+  gap: 3px;
+}
+.az .bricks i {
+  box-sizing: border-box;
+  width: 11px;
+  height: 17px;
+  border-radius: 2.5px;
+  border: 1.5px solid var(--line);
+}
+/* tens are read at a glance */
+.az .bricks i:nth-child(10n + 11) {
+  margin-left: 7px;
+}
+/* one colour for all of them, by the points: red at none, yellow in the middle, green at all */
+.az .bricks {
+  --brick: oklch(calc(0.56 + min(var(--h) - 25, 60) * 0.0028) 0.2 var(--h));
+}
+.az .bricks i.on {
+  background: var(--brick);
+  border-color: var(--brick);
+}
+:root[data-theme="dark"] .az .bricks {
+  --brick: oklch(calc(0.62 + min(var(--h) - 25, 60) * 0.0028) 0.22 var(--h));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .az .bricks {
+    --brick: oklch(calc(0.62 + min(var(--h) - 25, 60) * 0.0028) 0.22 var(--h));
+  }
+}
+.az #score-why {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  width: min(760px, 100%);
+  max-height: min(66vh, 640px);
+  overflow: auto;
+  padding: 14px 18px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.3);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.15s 0.1s,
+    visibility 0s 0.25s;
+  overflow-wrap: anywhere;
+}
+.az #score:is(:hover, .open) #score-why {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.15s 0.12s;
+}
+.az #score-why section {
+  padding: 10px 0;
+  border-top: 1.5px solid var(--hair);
+}
+.az #score-why h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+  font-size: 16px;
+}
+/* the points of a rule: red at none, orange, yellow, green at all three */
+.az #score-why h3 span {
+  --point: oklch(0.47 0.13 var(--h));
+  flex: none;
+  align-self: flex-start;
+  padding: 1px 10px;
+  border-radius: 7px;
+  color: var(--point);
+  background: color-mix(in srgb, var(--point) 20%, var(--paper));
+  font-size: 15px;
+  font-weight: 600;
+}
+:root[data-theme="dark"] .az #score-why h3 span {
+  --point: oklch(0.8 0.16 var(--h));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .az #score-why h3 span {
+    --point: oklch(0.8 0.16 var(--h));
+  }
+}
+.az #score-why p {
+  margin: 0 0 4px;
+}
+.az #score-why ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.az #score-why .gain {
+  color: var(--az-p);
+  margin-left: 4px;
+}
+.az #score-why li {
+  padding: 1px 0;
+  border: 0;
+}
+.az #score-why section:has(> p.mid) {
+  padding: 5px 0;
+}
+.az #score-why section > p.mid {
+  display: none;
+}
+@media (max-width: 480px) {
+  .az .bricks {
+    gap: 2px;
+  }
+  .az .bricks i {
+    width: 8.5px;
+  }
+}
+/* the files of today and the files the found pattern would have */
+.az .switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.az .switch h3 {
+  margin: 0;
+}
+.az .switch div {
+  display: flex;
+  border: 1.5px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.az .switch button {
+  padding: 6px 14px;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  cursor: pointer;
+}
+.az .switch button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.az .proposed li {
+  padding: 2px 0;
+}
+.az .proposed li > a {
+  margin-left: 0;
+}
+.az :is(.az-files em, .proposed .mid) {
+  font-family: var(--sans);
+  font-size: 13px;
+}
+.az .az-files em {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--az-p) 20%, var(--paper));
+  font-style: normal;
+  white-space: nowrap;
+}
+.az .proposed :is(.new, .moved) {
+  color: var(--az-p);
+}
+.az .col h4 {
+  display: flex;
+  align-items: center;
+  margin: 14px 0 6px;
+  font-size: 14px;
+}
+.az .col h4 .kind {
+  width: 19px;
+  height: 19px;
+  margin-right: 7px;
+  color: var(--az-p);
+}
+.az .col h4 .mid {
+  margin-left: 8px;
+  font-weight: 400;
+}
+/* outside the analyzer: the known pattern named in the head of a design pattern */
+.known .kind.analyzer {
+  width: 20px;
+  height: 20px;
+  margin-right: 7px;
+  vertical-align: -3px;
+  color: var(--az-p);
+}
+.az .az-files .is {
+  white-space: nowrap;
+}

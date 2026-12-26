@@ -82,7 +82,7 @@ def read_yaml(path: Path, name: str | None = None):
         return None, [Error(label, error.line, "yaml", error.expected, error.fix)]
     value, error = _parse_text(path, text, label)
     if error is not None or not isinstance(value, (dict, type(None))):
-        # Only a file that cannot be read is searched for a slip: a file YAML accepts is never blamed.
+        # Comment slips are checked before YAML; other slips only when YAML cannot read.
         for error in _slip_scan(path, text, _SLIPS):
             return None, [Error(label, error.line, "yaml", error.expected, error.fix)]
     return (value, []) if error is None else (None, [error])
@@ -218,6 +218,10 @@ def _parse_events(events):
         if isinstance(event, (yaml.DocumentEndEvent, yaml.StreamEndEvent)):
             break
         value, _iterator = _build(event, iterator)
+        second = next((one for one in iterator if isinstance(one, yaml.DocumentStartEvent)), None)
+        if second is not None:
+            raise YamlError(second.start_mark.line + 1, "one description in a file",
+                            "remove the line ---, or move what follows it to a file of its own")
         return value
     return None
 

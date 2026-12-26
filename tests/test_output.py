@@ -2,8 +2,9 @@
 import re
 import subprocess
 
-from lekalo14 import cli, ratchet
+from lekalo14 import ratchet
 from lekalo14.cli import main
+from lekalo14.commands.check_report import _to_fix
 from lekalo14.ratchet import ratchet_result
 from lekalo14.report import check_outcome
 
@@ -382,7 +383,7 @@ def test_golden_file_error_with_base_is_whole_output(tmp_path, monkeypatch, caps
     error = next(item for item in outcome.errors if item.file == "settings.ini")
     assert ratchet.repair(error, outcome.config) == (
         'settings.ini:2  remove this line: "*password*" is forbidden (pattern settings)')
-    fix = "\n".join(cli._to_fix(outcome.errors, outcome.config, None, False))
+    fix = "\n".join(_to_fix(outcome.errors, outcome.config, None, False))
     assert "         Fix the file:" in fix
     assert ("         The rule, .lekalo14/patterns.yaml:\n"
             "           settings:\n"

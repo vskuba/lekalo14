@@ -120,15 +120,20 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
                          gitlinks or [])
     if only:
         errors = [f for f in errors if f.category == only]
+    return _finish_check(root, base, config, names, cache, errors, profile,
+                         changed, stats, phase1_start, phase1_end, isolation_note)
+
+
+def _finish_check(root, base, config, names, cache, errors, profile, changed,
+                  stats, phase1_start, phase1_end, isolation_note) -> Outcome:
+    """Apply the ratchet, lock and filters, and return the final outcome."""
     warnings_out: list[str] = []
-    from .ratchet import (consent_matches, consent_value, list_checks, ratchet_result,
-                          unreadable_warning, warning_text)
+    from .ratchet import consent_matches, consent_value, list_checks, ratchet_result, unreadable_warning, warning_text
     result = ratchet_result(root, base, config=config, names=names, cache=cache)
     if isolation_note is not None and isolation_note not in result.notes:
         result.notes.append(isolation_note)
     if result.after == 0:
-        result.after = len(list_checks(
-            config, names, without_content=_contentless_paths(root, names, cache)))
+        result.after = len(list_checks(config, names, without_content=_contentless_paths(root, names, cache)))
     if result.ref is None and base is not None:
         result.ref = base
     ratchet_errors = result.errors
@@ -192,8 +197,7 @@ def _needs_isolation(root: Path, config: Config) -> bool:
 def _isolation_state(status) -> tuple[bool, str]:
     """Read ok and reason from a bool, a tuple or IsolationStatus."""
     if isinstance(status, tuple):
-        reason = status[1] if len(status) > 1 else ""
-        return bool(status[0]), str(reason)
+        return bool(status[0]), str(status[1] if len(status) > 1 else "")
     reason = getattr(status, "reason", "") if not isinstance(status, bool) else ""
     return bool(status), str(reason)
 
@@ -206,8 +210,7 @@ def _deploy_watch_note(config) -> str | None:
                 continue
             if re.search(r"\blekalo14 check\b", req["gap"].raw):
                 return None
-    return ("no pattern watches the file that starts lekalo14; an example stands "
-            "at the end of .lekalo14/patterns.yaml")
+    return "no pattern watches the file that starts lekalo14; an example stands at the end of .lekalo14/patterns.yaml"
 
 
 def _changed_only(root: Path, errors: list[Error]) -> list[Error]:
@@ -266,27 +269,38 @@ def _report_own(root: Path, names: list[str], config: Config, profile: str,
                 cache: Cache, stats: Stats | None = None,
                 expected: list[str] | None = None,
                 gitlinks: list[str] | None = None) -> list[Error]:
-    """Ownership, requirements, exceptions and debt for every file."""
+    """Ownership, kinds, design errors, requirements, exceptions and debt for every file."""
+    errors, infos, asked = standing_errors(root, names, config, cache, gitlinks)
+    errors.extend(_judged_mismatch(names if expected is None else expected, infos, config))
+    if stats is not None:
+        stats.files = len(infos)
+        stats.patterns = len({name for info in infos for name, _captures in info.matches if not config.patterns.get(name, {}).get("builtin")})
+        stats.validators = len(asked)
+    errors = _apply_exceptions(errors, config)
+    return _apply_debt(errors, config, profile)
+
+
+def standing_errors(root: Path, names: list[str], config: Config, cache: Cache | None = None,
+                    gitlinks: list[str] | None = None) -> tuple[list[Error], list[FileInfo], list]:
+    """Every error of the files before exceptions and debt; `--pay` keeps the debt of each of them."""
     from .design import design_errors, kind_errors
     from .judge import judge_requirements
-    infos, own_errors = assign(root, names, config, cache, gitlinks or [])
-    for error in own_errors:
+    infos, errors = assign(root, names, config, cache, gitlinks or [])
+    for error in errors:
         error.category = "files"
-    own_errors.extend(_judged_mismatch(
-        names if expected is None else expected, infos, config))
     req_errors, _hits, asked = judge_requirements(root, infos, config, cache)
     for error in req_errors:
         if error.category != "patterns":
             error.category = "structure"
-    if stats is not None:
-        stats.files = len(infos)
-        stats.patterns = len({name for info in infos for name, _captures in info.matches
-                              if not config.patterns.get(name, {}).get("builtin")})
-        stats.validators = len(asked)
-    errors = own_errors + req_errors + list(config.todo_errors)
-    errors += kind_errors(config) + design_errors(infos, config)
-    errors = _apply_exceptions(errors, config)
-    return _apply_debt(errors, config, profile)
+    errors += req_errors + list(config.todo_errors) + kind_errors(config) + design_errors(infos, config)
+    return errors, infos, asked
+
+
+def debt_standing(root: Path, names: list[str], config: Config,
+                  gitlinks: list[str] | None = None) -> set[tuple[str, str, str]]:
+    """The debt entries whose error is still there: exactly those the next check forgives."""
+    errors, _infos, _asked = standing_errors(root, names, config, None, gitlinks)
+    return _debt_used(_apply_exceptions(errors, config), config)
 
 
 def _judged_mismatch(names: list[str], infos: list[FileInfo],
@@ -393,16 +407,8 @@ def error_value(error: Error) -> str:
 
 def _apply_debt(errors: list[Error], config: Config, profile: str) -> list[Error]:
     """Old debt forgives the exact error it names; a paid entry stays as an error."""
-    kept: list[Error] = []
-    used: set[tuple[str, str, str]] = set()
-    for error in errors:
-        name, entry = _error_entry(config.debt.get(error.file, {}), error.name)
-        if not error.system and entry is not None \
-                and entry[0] == error_value(error):
-            used.add((error.file, name, error_value(error)))
-            if profile == "soft":
-                continue
-        kept.append(error)
+    used = _debt_used(errors, config)
+    kept = [error for error in errors if profile != "soft" or not _debt_used([error], config)]
     for file, entries in config.debt.items():
         if file.startswith(".lekalo14/"):
             continue
@@ -412,6 +418,16 @@ def _apply_debt(errors: list[Error], config: Config, profile: str) -> list[Error
                                   f"the error {value!r} is paid",
                                   "run lekalo14 check --pay"))
     return kept
+
+
+def _debt_used(errors: list[Error], config: Config) -> set[tuple[str, str, str]]:
+    """The debt entries that name one of these errors exactly."""
+    used: set[tuple[str, str, str]] = set()
+    for error in errors:
+        name, entry = _error_entry(config.debt.get(error.file, {}), error.name)
+        if not error.system and entry is not None and entry[0] == error_value(error):
+            used.add((error.file, name, error_value(error)))
+    return used
 
 
 def _child_dead() -> Error:

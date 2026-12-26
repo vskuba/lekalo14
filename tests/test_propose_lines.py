@@ -1,5 +1,6 @@
 """What lines a pattern needs from the text of its files."""
-from lekalo14.propose_lines import propose_lines, propose_model
+from lekalo14.drafts import propose_model
+from lekalo14.drafts.sources import propose_lines
 
 
 def test_free_patterns_under_one_parent_become_one(tmp_path):

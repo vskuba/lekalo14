@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 610" width="360" height="610" role="img" aria-label="Your files sender, template and webhook, the line kind: adapter in the middle, and the known pattern Adapter: turns one interface into the one the caller expects, from GoF, at the right.">
+<text x="180" y="32" text-anchor="middle" xml:space="preserve" style="font:700 22px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Every design pattern names</text>
+<text x="180" y="67" text-anchor="middle" xml:space="preserve" style="font:700 22px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">the known pattern it follows</text>
+<text x="180" y="99" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">The name comes from the books.</text>
+<rect x="18" y="108" width="324" height="176" rx="14" style="fill:#1D2538;stroke:#7484A5;stroke-width:1.5;"/>
+<text x="34" y="136" text-anchor="start" xml:space="preserve" style="font:700 17px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Your files</text>
+<rect x="34" y="148" width="292" height="34" rx="8" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.2;"/>
+<g transform="translate(42 154) scale(0.78)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="72" y="170" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">sender.py</text>
+<rect x="34" y="188" width="292" height="34" rx="8" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.2;"/>
+<g transform="translate(42 194) scale(0.78)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="72" y="210" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">template.py</text>
+<rect x="34" y="228" width="292" height="34" rx="8" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.2;"/>
+<g transform="translate(42 234) scale(0.78)" style="fill:none;stroke:#EDF1F9;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><path d="M13.500 3H7a2.500 2.500 0 0 0-2.500 2.500v13A2.500 2.500 0 0 0 7 21h10a2.500 2.500 0 0 0 2.500-2.500V9zM13.500 3v6h6"/></g>
+<text x="72" y="250" text-anchor="start" xml:space="preserve" style="font:700 14.5px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#EDF1F9">webhook.py</text>
+<rect x="18" y="306" width="324" height="74" rx="14" style="fill:#3D3120;stroke:#F2BD55;stroke-width:2;"/>
+<text x="34" y="330" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">what you write</text>
+<text x="34" y="358" text-anchor="start" xml:space="preserve" style="font:700 18px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#F2BD55">kind: adapter</text>
+<path d="M180 284L180 302" style="fill:none;stroke:#EDF1F9;stroke-width:2.0;stroke-linecap:round"/>
+<path d="M-8 -5.5L0 0L-8 5.5" transform="translate(180 302) rotate(90)" style="fill:none;stroke:#EDF1F9;stroke-width:2.0;stroke-linecap:round;stroke-linejoin:round"/>
+<path d="M180 380L180 398" style="fill:none;stroke:#EDF1F9;stroke-width:2.0;stroke-linecap:round"/>
+<path d="M-8 -5.5L0 0L-8 5.5" transform="translate(180 398) rotate(90)" style="fill:none;stroke:#EDF1F9;stroke-width:2.0;stroke-linecap:round;stroke-linejoin:round"/>
+<rect x="18" y="402" width="324" height="180" rx="14" style="fill:#1D2538;stroke:#7484A5;stroke-width:1.5;"/>
+<text x="34" y="430" text-anchor="start" xml:space="preserve" style="font:700 17px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">A known pattern</text>
+<text x="34" y="462" text-anchor="start" xml:space="preserve" style="font:700 20px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Adapter:</text>
+<text x="34" y="486" text-anchor="start" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">turns one interface into the one</text>
+<text x="34" y="508" text-anchor="start" xml:space="preserve" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">the caller expects</text>
+<rect x="34" y="524" width="64" height="28" rx="14" style="fill:#3D3120;stroke:#F2BD55;stroke-width:1.5;"/>
+<text x="66" y="543" text-anchor="middle" xml:space="preserve" style="font:700 14px 'SF Mono',Consolas,'Ubuntu Mono','DejaVu Sans Mono',Menlo,monospace;fill:#F2BD55">GoF</text>
+</svg>

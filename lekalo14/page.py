@@ -28,9 +28,9 @@ BAD_MAX = 1500
 def page_write(root, config, infos) -> Path:
     """Write the page beside the patterns, over the former one, and keep it out of git."""
     data = json.dumps(_page_data(root, config, infos), ensure_ascii=False, separators=(",", ":"))
-    title = root.name.replace("&", "&amp;").replace("<", "&lt;")
     template = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
-    before, after = template.replace("__TITLE__", title).split("__DATA__")
+    before, after = template.split("__DATA__")
+    before = before.replace("__TITLE__", root.name.replace("&", "&amp;").replace("<", "&lt;"))
     try:
         files_file_write(root, ".lekalo14/.gitignore", "map.html\n.gitignore\n")
     except FileExistsError:

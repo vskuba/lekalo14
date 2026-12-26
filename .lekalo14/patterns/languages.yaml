@@ -1,0 +1,36 @@
+# The rules of the scanned languages: one language is one file.
+# A new language is a new file here with LANGUAGE, one word in the import of
+# the list and one word in LANGUAGES; the common ways stay in base and parts.
+scanned_languages:
+  description: The list of scanned languages, in the order of the table
+  files: "lekalo14/languages/__init__.py"
+  code:
+    contain: ["from . import (*", "LANGUAGES = (*", "UNKNOWN = *"]
+  validators: [one_statement, public_docstrings]
+
+scanned_language_base:
+  description: The language strategy with the common answers
+  files: "lekalo14/languages/base.py"
+  code:
+    contain: ["class Language*", "def take_apart(*", "def markers(*", "def heredoc(*"]
+    not_contain: ["from . import*", "from .. import*"]
+  validators: [one_statement, public_docstrings]
+
+scanned_language_parts:
+  description: The common algorithm every language shares
+  files: "lekalo14/languages/parts.py"
+  code:
+    contain: ["class CannotTakeApart*", "class Places*", "class Span*",
+              "def assemble(*", "def scan(*", "def find_close(*"]
+    not_contain: ["from .base import*", "from . import*"]
+  validators: [one_statement, public_docstrings]
+
+scanned_language:
+  description: One scanned language, its data and its own ways
+  files: "lekalo14/languages/{language}.py"
+  except: ["lekalo14/languages/__init__.py", "lekalo14/languages/base.py",
+           "lekalo14/languages/parts.py"]
+  code:
+    contain: "LANGUAGE = *"
+    not_contain: ["from ..scanner import*", "from . import*", "from .{language} import*"]
+  validators: [one_statement, public_docstrings]

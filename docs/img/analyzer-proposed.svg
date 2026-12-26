@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 424" width="880" height="424" role="img" aria-label="The analyzer found the pattern Strategy in the file shop/delivery.py, which holds every way to deliver. Now: one file. Proposed: delivery.py with the roles Context and Strategy, and the folder carrier/ with courier.py, pickup.py and post.py, each a ConcreteStrategy, and a place for the next one.">
+<text x="440" y="30" text-anchor="middle" xml:space="preserve" style="font:700 20px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">The analyzer finds a pattern and shows its files</text>
+<text x="440" y="56" text-anchor="middle" xml:space="preserve" style="font:400 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">One file knows every way to deliver. It could be one file for each way.</text>
+<rect x="28" y="84" width="300" height="318" rx="14" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.5"/>
+<circle cx="178" cy="162" r="58" style="fill:#2B4236;stroke:#7FD858;stroke-width:4"/>
+<text x="178" y="160" text-anchor="middle" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Delivery</text>
+<text x="178" y="179" text-anchor="middle" xml:space="preserve" style="font:700 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#7FD858">Strategy</text>
+<rect x="46" y="246" width="264" height="134" rx="10" style="fill:none;stroke:#7FD858;stroke-width:2"/>
+<text x="60" y="270" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">Found by the analyzer</text>
+<circle cx="66" cy="288" r="3.4" style="fill:#7FD858"/>
+<circle cx="75" cy="289" r="2.7" style="fill:#7FD858"/>
+<circle cx="71" cy="297" r="5" style="fill:#7FD858"/>
+<circle cx="63" cy="297" r="2" style="fill:#7FD858"/>
+<text x="84" y="298" text-anchor="start" xml:space="preserve" style="font:700 17px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Strategy</text>
+<text x="60" y="321" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">several ways to do one thing</text>
+<text x="60" y="344" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">3 classes stand behind the table</text>
+<text x="60" y="363" text-anchor="start" xml:space="preserve" style="font:400 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">CARRIERS, one is taken by its key</text>
+<rect x="348" y="84" width="504" height="318" rx="14" style="fill:#2A3450;stroke:#7484A5;stroke-width:1.5"/>
+<text x="368" y="112" text-anchor="start" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">Now</text>
+<text x="368" y="140" text-anchor="start" xml:space="preserve" style="font:700 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">shop/</text>
+<path d="M374 148V164H388" style="stroke:#7484A5;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round"/>
+<text x="394" y="169" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">delivery.py</text>
+<text x="500" y="169" text-anchor="start" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">Carrier, Post, Courier, Pickup, CARRIERS</text>
+<path d="M368 190H832" style="stroke:#7484A5;stroke-width:1;fill:none;stroke-linecap:round;stroke-linejoin:round"/>
+<text x="368" y="217" text-anchor="start" xml:space="preserve" style="font:700 15px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#7FD858">Proposed</text>
+<text x="368" y="243" text-anchor="start" xml:space="preserve" style="font:700 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">shop/</text>
+<path d="M374 251V295H388M374 267H388" style="stroke:#7484A5;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round"/>
+<text x="394" y="272" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">delivery.py</text>
+<text x="494.95" y="272" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">-</text>
+<rect x="507.95" y="257" width="65.7" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="540.8" y="272" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Context</text>
+<text x="581.65" y="272" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">-</text>
+<rect x="594.65" y="257" width="72.8" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="631.05" y="272" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">Strategy</text>
+<text x="394" y="300" text-anchor="start" xml:space="preserve" style="font:700 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#EDF1F9">carrier/</text>
+<path d="M400 308V372H414M400 324H414M400 348H414" style="stroke:#7484A5;stroke-width:1.5;fill:none;stroke-linecap:round;stroke-linejoin:round"/>
+<text x="420" y="329" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#7FD858">courier.py</text>
+<text x="512.5" y="329" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">-</text>
+<rect x="525.5" y="314" width="129.6" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="590.3" y="329" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">ConcreteStrategy</text>
+<text x="420" y="353" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#7FD858">pickup.py</text>
+<text x="504.05" y="353" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">-</text>
+<rect x="517.05" y="338" width="129.6" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="581.85" y="353" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">ConcreteStrategy</text>
+<text x="420" y="377" text-anchor="start" xml:space="preserve" style="font:400 14px ui-monospace,'DejaVu Sans Mono','Noto Sans Mono',Menlo,Consolas,monospace;fill:#7FD858">post.py</text>
+<text x="487.15" y="377" text-anchor="start" xml:space="preserve" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">-</text>
+<rect x="500.15" y="362" width="129.6" height="21" rx="6" style="fill:#31493C;stroke:none;stroke-width:0"/>
+<text x="564.95" y="377" text-anchor="middle" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#EDF1F9">ConcreteStrategy</text>
+<text x="676" y="353" text-anchor="start" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">and a place for</text>
+<text x="676" y="371" text-anchor="start" xml:space="preserve" style="font:400 13px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#B0BBD1">the next one</text>
+</svg>

@@ -38,3 +38,7 @@ release:
   anywhere:
     contain: ["environment: pypi", "needs: [build, test, isolation-arm]"]
     not_contain: ["*password*", "*secrets.*"]
+
+screenshot:
+  description: A picture of the real page, taken from lekalo14 itself
+  files: "docs/img/{name}.png"

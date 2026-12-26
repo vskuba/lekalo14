@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 1144" width="360" height="1144" role="img" aria-label="Design Pattern Analyzer, the same code at three places of the slider. At 0 percent every dot is one small action: a condition, a loop, a call outside. At 35 percent alike actions have joined into methods and tasks. At 70 percent they are whole parts: Payment service, an Adapter; Order storage, a Repository; Discount rules, a Strategy; Order news, an Observer; and one grey part without a pattern.">
+<text x="180" y="30" text-anchor="middle" style="font:700 18px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">Which patterns are already there?</text>
+<text x="180" y="54" text-anchor="middle" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#4C5A75">Move the slider: actions join into tasks,</text>
+<text x="180" y="74" text-anchor="middle" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#4C5A75">tasks into parts with a name.</text>
+<rect x="28" y="92" width="304" height="314" rx="14" style="fill:#DDE4EC;stroke:#8492AB;stroke-width:1.5"/>
+<circle cx="97.4" cy="180.0" r="4.4" style="fill:#1D63C4"/>
+<circle cx="161.4" cy="160.8" r="3.5" style="fill:#1D63C4"/>
+<circle cx="142.6" cy="183.7" r="3.6" style="fill:#1D63C4"/>
+<circle cx="138.8" cy="163.7" r="4.6" style="fill:#1D63C4"/>
+<circle cx="90.1" cy="148.2" r="4.9" style="fill:#1D63C4"/>
+<circle cx="122.3" cy="150.4" r="4.7" style="fill:#1D63C4"/>
+<circle cx="132.7" cy="146.0" r="4.2" style="fill:#1D63C4"/>
+<circle cx="142.3" cy="151.1" r="4.4" style="fill:#1D63C4"/>
+<circle cx="99.2" cy="161.8" r="3.1" style="fill:#1D63C4"/>
+<circle cx="104.2" cy="207.8" r="3.8" style="fill:#1D63C4"/>
+<circle cx="160.6" cy="171.0" r="4.3" style="fill:#1D63C4"/>
+<circle cx="151.9" cy="185.0" r="3.2" style="fill:#1D63C4"/>
+<circle cx="131.8" cy="181.8" r="3.3" style="fill:#1D63C4"/>
+<circle cx="98.5" cy="199.2" r="4.1" style="fill:#1D63C4"/>
+<circle cx="104.5" cy="171.4" r="3.4" style="fill:#1D63C4"/>
+<circle cx="147.4" cy="171.8" r="3.2" style="fill:#1D63C4"/>
+<circle cx="148.6" cy="142.9" r="3.6" style="fill:#1D63C4"/>
+<circle cx="91.6" cy="192.6" r="3.2" style="fill:#1D63C4"/>
+<circle cx="124.3" cy="139.5" r="4.0" style="fill:#1D63C4"/>
+<circle cx="138.4" cy="174.7" r="3.9" style="fill:#1D63C4"/>
+<circle cx="127.6" cy="171.2" r="4.2" style="fill:#1D63C4"/>
+<circle cx="95.3" cy="170.0" r="3.5" style="fill:#1D63C4"/>
+<circle cx="151.4" cy="202.6" r="3.1" style="fill:#1D63C4"/>
+<circle cx="104.5" cy="190.4" r="4.2" style="fill:#1D63C4"/>
+<circle cx="86.1" cy="183.4" r="5.0" style="fill:#1D63C4"/>
+<circle cx="121.0" cy="162.6" r="4.2" style="fill:#1D63C4"/>
+<circle cx="157.7" cy="148.8" r="3.6" style="fill:#1D63C4"/>
+<circle cx="108.2" cy="180.5" r="4.0" style="fill:#1D63C4"/>
+<circle cx="111.1" cy="165.5" r="3.0" style="fill:#1D63C4"/>
+<circle cx="116.0" cy="208.2" r="4.2" style="fill:#1D63C4"/>
+<circle cx="110.5" cy="199.4" r="3.7" style="fill:#1D63C4"/>
+<circle cx="108.7" cy="139.6" r="3.3" style="fill:#1D63C4"/>
+<circle cx="101.7" cy="151.7" r="4.8" style="fill:#1D63C4"/>
+<circle cx="112.4" cy="155.9" r="4.3" style="fill:#1D63C4"/>
+<circle cx="151.3" cy="158.1" r="4.6" style="fill:#1D63C4"/>
+<circle cx="236.8" cy="161.1" r="4.2" style="fill:#1D63C4"/>
+<circle cx="266.2" cy="178.7" r="4.1" style="fill:#1D63C4"/>
+<circle cx="260.4" cy="153.9" r="3.8" style="fill:#1D63C4"/>
+<circle cx="269.4" cy="159.9" r="4.6" style="fill:#1D63C4"/>
+<circle cx="228.3" cy="186.9" r="4.3" style="fill:#1D63C4"/>
+<circle cx="217.6" cy="187.3" r="4.0" style="fill:#1D63C4"/>
+<circle cx="230.5" cy="144.1" r="3.2" style="fill:#1D63C4"/>
+<circle cx="223.2" cy="173.0" r="3.3" style="fill:#1D63C4"/>
+<circle cx="224.0" cy="156.2" r="4.1" style="fill:#1D63C4"/>
+<circle cx="231.5" cy="177.2" r="3.5" style="fill:#1D63C4"/>
+<circle cx="235.4" cy="151.4" r="3.2" style="fill:#1D63C4"/>
+<circle cx="222.2" cy="138.2" r="4.5" style="fill:#1D63C4"/>
+<circle cx="219.1" cy="164.9" r="3.4" style="fill:#1D63C4"/>
+<circle cx="249.4" cy="168.4" r="3.7" style="fill:#1D63C4"/>
+<circle cx="262.5" cy="168.7" r="4.2" style="fill:#1D63C4"/>
+<circle cx="213.9" cy="154.6" r="3.5" style="fill:#1D63C4"/>
+<circle cx="244.8" cy="184.3" r="4.8" style="fill:#1D63C4"/>
+<circle cx="211.7" cy="172.9" r="5.0" style="fill:#1D63C4"/>
+<circle cx="242.4" cy="136.8" r="4.8" style="fill:#1D63C4"/>
+<circle cx="237.5" cy="193.9" r="4.9" style="fill:#1D63C4"/>
+<circle cx="258.9" cy="184.9" r="3.1" style="fill:#1D63C4"/>
+<circle cx="255.0" cy="146.2" r="3.2" style="fill:#1D63C4"/>
+<circle cx="230.5" cy="168.4" r="3.0" style="fill:#1D63C4"/>
+<circle cx="240.8" cy="173.8" r="4.0" style="fill:#1D63C4"/>
+<circle cx="115.4" cy="269.4" r="5.1" style="fill:#1D63C4"/>
+<circle cx="102.4" cy="295.0" r="4.4" style="fill:#1D63C4"/>
+<circle cx="87.9" cy="313.5" r="3.5" style="fill:#1D63C4"/>
+<circle cx="146.2" cy="308.7" r="4.9" style="fill:#1D63C4"/>
+<circle cx="147.3" cy="271.2" r="3.9" style="fill:#1D63C4"/>
+<circle cx="109.1" cy="309.1" r="3.0" style="fill:#1D63C4"/>
+<circle cx="99.0" cy="310.6" r="4.7" style="fill:#1D63C4"/>
+<circle cx="129.9" cy="311.0" r="4.1" style="fill:#1D63C4"/>
+<circle cx="134.5" cy="287.2" r="4.9" style="fill:#1D63C4"/>
+<circle cx="91.3" cy="281.5" r="4.2" style="fill:#1D63C4"/>
+<circle cx="122.4" cy="279.0" r="4.4" style="fill:#1D63C4"/>
+<circle cx="150.6" cy="281.7" r="3.4" style="fill:#1D63C4"/>
+<circle cx="90.4" cy="303.6" r="4.0" style="fill:#1D63C4"/>
+<circle cx="111.2" cy="282.5" r="3.2" style="fill:#1D63C4"/>
+<circle cx="102.2" cy="267.0" r="3.5" style="fill:#1D63C4"/>
+<circle cx="138.6" cy="258.9" r="3.1" style="fill:#1D63C4"/>
+<circle cx="145.0" cy="289.1" r="3.0" style="fill:#1D63C4"/>
+<circle cx="120.3" cy="301.5" r="4.4" style="fill:#1D63C4"/>
+<circle cx="141.7" cy="279.2" r="3.4" style="fill:#1D63C4"/>
+<circle cx="131.1" cy="298.5" r="4.5" style="fill:#1D63C4"/>
+<circle cx="101.5" cy="277.4" r="4.5" style="fill:#1D63C4"/>
+<circle cx="112.7" cy="292.0" r="4.0" style="fill:#1D63C4"/>
+<circle cx="137.4" cy="268.4" r="4.0" style="fill:#1D63C4"/>
+<circle cx="132.3" cy="276.7" r="3.3" style="fill:#1D63C4"/>
+<circle cx="211.9" cy="232.1" r="4.8" style="fill:#1D63C4"/>
+<circle cx="198.1" cy="270.2" r="4.1" style="fill:#1D63C4"/>
+<circle cx="192.7" cy="248.6" r="4.4" style="fill:#1D63C4"/>
+<circle cx="209.7" cy="257.6" r="3.8" style="fill:#1D63C4"/>
+<circle cx="231.7" cy="234.8" r="4.7" style="fill:#1D63C4"/>
+<circle cx="181.3" cy="249.9" r="3.1" style="fill:#1D63C4"/>
+<circle cx="186.8" cy="258.8" r="4.9" style="fill:#1D63C4"/>
+<circle cx="201.5" cy="242.3" r="4.0" style="fill:#1D63C4"/>
+<circle cx="211.6" cy="243.1" r="3.7" style="fill:#1D63C4"/>
+<circle cx="226.7" cy="255.0" r="3.7" style="fill:#1D63C4"/>
+<circle cx="223.6" cy="274.6" r="3.9" style="fill:#1D63C4"/>
+<circle cx="182.8" cy="239.6" r="4.9" style="fill:#1D63C4"/>
+<circle cx="193.5" cy="234.2" r="4.7" style="fill:#1D63C4"/>
+<circle cx="188.1" cy="269.4" r="3.4" style="fill:#1D63C4"/>
+<circle cx="201.0" cy="254.2" r="3.2" style="fill:#1D63C4"/>
+<circle cx="222.1" cy="245.3" r="4.6" style="fill:#1D63C4"/>
+<circle cx="222.7" cy="227.1" r="4.7" style="fill:#1D63C4"/>
+<circle cx="281.4" cy="297.2" r="4.2" style="fill:#7A879E"/>
+<circle cx="257.3" cy="313.4" r="4.6" style="fill:#7A879E"/>
+<circle cx="267.3" cy="311.0" r="3.2" style="fill:#7A879E"/>
+<circle cx="281.5" cy="315.6" r="4.8" style="fill:#7A879E"/>
+<circle cx="250.8" cy="321.2" r="3.1" style="fill:#7A879E"/>
+<circle cx="270.4" cy="300.9" r="4.9" style="fill:#7A879E"/>
+<circle cx="249.2" cy="306.0" r="4.0" style="fill:#7A879E"/>
+<circle cx="262.7" cy="291.5" r="4.4" style="fill:#7A879E"/>
+<circle cx="288.9" cy="306.0" r="4.9" style="fill:#7A879E"/>
+<circle cx="259.3" cy="302.1" r="3.9" style="fill:#7A879E"/>
+<path d="M46 364H314" style="stroke:#8492AB;stroke-width:5;stroke-linecap:round"/>
+<circle cx="46.0" cy="364.0" r="8.0" style="fill:#DDE4EC;stroke:#1D2947;stroke-width:5"/>
+<text x="40" y="393" text-anchor="start" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">0 %</text>
+<text x="320" y="393" text-anchor="end" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#4C5A75">small actions</text>
+<rect x="28" y="438" width="304" height="314" rx="14" style="fill:#DDE4EC;stroke:#8492AB;stroke-width:1.5"/>
+<circle cx="165.3" cy="512.6" r="18.4" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="80.8" cy="521.8" r="12.7" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="91.5" cy="491.9" r="14.8" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="128.8" cy="485.7" r="19.7" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="154.5" cy="548.2" r="16.5" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="97.7" cy="548.4" r="16.4" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="126.0" cy="525.4" r="17.7" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="264.9" cy="523.5" r="17.6" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="220.4" cy="532.5" r="14.5" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="259.9" cy="491.7" r="12.2" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="231.1" cy="477.0" r="17.7" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="207.3" cy="503.2" r="15.2" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="84.8" cy="630.3" r="12.3" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="100.0" cy="603.6" r="16.0" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="139.2" cy="643.0" r="17.2" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="136.1" cy="605.7" r="17.7" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="104.8" cy="654.4" r="16.6" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="183.6" cy="612.4" r="11.6" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="208.8" cy="618.1" r="11.8" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="195.3" cy="573.8" r="14.6" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:2.2"/>
+<circle cx="262.7" cy="657.7" r="10.2" style="fill:#E9EDF2;stroke:#7A879E;stroke-width:2.2"/>
+<circle cx="285.2" cy="666.8" r="11.7" style="fill:#E9EDF2;stroke:#7A879E;stroke-width:2.2"/>
+<circle cx="266.3" cy="679.2" r="8.5" style="fill:#E9EDF2;stroke:#7A879E;stroke-width:2.2"/>
+<path d="M46 710H314" style="stroke:#8492AB;stroke-width:5;stroke-linecap:round"/>
+<path d="M46 710H139.8" style="stroke:#1D2947;stroke-width:5;stroke-linecap:round"/>
+<circle cx="139.8" cy="710.0" r="8.0" style="fill:#DDE4EC;stroke:#1D2947;stroke-width:5"/>
+<text x="40" y="739" text-anchor="start" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">35 %</text>
+<text x="320" y="739" text-anchor="end" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#4C5A75">tasks</text>
+<rect x="28" y="784" width="304" height="314" rx="14" style="fill:#DDE4EC;stroke:#8492AB;stroke-width:1.5"/>
+<circle cx="126.0" cy="864.0" r="58.0" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:4"/>
+<text x="126" y="853" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">Payment</text>
+<text x="126" y="869" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">service</text>
+<text x="126" y="886" text-anchor="middle" style="font:700 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D63C4">Adapter</text>
+<circle cx="240.0" cy="852.0" r="48.0" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:4"/>
+<text x="240" y="841" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">Order</text>
+<text x="240" y="857" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">storage</text>
+<text x="240" y="874" text-anchor="middle" style="font:700 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D63C4">Repository</text>
+<circle cx="118.0" cy="976.0" r="48.0" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:4"/>
+<text x="118" y="965" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">Discount</text>
+<text x="118" y="981" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">rules</text>
+<text x="118" y="998" text-anchor="middle" style="font:700 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D63C4">Strategy</text>
+<circle cx="208.0" cy="942.0" r="41.0" style="fill:#CFDFF5;stroke:#1D63C4;stroke-width:4"/>
+<text x="208" y="931" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">Order</text>
+<text x="208" y="947" text-anchor="middle" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">news</text>
+<text x="208" y="964" text-anchor="middle" style="font:700 13.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D63C4">Observer</text>
+<circle cx="268.0" cy="1002.0" r="32.0" style="fill:#E9EDF2;stroke:#7A879E;stroke-width:4"/>
+<text x="268" y="1007" text-anchor="middle" style="font:700 12.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">Reports</text>
+<path d="M46 1056H314" style="stroke:#8492AB;stroke-width:5;stroke-linecap:round"/>
+<path d="M46 1056H233.6" style="stroke:#1D2947;stroke-width:5;stroke-linecap:round"/>
+<circle cx="233.6" cy="1056.0" r="8.0" style="fill:#DDE4EC;stroke:#1D2947;stroke-width:5"/>
+<text x="40" y="1085" text-anchor="start" style="font:700 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#1D2947">70 %</text>
+<text x="320" y="1085" text-anchor="end" style="font:400 14px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#4C5A75">parts and their patterns</text>
+<circle cx="30.0" cy="1117.0" r="6.0" style="fill:#1D63C4"/>
+<text x="43" y="1122" text-anchor="start" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#4C5A75">has a design pattern</text>
+<circle cx="208.0" cy="1117.0" r="6.0" style="fill:#7A879E"/>
+<text x="221" y="1122" text-anchor="start" style="font:400 14.5px 'Segoe UI','Noto Sans',Ubuntu,'Helvetica Neue',Arial,sans-serif;fill:#4C5A75">no pattern yet</text>
+</svg>

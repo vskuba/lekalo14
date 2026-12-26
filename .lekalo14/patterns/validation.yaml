@@ -1,0 +1,40 @@
+# The validator subjects: one contract, a proxy in the parent, the real validator in the child.
+# The parent never runs project Python; the child answers over two pipes.
+validation_base:
+  description: The validator contract and the limits both sides share
+  files: "lekalo14/validation/base.py"
+  code:
+    contain: ["class ValidatorSubject(ABC):", "def ask_many(*", "def ask(*",
+              "MAX_LINE = *", "MEMORY_LIMIT = *"]
+    not_contain: ["from .proxy import*", "from .real import*", "from .messages import*"]
+  validators: [one_statement, public_docstrings]
+
+validation_proxy:
+  description: "The proxy in the parent: it starts the child and checks every answer"
+  files: "lekalo14/validation/proxy.py"
+  code:
+    contain: ["class ValidatorChild(ValidatorSubject):", "def _read_line(*",
+              "def _isolation_ok(*"]
+    not_contain: ["def _child_loop(*", "def _answer_one(*", "def _opener(*",
+                  "def _sample_view(*", "def _error_info(*", "def _read_fd_line(*",
+                  "def _close_other_fds(*", "def _install_virtual_is_dir(*"]
+  validators: [one_statement, public_docstrings]
+
+validation_real:
+  description: The real validator inside the child, locked and fed by the parent
+  files: "lekalo14/validation/real.py"
+  code:
+    contain: ["class RealValidator(ValidatorSubject):", "def _child_start(*",
+              "def _child_loop(*", "def ask_many(*",
+              "_isolation.isolate()"]
+    not_contain: ["from .proxy import*", "from . import proxy*", "class ValidatorChild*"]
+  validators: [one_statement, public_docstrings]
+
+validation_messages:
+  description: The checks of what comes over the pipe from a child
+  files: "lekalo14/validation/messages.py"
+  code:
+    contain: ["def _safe_text(*", "def _check_answer(*", "def _check_child_message(*",
+              "def _broken(*", "def _item_lines(*"]
+    not_contain: ["from .proxy import*", "from .real import*"]
+  validators: [one_statement, public_docstrings]
