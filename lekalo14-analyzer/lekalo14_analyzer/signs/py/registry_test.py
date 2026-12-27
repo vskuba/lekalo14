@@ -237,3 +237,176 @@ def test_registry_not_plain_data_or_incomplete(tmp_path):
                 return self.store[name]
     '''
     assert registries(tmp_path, source) == []
+
+
+def test_registry_site_actions_and_registry(tmp_path):
+    source = '''
+        class Model:
+            pass
+
+        class SiteActions:
+            def __init__(self):
+                self._registry = {}
+                self._actions = {}
+                self._global_actions = self._actions.copy()
+
+            def register(self, model: Model, admin_class=None):
+                self._registry[model] = admin_class(model, self)
+
+            def get_model_admin(self, model: Model):
+                return self._registry[model]
+
+            def add_action(self, action, name=None):
+                name = name or action.__name__
+                self._actions[name] = action
+                self._global_actions[name] = action
+
+            def get_action(self, name):
+                return self._global_actions[name]
+
+        class ActionSite:
+            def __init__(self):
+                self._global_actions = {}
+
+            def add_action(self, action):
+                name = action.__name__
+                self._global_actions[name] = action
+
+            def get_action(self, name):
+                return self._global_actions[name]
+    '''
+    assert sorted(registries(tmp_path, source), key=lambda one: one[1]) == [
+        ('registry', 'shop.ActionSite', ['shop.ActionSite']),
+        ('registry', 'shop.SiteActions', ['shop.SiteActions'])]
+
+
+def test_registry_kept_object_key_and_made_values(tmp_path):
+    source = '''
+        def bytes_to_str(value):
+            return value.decode()
+
+        class Certificate:
+            def get_id(self):
+                return b''
+
+        class CertificateMap:
+            def __init__(self):
+                self._certs: dict[str, Certificate] = {}
+
+            def add_cert(self, cert: Certificate):
+                cert_id = bytes_to_str(cert.get_id())
+                self._certs[cert_id] = cert
+
+            def __getitem__(self, id: str):
+                return self._certs[bytes_to_str(id)]
+
+        class Task:
+            name = ''
+
+        class TaskMap(dict):
+            def register(self, task):
+                self[task.name] = task
+
+        class Handler:
+            pass
+
+        class Catalog:
+            def __init__(self):
+                self._items: dict[str, Handler] = {}
+
+            def add(self, key, factory):
+                self._items[key] = factory(key)
+
+            def get(self, key):
+                return self._items[key]
+
+        class FactoryMap:
+            def __init__(self):
+                self._items: dict[str, Handler] = {}
+
+            def add(self, key):
+                self._items[key] = Handler()
+
+            def get(self, key):
+                return self._items[key]
+
+        class CheckedMap:
+            def __init__(self):
+                self._items: dict[str, object] = {}
+
+            def add(self, key, item):
+                if not isinstance(item, Handler):
+                    raise TypeError
+                self._items[key] = item
+
+            def get(self, key):
+                return self._items[key]
+    '''
+    assert sorted(registries(tmp_path, source), key=lambda one: one[1]) == [
+        ('registry', 'shop.Catalog', ['shop.Catalog']),
+        ('registry', 'shop.CertificateMap', ['shop.CertificateMap']),
+        ('registry', 'shop.CheckedMap', ['shop.CheckedMap']),
+        ('registry', 'shop.FactoryMap', ['shop.FactoryMap']),
+        ('registry', 'shop.TaskMap', ['shop.TaskMap']),
+    ]
+
+
+def test_registry_not_dunder_sessions_cache_stats_or_queue(tmp_path):
+    source = '''
+        class Service:
+            pass
+
+        class Connection:
+            pass
+
+        class SettingsMap:
+            def set_value(self, name: str, value: Service):
+                self.__dict__[name] = value
+
+            def get_value(self, name: str):
+                return self.__dict__[name]
+
+        class SessionBase:
+            def __init__(self):
+                self._session: dict[str, str] = {}
+
+            def __setitem__(self, key: str, value: str):
+                self._session[key] = value
+
+            def __getitem__(self, key: str):
+                return self._session[key]
+
+        class LocMemCache:
+            def __init__(self, name):
+                self._cache = _caches.setdefault(name, {})
+
+            def _set(self, key, value, timeout=None):
+                self._cache[key] = value
+
+            def get(self, key, default=None):
+                pickled = self._cache[key]
+                return pickle.loads(pickled)
+
+        class StatsCollector:
+            def __init__(self):
+                self._stats: dict[str, object] = {}
+
+            def set_value(self, key: str, value: object):
+                self._stats[key] = value
+
+            def get_value(self, key: str, default=None):
+                return self._stats.get(key, default)
+
+        class ConnectionPool:
+            def __init__(self):
+                self._connections: dict[str, Connection] = {}
+                self._pending: dict[str, list[Connection]] = {}
+
+            def put_connection(self, key: str, connection: Connection):
+                self._connections[key] = connection
+
+            def get_connection(self, key: str):
+                self._pending.pop(key, None)
+                return self._connections[key]
+    '''
+    assert registries(tmp_path, source) == []

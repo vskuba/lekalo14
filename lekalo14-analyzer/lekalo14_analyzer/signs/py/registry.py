@@ -5,9 +5,13 @@ from ...sign_groups import add
 from ...signs_py import (annotation_info, function_type, last_name, method_parameters, nodes_of,
                          own_property, parsed_annotation, plain_data)
 
+MAP_HEADS = ('dict', 'Dict', 'Mapping', 'MutableMapping', 'DefaultDict', 'OrderedDict', 'ChainMap', 'defaultdict')
+CONVERSIONS = {'str', 'int', 'bytes', 'bytearray', 'bytes_to_str', 'to_unicode', 'to_native_str', 'force_str',
+               'ensure_bytes', 'ensure_str', 'encode', 'decode', 'lower', 'upper', 'strip'}
+
 
 def map_head(node):
-    return last_name(node) in ('dict', 'Dict', 'Mapping', 'MutableMapping', 'DefaultDict', 'OrderedDict', 'ChainMap')
+    return last_name(node) in MAP_HEADS
 
 
 def map_annotation(node):
@@ -85,53 +89,160 @@ def param_annotations(function):
     return found
 
 
-def type_candidates(candidates):
-    for one in candidates:
-        if one and function_type(one):
-            return one
-    for one in candidates:
-        if one and not plain_data(one):
-            return one
-    return None
-
-
-def target_name(target):
-    """The map or field a target writes to."""
-    node = target
-    while isinstance(node, (ast.Subscript, ast.Attribute)):
-        prop = own_property(node)
-        if prop:
-            return prop
-        node = node.value
-    return node.id if isinstance(node, ast.Name) else None
-
-
-def writes_to(nodes, names):
-    """Whether a body stores into or mutates one of the named maps."""
+def local_assignments_in(nodes):
+    """Local names with the expressions assigned to them, from already collected nodes."""
+    found = {}
     for node in nodes:
-        targets = []
         if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
-            targets = [node.target]
-        elif isinstance(node, ast.Delete):
-            targets = node.targets
-        for target in targets:
-            if target_name(target) in names:
-                return True
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            if node.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
-                if target_name(node.func.value) in names:
-                    return True
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    found.setdefault(target.id, []).append(node.value)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            found.setdefault(node.target.id, []).append(node.value)
+        elif isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
+            found.setdefault(node.target.id, []).append(node.value)
+    return found
+
+
+def local_assignments(method):
+    """Local names of a method with the expressions assigned to them, in source order."""
+    return local_assignments_in(nodes_of(method.body))
+
+
+def module_nodes(body):
+    """Nodes of module and class bodies, without entering function bodies."""
+    stack = list(reversed(body))
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def plain_conversion(call, resolver):
+    func = call.func
+    name = None
+    if isinstance(func, ast.Name):
+        name = func.id
+    elif isinstance(func, ast.Attribute):
+        name = func.attr
+        resolved = resolver.resolve_dotted(func)
+        if resolved and resolved.rsplit('.', 1)[-1] in CONVERSIONS:
+            return True
+    if name in CONVERSIONS:
+        return True
     return False
 
 
-def returns_named_function(outer, name):
-    """Whether an outer function gives back its nested function of this name."""
-    for one in nodes_of(outer.body):
-        if isinstance(one, ast.Return) and isinstance(one.value, ast.Name) and one.value.id == name:
+def key_ok(node, params, locals_map, resolver, seen=frozenset()):
+    """A key is a parameter, or read from the kept object, through one local name or one plain conversion call."""
+    if node is None:
+        return False
+    if isinstance(node, ast.Name):
+        name = node.id
+        if name in locals_map and name not in seen:
+            if any(key_ok(value, params, locals_map, resolver, seen | {name}) for value in locals_map[name]):
+                return True
+        return name in params
+    if isinstance(node, ast.Attribute):
+        return isinstance(node.value, ast.Name) and node.value.id in params
+    if isinstance(node, ast.Call):
+        func = node.func
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in params:
+            return True
+        if plain_conversion(node, resolver):
+            return any(key_ok(one, params, locals_map, resolver, seen) for one in node.args)
+        return False
+    if isinstance(node, ast.BoolOp):
+        return any(key_ok(one, params, locals_map, resolver, seen) for one in node.values)
+    if isinstance(node, ast.BinOp):
+        return key_ok(node.left, params, locals_map, resolver, seen) or key_ok(node.right, params, locals_map, resolver, seen)
+    if isinstance(node, ast.IfExp):
+        return key_ok(node.body, params, locals_map, resolver, seen) or key_ok(node.orelse, params, locals_map, resolver, seen)
+    if isinstance(node, ast.Subscript):
+        return key_ok(node.value, params, locals_map, resolver, seen)
+    return False
+
+
+def class_check(node, name, resolver, class_names):
+    """Whether a class expression names a class, or a class given as a parameter."""
+    if isinstance(node, ast.Name):
+        if node.id == name:
+            return False
+        return node.id[:1].isupper() or resolver.resolve_name(node.id) in class_names
+    if isinstance(node, ast.Attribute):
+        resolved = resolver.resolve_dotted(node)
+        return resolved in class_names or last_name(node)[:1].isupper()
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return any(class_check(one, name, resolver, class_names) for one in node.elts)
+    return False
+
+
+def checks_isinstance(nodes, name, resolver, class_names):
+    for node in nodes:
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in ('isinstance', 'issubclass') and len(node.args) >= 2:
+            first, second = node.args[0], node.args[1]
+            if isinstance(first, ast.Name) and first.id == name and class_check(second, name, resolver, class_names):
+                return True
+    return False
+
+
+def reads_attribute(nodes, name):
+    for node in nodes:
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == name:
             return True
     return False
+
+
+def call_class(node, params, locals_map, resolver, class_names, seen=frozenset()):
+    """Whether a value expression calls a class or a class given as a parameter."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Name):
+        if func.id in params:
+            return True
+        if func.id in locals_map and func.id not in seen:
+            if any(call_class(value, params, locals_map, resolver, class_names, seen | {func.id})
+                   for value in locals_map[func.id]):
+                return True
+        resolved = resolver.resolve_name(func.id)
+        return bool(resolved and (resolved in class_names or last_name(func)[:1].isupper()))
+    if isinstance(func, ast.Attribute):
+        resolved = resolver.resolve_dotted(func)
+        return bool((resolved and resolved in class_names) or last_name(func)[:1].isupper())
+    return False
+
+
+def return_gives(value, field, params, locals_map, resolver):
+    """The key of a direct return from a map field, or None."""
+    if field is None:
+        map_value = None
+        if isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) and value.value.id == 'self':
+            map_value = value
+        elif (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == 'get'
+              and isinstance(value.func.value, ast.Name) and value.func.value.id == 'self' and value.args):
+            if len(value.args) == 1 or (len(value.args) == 2 and isinstance(value.args[1], ast.Constant)
+                                        and value.args[1].value is None):
+                map_value = value
+        if map_value is None:
+            return None
+        key = map_value.slice if isinstance(map_value, ast.Subscript) else map_value.args[0]
+        return key if key_ok(key, params, locals_map, resolver) else None
+    if isinstance(value, ast.Subscript) and isinstance(value.value, ast.Attribute) \
+            and own_property(value.value) == field:
+        return value.slice if key_ok(value.slice, params, locals_map, resolver) else None
+    if (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
+            and value.func.attr == 'get' and isinstance(value.func.value, ast.Attribute)
+            and own_property(value.func.value) == field and value.args):
+        if len(value.args) == 1 or (len(value.args) == 2 and isinstance(value.args[1], ast.Constant)
+                                    and value.args[1].value is None):
+            return value.args[0] if key_ok(value.args[0], params, locals_map, resolver) else None
+    return None
 
 
 class Sign:
@@ -139,43 +250,108 @@ class Sign:
 
     def __init__(self):
         self.found = []  # (name, file, line, parts)
+        self.type_params = set()
 
     def read(self, reader, tree, module, rel, resolver):
+        self.type_params = self.find_type_params(tree, module, resolver)
         self.read_classes(reader, tree, module, rel, resolver)
         self.read_module(tree, module, rel, resolver)
 
+    def find_type_params(self, tree, module, resolver):
+        found = set()
+        for node in module_nodes(tree.body):
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, ast.AnnAssign):
+                targets, value = [node.target], node.value
+            else:
+                continue
+            if not isinstance(value, ast.Call):
+                continue
+            if last_name(value.func) not in ('TypeVar', 'ParamSpec', 'TypeVarTuple'):
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    full = resolver.resolve_name(target.id) or (module + '.' + target.id if module else target.id)
+                    found.add(full)
+        return found
+
+    def object_type(self, name):
+        if not name:
+            return False
+        if name in self.type_params or name.split('.', 1)[0] == '_typeshed':
+            return False
+        if function_type(name):
+            return True
+        return not plain_data(name)
+
+    def type_candidates(self, candidates):
+        for one in candidates:
+            if one and function_type(one):
+                return one
+        for one in candidates:
+            if one and self.object_type(one):
+                return one
+        return None
+
+    def annotation_value(self, annotation, resolver):
+        """The object or function a parameter annotation names, if it is not a collection."""
+        if annotation is None:
+            return None
+        base, item, collection = annotation_info(annotation, resolver)
+        if collection:
+            return None
+        candidate = base or item
+        return candidate if candidate and self.object_type(candidate) else None
+
+    def field_candidates(self, field, reader, full, field_notes, resolver):
+        candidates = []
+        info = reader.class_fields.get(full, {}).get(field)
+        if info and info[2] and info[1]:
+            candidates.append(info[1])
+        for note in field_notes.get(field, []):
+            found = map_value_annotation(note, resolver)
+            if found:
+                candidates.append(found)
+        return candidates
+
+    def value_ok(self, node, params, locals_map, method_nodes, method_annotation, field_candidates,
+                 resolver, class_names, seen=frozenset()):
+        """Whether a value expression proves an object or a function is kept."""
+        if isinstance(node, ast.Name):
+            name = node.id
+            if name in params:
+                if self.annotation_value(method_annotation.get(name), resolver):
+                    return True
+                if any(self.object_type(one) for one in field_candidates):
+                    return True
+                if reads_attribute(method_nodes, name):
+                    return True
+                if checks_isinstance(method_nodes, name, resolver, class_names):
+                    return True
+                return False
+            if name in locals_map and name not in seen:
+                return any(self.value_ok(value, params, locals_map, method_nodes, method_annotation,
+                                         field_candidates, resolver, class_names, seen | {name})
+                           for value in locals_map[name])
+            return False
+        if isinstance(node, ast.Call):
+            return call_class(node, params, locals_map, resolver, class_names)
+        if isinstance(node, ast.IfExp):
+            return (self.value_ok(node.body, params, locals_map, method_nodes, method_annotation,
+                                  field_candidates, resolver, class_names, seen)
+                    or self.value_ok(node.orelse, params, locals_map, method_nodes, method_annotation,
+                                     field_candidates, resolver, class_names, seen))
+        if isinstance(node, ast.BoolOp):
+            return any(self.value_ok(one, params, locals_map, method_nodes, method_annotation,
+                                     field_candidates, resolver, class_names, seen) for one in node.values)
+        return False
+
     def read_classes(self, reader, tree, module, rel, resolver):
+        class_names = {full for _, full in reader.classes}
         for node, full in reader.classes:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            potential = False
-            for child in node.body:
-                if isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name) \
-                        and map_annotation(child.annotation):
-                    potential = True
-                elif isinstance(child, ast.Assign):
-                    for target in child.targets:
-                        if isinstance(target, ast.Name) and (
-                                isinstance(child.value, ast.Dict) or (
-                                    isinstance(child.value, ast.Call) and isinstance(child.value.func, ast.Name)
-                                    and child.value.func.id == 'dict')):
-                            potential = True
-            for method in methods:
-                for arg in method.args.posonlyargs + method.args.args + method.args.kwonlyargs:
-                    if map_annotation(arg.annotation):
-                        potential = True
-                for child in method.body:
-                    if isinstance(child, ast.AnnAssign) and own_property(child.target) \
-                            and map_annotation(child.annotation):
-                        potential = True
-                    elif isinstance(child, ast.Assign):
-                        for target in child.targets:
-                            if own_property(target) and (
-                                    isinstance(child.value, ast.Dict) or (
-                                        isinstance(child.value, ast.Call) and isinstance(child.value.func, ast.Name)
-                                        and child.value.func.id == 'dict')):
-                                potential = True
-            if not potential:
-                continue
+            map_class = any(map_head(base) for base in node.bases)
             map_fields = set()
             bad_fields = set()
             field_notes = {}
@@ -199,9 +375,10 @@ class Sign:
             mutated = {}
             for method in methods:
                 params = set(method_parameters(method))
-                arg_notes = {arg.arg: arg.annotation for arg in
-                             method.args.posonlyargs + method.args.args + method.args.kwonlyargs}
+                param_notes = {arg.arg: arg.annotation for arg in
+                               method.args.posonlyargs + method.args.args + method.args.kwonlyargs}
                 nodes = list(nodes_of(method.body))
+                locals_map = local_assignments_in(nodes)
                 touched = set()
                 for one in nodes:
                     if isinstance(one, ast.AnnAssign):
@@ -223,32 +400,51 @@ class Sign:
                                         isinstance(one.value, ast.Call) and isinstance(one.value.func, ast.Name)
                                         and one.value.func.id == 'dict'):
                                     map_fields.add(prop)
-                                if isinstance(one.value, ast.Name) and map_annotation(arg_notes.get(one.value.id)):
+                                elif (isinstance(one.value, ast.Call) and isinstance(one.value.func, ast.Attribute)
+                                      and one.value.func.attr == 'copy'
+                                      and own_property(one.value.func.value) in map_fields):
                                     map_fields.add(prop)
-                                    note = arg_notes[one.value.id]
+                                if isinstance(one.value, ast.Name) and map_annotation(param_notes.get(one.value.id)):
+                                    map_fields.add(prop)
+                                    note = param_notes[one.value.id]
                                     if map_value_is_collection(note, resolver):
                                         bad_fields.add(prop)
                                     field_notes.setdefault(prop, []).append(note)
                                 field_notes.setdefault(prop, []).append(one.value)
-                            if isinstance(target, ast.Subscript) and own_property(target.value):
-                                field = own_property(target.value)
-                                touched.add(field)
-                                if (isinstance(target.slice, ast.Name) and isinstance(one.value, ast.Name)):
-                                    key, value = target.slice.id, one.value.id
-                                    if key in params and value in params and key != value:
+                                touched.add(prop)
+                            if isinstance(target, ast.Subscript):
+                                field = None
+                                if own_property(target.value):
+                                    field = own_property(target.value)
+                                elif isinstance(target.value, ast.Name) and target.value.id == 'self' and map_class:
+                                    field = None
+                                if field is not None or (map_class and isinstance(target.value, ast.Name)
+                                                         and target.value.id == 'self'):
+                                    if field is not None:
+                                        map_fields.add(field)
+                                        touched.add(field)
+                                    key, value = target.slice, one.value
+                                    if key_ok(key, params, locals_map, resolver):
                                         puts.append((field, key, value, method, one.lineno))
                             elif isinstance(target, ast.Attribute) and own_property(target):
                                 touched.add(own_property(target))
                     elif isinstance(one, ast.AugAssign):
                         target = one.target
-                        if isinstance(target, ast.Subscript) and own_property(target.value):
-                            touched.add(own_property(target.value))
+                        if isinstance(target, ast.Subscript):
+                            field = own_property(target.value)
+                            if field is None and map_class and isinstance(target.value, ast.Name) \
+                                    and target.value.id == 'self':
+                                field = None
+                            if field is not None:
+                                touched.add(field)
                         elif isinstance(target, ast.Attribute) and own_property(target):
                             touched.add(own_property(target))
                     elif isinstance(one, ast.Delete):
                         for target in one.targets:
-                            if isinstance(target, ast.Subscript) and own_property(target.value):
-                                touched.add(own_property(target.value))
+                            if isinstance(target, ast.Subscript):
+                                field = own_property(target.value)
+                                if field is not None:
+                                    touched.add(field)
                             elif isinstance(target, ast.Attribute) and own_property(target):
                                 touched.add(own_property(target))
                     elif isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
@@ -257,49 +453,45 @@ class Sign:
                             if one.func.attr in ('get', 'setdefault', 'update', 'pop'):
                                 map_fields.add(prop)
                             if one.func.attr == 'setdefault' and len(one.args) >= 2:
-                                if isinstance(one.args[0], ast.Name) and isinstance(one.args[1], ast.Name):
-                                    key, value = one.args[0].id, one.args[1].id
-                                    if key in params and value in params and key != value:
-                                        puts.append((prop, key, value, method, one.lineno))
+                                key, value = one.args[0], one.args[1]
+                                if key_ok(key, params, locals_map, resolver):
+                                    puts.append((prop, key, value, method, one.lineno))
                             if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
                                 touched.add(prop)
+                        elif map_class and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' \
+                                and one.func.attr == 'setdefault' and len(one.args) >= 2:
+                            if key_ok(one.args[0], params, locals_map, resolver):
+                                puts.append((None, one.args[0], one.args[1], method, one.lineno))
                     elif isinstance(one, ast.Return) and one.value is not None:
-                        value = one.value
-                        key = None
-                        field = None
-                        if (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Attribute)
-                                and own_property(value.value) and isinstance(value.slice, ast.Name)):
-                            field, key = own_property(value.value), value.slice.id
-                        elif (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
-                              and value.func.attr == 'get' and isinstance(value.func.value, ast.Attribute)
-                              and own_property(value.func.value) and value.args
-                              and isinstance(value.args[0], ast.Name)):
-                            if len(value.args) == 1 or (len(value.args) == 2 and isinstance(value.args[1], ast.Constant)
-                                                        and value.args[1].value is None):
-                                field, key = own_property(value.func.value), value.args[0].id
-                        if field and key in params:
-                            gives.append((field, key, method, one.lineno))
+                        for field in (map_fields | {None} if map_class else map_fields):
+                            key = return_gives(one.value, field, params, locals_map, resolver)
+                            if key is not None:
+                                gives.append((field, method, one.lineno))
                 mutated[method] = touched
-            puts = [one for one in puts if one[0] in map_fields and one[0] not in bad_fields]
-            gives = [one for one in gives if one[0] in map_fields and not (mutated.get(one[2], set()) & map_fields)]
+            # A map that is not a field of a dict subclass is one of the class fields.
+            puts = [one for one in puts if one[0] is None or (one[0] in map_fields and one[0] != '__dict__')]
+            puts = [one for one in puts if one[0] is None or one[0] not in bad_fields]
+            gives = [one for one in gives if one[0] is None or (one[0] in map_fields and one[0] != '__dict__')]
+            gives = [one for one in gives if one[0] is None or not (mutated.get(one[1], set()) & map_fields)]
+            if map_class:
+                if not gives and puts:
+                    gives.append((None, None, node.lineno))
             for field, key, value, put_method, _ in puts:
-                candidates = []
-                info = reader.class_fields.get(full, {}).get(field)
-                if info and info[2] and info[1] and field not in bad_fields:
-                    candidates.append(info[1])
-                for note in field_notes.get(field, []):
-                    found = map_value_annotation(note, resolver)
-                    if found:
-                        candidates.append(found)
-                for arg in put_method.args.posonlyargs + put_method.args.args + put_method.args.kwonlyargs:
-                    if arg.arg == value:
-                        base, item, collection = annotation_info(arg.annotation, resolver)
-                        if not collection:
-                            candidates.append(base or item)
-                kept = type_candidates(candidates)
-                if kept is None:
+                params = set(method_parameters(put_method))
+                param_notes = {arg.arg: arg.annotation for arg in
+                               put_method.args.posonlyargs + put_method.args.args + put_method.args.kwonlyargs}
+                locals_map = local_assignments(put_method)
+                method_nodes = list(nodes_of(put_method.body))
+                candidates = self.field_candidates(field, reader, full, field_notes, resolver) if field is not None else []
+                if field is not None:
+                    # the value annotation of the map itself may prove the kept thing
+                    info = reader.class_fields.get(full, {}).get(field)
+                    if info and info[2] and info[1] and field not in bad_fields:
+                        candidates.append(info[1])
+                if not self.value_ok(value, params, locals_map, method_nodes, param_notes, candidates,
+                                     resolver, class_names):
                     continue
-                for give_field, give_key, give_method, line in gives:
+                for give_field, give_method, line in gives:
                     if give_field != field or give_method is put_method:
                         continue
                     self.found.append((full, rel, line, {full}))
@@ -342,7 +534,7 @@ class Sign:
 
         collect(tree.body, [])
         decorator_names = set()
-        for node in ast.walk(tree):
+        for node in module_nodes(tree.body):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 for decorator in node.decorator_list:
                     target = decorator.func if isinstance(decorator, ast.Call) else decorator
@@ -359,20 +551,20 @@ class Sign:
             params = set(annotations)
             own_params = set(param_annotations(function))
             nodes = list(nodes_of(function.body))
+            locals_map = local_assignments_in(nodes)
             touched = set()
             local_gives = []
             for one in nodes:
                 if isinstance(one, ast.Assign):
                     for target in one.targets:
                         if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) \
-                                and target.value.id in dicts and isinstance(target.slice, ast.Name) \
-                                and isinstance(one.value, ast.Name):
-                            key, value = target.slice.id, one.value.id
-                            if key in params and value in params and key != value:
+                                and target.value.id in dicts:
+                            key, value = target.slice, one.value
+                            if key_ok(key, params, locals_map, resolver):
                                 outer = scope[0]
                                 decorator = len(scope) > 1 and returns_named_function(outer, function.name)
                                 puts.append((target.value.id, key, value, outer, one.lineno,
-                                             annotations.get(value), decorator))
+                                             annotations, decorator, function, locals_map))
                         if target_name(target) in dicts:
                             touched.add(target_name(target))
                 elif isinstance(one, (ast.AnnAssign, ast.AugAssign)):
@@ -385,48 +577,45 @@ class Sign:
                 elif isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
                     if one.func.attr == 'setdefault' and isinstance(one.func.value, ast.Name) \
                             and one.func.value.id in dicts and len(one.args) >= 2:
-                        if isinstance(one.args[0], ast.Name) and isinstance(one.args[1], ast.Name):
-                            key, value = one.args[0].id, one.args[1].id
-                            if key in params and value in params and key != value:
-                                outer = scope[0]
-                                decorator = len(scope) > 1 and returns_named_function(outer, function.name)
-                                puts.append((one.func.value.id, key, value, outer, one.lineno,
-                                             annotations.get(value), decorator))
+                        if key_ok(one.args[0], params, locals_map, resolver):
+                            outer = scope[0]
+                            decorator = len(scope) > 1 and returns_named_function(outer, function.name)
+                            puts.append((one.func.value.id, one.args[0], one.args[1], outer, one.lineno,
+                                         annotations, decorator, function, locals_map))
                     if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
                         if target_name(one.func.value) in dicts:
                             touched.add(target_name(one.func.value))
                 elif isinstance(one, ast.Return) and one.value is not None:
+                    # module-level maps are written through their own names, not self
                     value = one.value
-                    key = None
-                    if (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name)
-                            and value.value.id in dicts and isinstance(value.slice, ast.Name)):
-                        key = value.slice.id
+                    if isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) \
+                            and value.value.id in dicts:
+                        if key_ok(value.slice, own_params, locals_map, resolver):
+                            local_gives.append((value.value.id, value.slice, function, one.lineno))
                     elif (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
                           and value.func.attr == 'get' and isinstance(value.func.value, ast.Name)
-                          and value.func.value.id in dicts and value.args
-                          and isinstance(value.args[0], ast.Name)):
+                          and value.func.value.id in dicts and value.args):
                         if len(value.args) == 1 or (len(value.args) == 2 and isinstance(value.args[1], ast.Constant)
                                                     and value.args[1].value is None):
-                            key = value.args[0].id
-                    if key and key in own_params:
-                        outer = ancestors[0] if ancestors else function
-                        local_gives.append((value.value.id if isinstance(value, ast.Subscript) else value.func.value.id,
-                                            key, outer, one.lineno))
+                            if key_ok(value.args[0], own_params, locals_map, resolver):
+                                local_gives.append((value.func.value.id, value.args[0], function, one.lineno))
             if not (touched & dicts):
                 gives.extend(local_gives)
-        for dict_name, key, value, put_func, _, value_annotation, decorator in puts:
+        for dict_name, key, value, put_func, _, annotations, decorator, function, locals_map in puts:
             candidates = []
             for note in dict_notes.get(dict_name, []):
                 found = map_value_annotation(note, resolver)
                 if found:
                     candidates.append(found)
-            base, item, collection = annotation_info(value_annotation, resolver) if value_annotation is not None else (None, None, False)
-            if not collection:
-                candidates.append(base or item)
-            if decorator or put_func.name in decorator_names:
-                candidates.append('types.FunctionType')
-            kept = type_candidates(candidates)
-            if kept is None:
+            params = set(param_annotations(function))
+            method_nodes = list(nodes_of(function.body))
+            if not self.value_ok(value, params, locals_map, method_nodes, annotations, candidates,
+                                 resolver, set()):
+                if decorator or put_func.name in decorator_names:
+                    candidates.append('types.FunctionType')
+                else:
+                    continue
+            if self.type_candidates(candidates) is None:
                 continue
             for give_dict, give_key, give_func, line in gives:
                 if give_dict != dict_name or give_func is put_func:
@@ -437,7 +626,11 @@ class Sign:
                 self.found.append((name, rel, line, parts))
 
     def join(self, records, types):
+        seen = set()
         for name, rel, line, parts in self.found:
+            if name in seen:
+                continue
+            seen.add(name)
             home = types.all.get(name)
             if home is None:
                 home = next((one for one in records if one['name'] == name), None)
@@ -447,3 +640,23 @@ class Sign:
             if home is None:
                 continue
             add(home, 'registry', name, rel, line, parts)
+
+
+# These helpers are kept here for the module reader below.
+def target_name(target):
+    """The map or field a target writes to."""
+    node = target
+    while isinstance(node, (ast.Subscript, ast.Attribute)):
+        prop = own_property(node)
+        if prop:
+            return prop
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def returns_named_function(outer, name):
+    """Whether an outer function gives back its nested function of this name."""
+    for one in nodes_of(outer.body):
+        if isinstance(one, ast.Return) and isinstance(one.value, ast.Name) and one.value.id == name:
+            return True
+    return False

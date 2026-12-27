@@ -34,6 +34,17 @@ LIB = '''
     class Container:
         def get(self, value):
             return value
+
+    class RulesParser:
+        def is_allowed(self, agent, url):
+            return True
+
+        def get_crawl_delay(self, agent):
+            return 0
+
+        @property
+        def sitemaps(self):
+            return []
 '''
 
 def test_adapter_two_methods_and_one_method_interface(tmp_path):
@@ -137,7 +148,7 @@ def test_adapter_two_adapters_share_one_group(tmp_path):
         ('adapter', 'app.adapters.Port', ['app.adapters.FirstAdapter', 'app.adapters.SecondAdapter'])]
 
 
-def test_adapter_not_bare_one_of_two_or_helper_only(tmp_path):
+def test_adapter_half_and_bare_or_helper_only(tmp_path):
     files = {
         'lib.py': LIB,
         'app/adapters.py': '''
@@ -147,6 +158,7 @@ def test_adapter_not_bare_one_of_two_or_helper_only(tmp_path):
             class Port(Protocol):
                 def send(self, value): ...
                 def recv(self): ...
+                def ping(self): ...
 
             class BareCalls(Port):
                 def __init__(self, client: Client):
@@ -158,6 +170,9 @@ def test_adapter_not_bare_one_of_two_or_helper_only(tmp_path):
                 def recv(self):
                     self.client.recv()
 
+                def ping(self):
+                    return 'pong'
+
             class OneDelegated(Port):
                 def __init__(self, client: Client):
                     self.client = client
@@ -167,6 +182,22 @@ def test_adapter_not_bare_one_of_two_or_helper_only(tmp_path):
 
                 def recv(self):
                     return 'nothing'
+
+                def ping(self):
+                    return 'pong'
+
+            class OneOfThree(Port):
+                def __init__(self, client: Client):
+                    self.client = client
+
+                def send(self, value):
+                    return self.client.send(value)
+
+                def recv(self):
+                    return 'nothing'
+
+                def ping(self):
+                    return 'pong'
 
             class HelperOnly(Port):
                 def __init__(self, client: Client):
@@ -178,21 +209,27 @@ def test_adapter_not_bare_one_of_two_or_helper_only(tmp_path):
                 def recv(self):
                     return 'nothing'
 
+                def ping(self):
+                    return 'pong'
+
                 def helper(self, value):
                     return self.client.send(value)
         ''',
     }
+    # OneDelegated and OneOfThree each write three interface methods and delegate one, less than half.
     assert adapters(tmp_path, files) == []
 
 
-def test_adapter_not_other_objects_or_plain_things(tmp_path):
+def test_adapter_not_second_foreign_or_plain_things(tmp_path):
     files = {
         'lib.py': LIB,
         'app/adapters.py': '''
             import datetime
             import logging
+            from collections import deque
+            from threading import Event, Lock
             from typing import Protocol
-            from lib import Client, Container
+            from lib import Client, Container, OtherClient
 
             class Service:
                 def send(self, value):
@@ -208,6 +245,18 @@ def test_adapter_not_other_objects_or_plain_things(tmp_path):
             class WithProjectObject(Port):
                 def __init__(self, client: Client, service: Service):
                     self.client = client
+                    self.service = service
+
+                def send(self, value):
+                    return self.client.send(value)
+
+                def recv(self):
+                    return self.client.recv()
+
+            class TwoForeignObjects(Port):
+                def __init__(self, client: Client, other: OtherClient, service: Service):
+                    self.client = client
+                    self.other = other
                     self.service = service
 
                 def send(self, value):
@@ -237,16 +286,23 @@ def test_adapter_not_other_objects_or_plain_things(tmp_path):
                     return self.clients[0].recv()
 
             class PlainThings(Port):
-                def __init__(self, value: str, date: datetime.date, log: logging.Logger):
+                def __init__(self, value: str, date: datetime.date, log: logging.Logger,
+                             lock: Lock, event: Event, items: deque):
                     self.value = value
                     self.date = date
                     self.log = log
+                    self.lock = lock
+                    self.event = event
+                    self.items = items
 
                 def send(self, value):
                     self.log.info(str(value))
+                    self.lock.acquire()
+                    self.event.set()
                     return None
 
                 def recv(self):
+                    self.items.append(self.date)
                     return str(self.date)
 
             class WithContainer(Port):
@@ -258,6 +314,201 @@ def test_adapter_not_other_objects_or_plain_things(tmp_path):
 
                 def recv(self):
                     return self.container.get(None)
+
+            class PlainLogger(Port):
+                def __init__(self, log: logging.Logger):
+                    self.log = log
+
+                def send(self, value):
+                    return self.log.info(str(value))
+
+                def recv(self):
+                    return self.log.warning('nothing')
+        ''',
+    }
+    assert adapters(tmp_path, files) == [
+        ('adapter', 'app.adapters.Port', ['app.adapters.WithProjectObject'])]
+
+
+def test_adapter_half_of_written_interface_methods(tmp_path):
+    files = {
+        'lib.py': LIB,
+        'app/adapters.py': '''
+            from typing import Protocol
+            from lib import Client
+
+            class Port(Protocol):
+                def send(self, value): ...
+                def recv(self): ...
+                def ping(self): ...
+
+            class OneOfTwo(Port):
+                def __init__(self, client: Client):
+                    self.client = client
+
+                def send(self, value):
+                    return self.client.send(value)
+
+                def recv(self):
+                    return 'nothing'
+
+            class OneOfThree(Port):
+                def __init__(self, client: Client):
+                    self.client = client
+
+                def send(self, value):
+                    return self.client.send(value)
+
+                def recv(self):
+                    return 'nothing'
+
+                def ping(self):
+                    return 'pong'
+        ''',
+    }
+    assert adapters(tmp_path, files) == [
+        ('adapter', 'app.adapters.Port', ['app.adapters.OneOfTwo'])]
+
+
+def test_adapter_project_object_foreign_class_and_creator(tmp_path):
+    files = {
+        'lib.py': LIB,
+        'app/robot.py': '''
+            from abc import ABC, abstractmethod
+            from urllib.robotparser import RobotFileParser
+            from lib import RulesParser
+
+            class Spider:
+                pass
+
+            class ParserBase(ABC):
+                @classmethod
+                @abstractmethod
+                def from_crawler(cls, crawler):
+                    raise NotImplementedError
+
+                @abstractmethod
+                def allowed(self, url):
+                    raise NotImplementedError
+
+                @abstractmethod
+                def crawl_delay(self, user_agent):
+                    raise NotImplementedError
+
+                def sitemaps(self):
+                    return []
+
+            class StdlibParser(ParserBase):
+                def __init__(self, spider: Spider):
+                    self.spider = spider
+                    self.rp = RobotFileParser()
+
+                @classmethod
+                def from_crawler(cls, crawler):
+                    return cls(crawler)
+
+                def allowed(self, url):
+                    return self.rp.can_fetch('*', url)
+
+                def crawl_delay(self, user_agent):
+                    return self.rp.crawl_delay(user_agent)
+
+            class NestedImportParser(ParserBase):
+                def __init__(self, spider: Spider):
+                    from lib import RulesParser as Parser
+                    self.spider = spider
+                    self.rp = Parser()
+
+                @classmethod
+                def from_crawler(cls, crawler):
+                    return cls(crawler)
+
+                def allowed(self, url):
+                    return self.rp.is_allowed('*', url)
+
+                def crawl_delay(self, user_agent):
+                    return self.rp.get_crawl_delay(user_agent)
+
+                def sitemaps(self):
+                    return self.rp.sitemaps
+
+            class AliasParser(ParserBase):
+                def __init__(self, spider: Spider):
+                    from lib import RulesParser as LocalParser
+                    self.spider = spider
+                    self.rp = LocalParser.parse('')
+
+                @classmethod
+                def from_crawler(cls, crawler):
+                    return cls(crawler)
+
+                def allowed(self, url):
+                    return self.rp.can_fetch(url)
+
+                def crawl_delay(self, user_agent):
+                    return self.rp.crawl_delay(user_agent)
+
+                def sitemaps(self):
+                    return self.rp.sitemaps
+
+            class CreatorOnlyParser(ParserBase):
+                def __init__(self, spider: Spider):
+                    self.spider = spider
+                    self.rp = RobotFileParser()
+
+                @classmethod
+                def from_crawler(cls, crawler):
+                    return cls(crawler)
+
+                def allowed(self, url):
+                    return self.rp.can_fetch('*', url)
+
+                def crawl_delay(self, user_agent):
+                    return 0
+
+            class TwoForeign(ParserBase):
+                def __init__(self, spider: Spider):
+                    self.spider = spider
+                    self.rp = RobotFileParser()
+                    self.other = RulesParser()
+
+                @classmethod
+                def from_crawler(cls, crawler):
+                    return cls(crawler)
+
+                def allowed(self, url):
+                    return self.rp.can_fetch('*', url)
+
+                def crawl_delay(self, user_agent):
+                    return self.rp.crawl_delay(user_agent)
+        ''',
+    }
+    assert adapters(tmp_path, files) == [
+        ('adapter', 'app.robot.ParserBase',
+         ['app.robot.AliasParser', 'app.robot.CreatorOnlyParser',
+          'app.robot.NestedImportParser', 'app.robot.StdlibParser'])]
+
+
+def test_adapter_unproven_import_is_not_a_foreign_class(tmp_path):
+    files = {
+        'lib.py': LIB,
+        'app/adapters.py': '''
+            from typing import Protocol
+            from lib import make_parser
+
+            class Port(Protocol):
+                def send(self, value): ...
+                def recv(self): ...
+
+            class Unproven(Port):
+                def __init__(self, value):
+                    self.parser = make_parser.parse(value)
+
+                def send(self, value):
+                    return self.parser.send(value)
+
+                def recv(self):
+                    return self.parser.recv()
         ''',
     }
     assert adapters(tmp_path, files) == []

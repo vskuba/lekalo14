@@ -2,7 +2,11 @@
 import ast
 
 from ...sign_groups import add
-from ...signs_py import is_abstract_method, nodes_of, own_property, plain_data
+from ...signs_py import (decorator_names_of, is_abstract_method, nodes_of, own_property, plain_data)
+
+PLAIN_WORK = {'Lock', 'RLock', 'Event', 'Condition', 'Semaphore', 'BoundedSemaphore', 'Barrier', 'Timer',
+              'deque', 'Path', 'PurePath', 'PosixPath', 'WindowsPath', 'datetime', 'date', 'time', 'timedelta',
+              'Logger', 'Pattern', 'Match'}
 
 
 def collect(method):
@@ -67,6 +71,44 @@ def call_field(call, fields, aliases):
     return None
 
 
+def not_work(name):
+    """Plain data and the standard helpers that do not stand for a foreign object of work."""
+    if not name:
+        return True
+    if plain_data(name):
+        return True
+    return name.rsplit('.', 1)[-1] in PLAIN_WORK
+
+
+def imported_class(resolver, node):
+    """The class named by an imported class-like symbol in a call such as Parser.parse(...)."""
+    if not isinstance(node, ast.Name):
+        return None
+    resolved = resolver.resolve_name(node.id)
+    if not resolved:
+        return None
+    if node.id not in resolver.aliases:
+        return None
+    if resolved.rsplit('.', 1)[-1][:1].isupper():
+        return resolved
+    return None
+
+
+def creator(method, class_name):
+    """A class or static method whose work is only to create the adapter."""
+    names = decorator_names_of(method)
+    if 'classmethod' not in names and 'staticmethod' not in names:
+        return False
+    for node in nodes_of(method.body):
+        if not isinstance(node, ast.Return) or node.value is None:
+            continue
+        if isinstance(node.value, ast.Call):
+            func = node.value.func
+            if isinstance(func, ast.Name) and (func.id == 'cls' or func.id == class_name.rsplit('.', 1)[-1]):
+                return True
+    return False
+
+
 class Sign:
     """The Adapter sign of Python."""
 
@@ -74,17 +116,34 @@ class Sign:
         self.abstract_methods = {}  # class -> abstract method names
         self.fields = {}  # class -> field -> (base class, item class, is a collection)
         self.delegations = {}  # class -> method -> field -> lines
+        self.own_methods = {}  # class -> method -> method node
 
     def read(self, reader, tree, module, rel, resolver):
         for node, full in reader.classes:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
             self.abstract_methods[full] = {one.name for one in methods if is_abstract_method(one)}
-            self.fields[full] = dict(reader.class_fields.get(full, {}))
+            fields = dict(reader.class_fields.get(full, {}))
+            # A class method call such as Parser.parse(...) makes a foreign object of the imported class.
+            for method in methods:
+                for one in nodes_of(method.body):
+                    if isinstance(one, ast.Assign):
+                        targets, value = one.targets, one.value
+                    elif isinstance(one, ast.AnnAssign):
+                        targets, value = [one.target], one.value
+                    else:
+                        continue
+                    if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
+                        continue
+                    base = imported_class(resolver, value.func.value)
+                    if base is None:
+                        continue
+                    for target in targets:
+                        prop = own_property(target)
+                        if prop:
+                            fields[prop] = (base, None, False)
+            self.fields[full] = fields
+            self.own_methods[full] = {one.name: one for one in methods}
             if not any(not (isinstance(base, ast.Name) and base.id == 'object') for base in node.bases):
-                continue
-            fields = self.fields[full]
-            if not any((base and not plain_data(base)) or (collection and item and not plain_data(item))
-                       for base, item, collection in fields.values()):
                 continue
             names = set(fields)
             found = {}
@@ -103,24 +162,30 @@ class Sign:
 
     def join(self, records, types):
         groups = {}
+        project_last = {name.rsplit('.', 1)[-1] for name in types.all}
         for full, record in sorted(types.all.items()):
             if record['kind'] != 'class':
                 continue
             fields = self.fields.get(full, {})
             foreign = []
-            other = False
+            reject = False
             for field, info in fields.items():
                 base, item, collection = info
                 if collection:
-                    if (base and not plain_data(base)) or (item and not plain_data(item)):
-                        other = True
+                    if (base and not not_work(base) and base not in types.all) or \
+                            (item and not not_work(item) and item not in types.all):
+                        reject = True
                     continue
-                if base and not plain_data(base):
-                    if base in types.all:
-                        other = True
-                    elif not base.rsplit('.', 1)[-1].endswith('Container'):
-                        foreign.append((field, base))
-            if len(foreign) != 1 or other:
+                if not base or not_work(base):
+                    continue
+                if base in types.all or base.rsplit('.', 1)[-1] in project_last:
+                    continue  # a project object beside the foreign one is allowed
+                if not base.rsplit('.', 1)[-1][:1].isupper():
+                    continue
+                if base.rsplit('.', 1)[-1].endswith('Container'):
+                    continue
+                foreign.append((field, base))
+            if reject or len(foreign) != 1:
                 continue
             foreign_fields = {field for field, _ in foreign}
             delegations = self.delegations.get(full, {})
@@ -134,11 +199,17 @@ class Sign:
                 interface_methods = {one for one in info['methods'] if one not in ('__init__', '__new__', '__del__')}
                 if not interface_methods:
                     continue
-                need = 1 if len(interface_methods) == 1 else 2
-                methods_ok = [method for method in interface_methods
+                own = self.own_methods.get(full, {})
+                written = [name for name in interface_methods
+                           if name in own and not creator(own[name], full)]
+                if not written:
+                    continue
+                methods_ok = [method for method in written
                               if any(line for field in foreign_fields
                                      for line in delegations.get(method, {}).get(field, ()))]
-                if len(methods_ok) < need:
+                if not methods_ok:
+                    continue
+                if 2 * len(methods_ok) < len(written):
                     continue
                 lines = [line for method in methods_ok for field in foreign_fields
                          for line in delegations.get(method, {}).get(field, ())]

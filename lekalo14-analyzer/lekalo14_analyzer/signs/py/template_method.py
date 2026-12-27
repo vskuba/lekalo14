@@ -68,6 +68,7 @@ class Sign:
         for parent, templates in sorted(self.templates.items()):
             if parent not in types.all:
                 continue
+            choices = []
             for method_name, calls in templates:
                 qualifying = []
                 for step in dict.fromkeys(name for _, name in calls):
@@ -83,12 +84,15 @@ class Sign:
                     if all(kind == 'constant' for _, kind in children):
                         continue  # a getter of a constant is no template step
                     qualifying.append((step, [child for child, _ in children]))
-                if not qualifying:
-                    continue
-                steps = {step for step, _ in qualifying}
-                line = next((line for line, step in calls if step in steps), calls[0][0])
-                parts = {parent}
-                for _, children in qualifying:
-                    parts.update(children)
-                add(types.all[parent], 'template_method', parent + '::' + method_name,
-                    types.all[parent]['file'], line, parts)
+                if qualifying:
+                    choices.append((len(qualifying), method_name, calls, qualifying))
+            if not choices:
+                continue
+            _, method_name, calls, qualifying = max(choices, key=lambda one: one[0])
+            steps = {step for step, _ in qualifying}
+            line = next((line for line, step in calls if step in steps), calls[0][0])
+            parts = {parent}
+            for _, children in qualifying:
+                parts.update(children)
+            add(types.all[parent], 'template_method', parent + '::' + method_name,
+                types.all[parent]['file'], line, parts)

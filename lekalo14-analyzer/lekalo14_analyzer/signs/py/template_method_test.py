@@ -175,3 +175,78 @@ def test_template_method_not_single_child_or_plain_call(tmp_path):
                 raise NotImplementedError
     '''
     assert templates(tmp_path, source) == []
+
+
+def test_template_method_one_find_per_parent_best_then_first(tmp_path):
+    source = '''
+        class Workflow:
+            def prepare(self):
+                raise NotImplementedError
+
+            def finish(self):
+                raise NotImplementedError
+
+            def extra(self):
+                raise NotImplementedError
+
+            def short(self):
+                return self.prepare()
+
+            def run(self):
+                self.prepare()
+                self.finish()
+                self.extra()
+
+        class FirstWorkflow(Workflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+
+            def extra(self):
+                return 'extra:' + str(self)
+
+        class SecondWorkflow(Workflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+
+            def extra(self):
+                return 'extra:' + str(self)
+
+        class TieWorkflow:
+            def prepare(self):
+                raise NotImplementedError
+
+            def finish(self):
+                raise NotImplementedError
+
+            def first(self):
+                return self.prepare()
+
+            def second(self):
+                return self.finish()
+
+        class FirstTie(TieWorkflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+
+        class SecondTie(TieWorkflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+    '''
+    assert sorted(templates(tmp_path, source), key=lambda one: one[1]) == [
+        ('template_method', 'shop.TieWorkflow::first',
+         ['shop.FirstTie', 'shop.SecondTie', 'shop.TieWorkflow']),
+        ('template_method', 'shop.Workflow::run',
+         ['shop.FirstWorkflow', 'shop.SecondWorkflow', 'shop.Workflow']),
+    ]
