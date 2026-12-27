@@ -29,13 +29,15 @@ class AbstractFactorySign:
             if function in one.creates or function.type == 'property_declaration':
                 continue
             locals_ = {}
+            returns = []
             for node in walk(function):
                 if node.type == 'variable_declarator' and node.named_children:
                     value = node.child_by_field_name('value') or (node.named_children[1] if len(node.named_children) > 1 else None)
                     if value is not None and value.type in CREATES:
                         locals_[text(node.child_by_field_name('name'))] = value
-            for value in return_values(function):
-                value = bare(value)
+                elif node.type == 'return_statement' and node.named_children:
+                    returns.append(bare(node.named_children[0]))
+            for value in returns:
                 if value is not None and value.type in CREATES:
                     resolved = resolve(signs, base(value), source, space)
                     if resolved and resolved not in made:

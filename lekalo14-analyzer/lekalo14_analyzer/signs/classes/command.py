@@ -45,39 +45,46 @@ class CommandSign:
         if not keepers:
             return
         set_fields = set()
+        scanned = []
         for function in one.functions:
             if function in one.creates:
                 continue
-            for node in walk(function):
-                if node.type == 'assignment_expression':
-                    left = node.child_by_field_name('left')
-                    if left is not None and left.type == 'identifier' and text(left) in keepers:
-                        set_fields.add(text(left))
-                    elif left is not None and left.type in ('field_access', 'member_access_expression'):
-                        nm = text(left.child_by_field_name('field') or left.child_by_field_name('name'))
-                        if nm in keepers:
-                            set_fields.add(nm)
-                elif node.type in ('method_invocation', 'invocation_expression'):
-                    call = Call(node)
-                    if call.name in ('add', 'Add') and one.held(call.object, set()) in keepers:
-                        set_fields.add(one.held(call.object, set()))
-        for function in one.functions:
-            if function in one.creates:
-                continue
-            for field, (resolved, kind) in keepers.items():
-                if field not in set_fields:
-                    continue
-                hit = self.run_line(function, one, field)
-                if hit and resolved not in self.invokers.setdefault(one.name, {}):
-                    self.invokers[one.name][resolved] = hit
+            scanned.append((function, self.collect(function, one, keepers)))
+        for function, (found_fields, hits) in scanned:
+            set_fields |= found_fields
+            for field, hit in hits.items():
+                if field in set_fields:
+                    resolved = keepers[field][0]
+                    if resolved not in self.invokers.setdefault(one.name, {}):
+                        self.invokers[one.name][resolved] = hit
 
-    def run_line(self, function, one, field):
-        """The line of a run() with no parameters on the kept field, its items, or a dequeued one."""
-        # loop over the field, calling run() on each part, answer unused
-        for loop in (n for n in walk(function) if n.type in LOOPS):
+    def collect(self, function, one, keepers):
+        """(fields set by this method, {field: (line, called name)} for run() with no parameters)."""
+        found, hits = set(), {}
+        nodes = list(walk(function))
+        for node in nodes:
+            if node.type == 'assignment_expression':
+                left = node.child_by_field_name('left')
+                if left is not None and left.type == 'identifier' and text(left) in keepers:
+                    found.add(text(left))
+                elif left is not None and left.type in ('field_access', 'member_access_expression'):
+                    nm = text(left.child_by_field_name('field') or left.child_by_field_name('name'))
+                    if nm in keepers:
+                        found.add(nm)
+            elif node.type in ('method_invocation', 'invocation_expression'):
+                call = Call(node)
+                if call.name in ('add', 'Add'):
+                    held = one.held(call.object, set())
+                    if held in keepers:
+                        found.add(held)
+        # loops first, as before: a run on each part
+        for loop in (n for n in nodes if n.type in LOOPS):
             source = loop.child_by_field_name('value') if loop.type == 'enhanced_for_statement' \
                 else loop.child_by_field_name('right')
-            if source is None or one.held(source, set()) != field:
+            if source is None:
+                continue
+            field = one.held(source, set())
+            if field not in keepers or field in hits:
                 continue
             part = text(loop.child_by_field_name('name') if loop.type == 'enhanced_for_statement'
                         else loop.child_by_field_name('left'))
@@ -88,31 +95,37 @@ class CommandSign:
                     call = Call(node)
                     if call.object is not None and call.object.type == 'identifier' and text(call.object) == part \
                             and not call.args:
-                        return node.start_point.row + 1, call.name
+                        hits[field] = (node.start_point.row + 1, call.name)
+                        break
         # dequeue then run, or run straight on the field, answer unused
         locals_ = {}
-        for node in walk(function):
+        for node in nodes:
             if node.type == 'variable_declarator':
                 nm = text(node.child_by_field_name('name'))
                 value = node.child_by_field_name('value') or (node.named_children[1] if len(node.named_children) > 1 else None)
                 if nm and value is not None and value.type in ('method_invocation', 'invocation_expression'):
                     call = Call(value)
-                    if call.name in DEQUEUE and one.held(call.object, set()) == field:
-                        locals_[nm] = True
+                    if call.name in DEQUEUE:
+                        held = one.held(call.object, set())
+                        if held in keepers:
+                            locals_[nm] = held
             elif node.type == 'expression_statement' and node.named_children:
                 inner = node.named_children[0]
                 if inner.type in ('method_invocation', 'invocation_expression'):
                     call = Call(inner)
                     if not call.args and call.object is not None:
-                        if one.held(call.object, set()) == field:
-                            return node.start_point.row + 1, call.name
-                        if call.object.type == 'identifier' and text(call.object) in locals_:
-                            return node.start_point.row + 1, call.name
-                        if call.object.type in ('method_invocation', 'invocation_expression'):
+                        field = None
+                        if one.held(call.object, set()) in keepers:
+                            field = one.held(call.object, set())
+                        elif call.object.type == 'identifier' and text(call.object) in locals_:
+                            field = locals_[text(call.object)]
+                        elif call.object.type in ('method_invocation', 'invocation_expression'):
                             chained = Call(call.object)
-                            if chained.name in DEQUEUE and one.held(chained.object, set()) == field:
-                                return node.start_point.row + 1, call.name
-        return None
+                            if chained.name in DEQUEUE and one.held(chained.object, set()) in keepers:
+                                field = one.held(chained.object, set())
+                        if field is not None and field not in hits:
+                            hits[field] = (node.start_point.row + 1, call.name)
+        return found, hits
 
     def join(self, signs, types, records):
         for contract, abstract in self.contracts.items():

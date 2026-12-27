@@ -24,13 +24,14 @@ KEPT = re.compile(r'get|getIfPresent|getOrDefault|TryGetValue')
 
 def walk(node):
     queue, seen = [node], set()
+    pop = queue.pop
     while queue:
-        one = queue.pop()
+        one = pop()
         if one.id in seen:  # a ?. chain names its own invocation as the object
             continue
         seen.add(one.id)
         yield one
-        queue += reversed(one.named_children)
+        queue.extend(reversed(one.named_children))
 
 
 def bare(node):
@@ -178,20 +179,31 @@ def generic_item(type_node):
 
 def field_type_node(one, name):
     """The declared type node of a field of OneClass `one`, or None."""
+    cache = one.__dict__.setdefault('_field_types', {})
+    if name in cache:
+        return cache[name]
+    found = None
     for member in one.members:
         if member.type == 'field_declaration':
             holder = next((c for c in member.named_children if c.type == 'variable_declaration'), member)
             if any(text(c.child_by_field_name('name')) == name for c in holder.named_children if c.type == 'variable_declarator'):
-                return holder.child_by_field_name('type')
+                found = holder.child_by_field_name('type')
+                break
         elif member.type == 'property_declaration':
             if text(member.child_by_field_name('name')) == name:
-                return member.child_by_field_name('type')
-    for child in one.node.children:
-        if child.type in ('parameter_list', 'formal_parameters'):
-            for param in child.named_children:
-                if param.type in ('formal_parameter', 'parameter') and text(param.child_by_field_name('name') or param.child_by_field_name('pattern')) == name:
-                    return param.child_by_field_name('type')
-    return None
+                found = member.child_by_field_name('type')
+                break
+    if found is None:
+        for child in one.node.children:
+            if child.type in ('parameter_list', 'formal_parameters'):
+                for param in child.named_children:
+                    if param.type in ('formal_parameter', 'parameter') and text(param.child_by_field_name('name') or param.child_by_field_name('pattern')) == name:
+                        found = param.child_by_field_name('type')
+                        break
+                if found is not None:
+                    break
+    cache[name] = found
+    return found
 
 
 def resolve(signs, word, source, space):

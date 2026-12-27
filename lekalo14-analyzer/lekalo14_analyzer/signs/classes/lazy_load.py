@@ -19,6 +19,8 @@ class LazyLoadSign:
     def read(self, signs, one, source, space):
         if signs.language.types_of.get(one.node.type) != 'class' or not one.fields:
             return
+        lazy_fields = {f for f in one.fields
+                       if (n := field_type_node(one, f)) is not None and short_of(base(n)) == 'Lazy'}
         for function in one.functions:
             if function in one.creates or function.type == 'property_declaration':
                 continue
@@ -30,7 +32,7 @@ class LazyLoadSign:
                 continue
             if any(node.type == 'throw_statement' for node in walk(function)):
                 continue
-            if self.lazy_shape(function, one):
+            if self.lazy_shape(function, one, lazy_fields):
                 self.found.append((one.name, source.rel, function.start_point.row + 1))
                 return
 
@@ -39,23 +41,23 @@ class LazyLoadSign:
         words = set()
         for one in function.named_children:
             if one.type in ('modifiers', 'modifier'):
-                words.update(text(c) for c in one.named_children)
-                words.add(text(one))
+                words.update(text(c) for c in one.children)
         return words
 
-    def lazy_shape(self, function, one):
+    def lazy_shape(self, function, one, lazy_fields=()):
         returns = return_values(function)
         if not returns:
             return False
+        nodes = list(walk(function))
         # C# `field ??= maker; return field;`
-        for node in walk(function):
+        for node in nodes:
             if node.type == 'assignment_expression' and len(node.children) > 1 and text(node.children[1]) == '??=':
                 field = self.field_of(node.child_by_field_name('left'), one)
                 if field and self.is_maker(node.child_by_field_name('right')) \
                         and all(self.field_of(r, one) == field for r in returns):
                     return True
         # `if (field == null) { field = maker; } return field;` (and the != form)
-        for node in walk(function):
+        for node in nodes:
             if node.type != 'if_statement':
                 continue
             guard = self.guard_field(node.child_by_field_name('condition'), one)
@@ -77,12 +79,10 @@ class LazyLoadSign:
             if made and all(self.field_of(r, one) == guard for r in returns):
                 return True
         # C# Lazy<T> field made on first use, returned through .Value
-        for field in one.fields:
-            node = field_type_node(one, field)
-            if node is not None and short_of(base(node)) == 'Lazy':
-                if self.lazy_field_made(one, field) and all(
-                        self.field_of(r, one) == field and self.is_value_access(r) for r in returns):
-                    return True
+        for field in lazy_fields:
+            if self.lazy_field_made(one, field) and all(
+                    self.field_of(r, one) == field and self.is_value_access(r) for r in returns):
+                return True
         return False
 
     def lazy_field_made(self, one, field):

@@ -125,6 +125,9 @@ class BuilderSign:
         for value in return_values(function):
             value = bare(value)
             if value is not None and value.type in CREATES and short_of(base(value)) != own:
+                holder = next((c for c in value.named_children if c.type == 'argument_list'), None)
+                if holder is not None and len(holder.named_children) == 1 and holder.named_children[0].type == 'this':
+                    return value.start_point.row + 1  # `new Hero(this)`: the fields go through the builder
                 used = set()
                 for node in walk(function):
                     if node.type in ('field_access', 'member_access_expression'):

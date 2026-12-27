@@ -39,11 +39,12 @@ class ObserverSign:
             self.check_events(one)
             return
         puts = {}  # field -> [param type words]
+        locals_cache = {}
         for function in one.functions:
             if function in one.creates:
                 continue
             params = dict(given(function.child_by_field_name('parameters')))
-            locals_ = self.locals_from_fields(one, function)
+            locals_ = locals_cache.setdefault(id(function), self.locals_from_fields(one, function))
             hidden = set(params) | {text(c.child_by_field_name('name')) for c in walk(function) if c.type == 'variable_declarator'}
             for node in walk(function):
                 if node.type not in ('method_invocation', 'invocation_expression'):
@@ -57,32 +58,38 @@ class ObserverSign:
         if not puts:
             self.check_events(one)
             return
-        # a loop over a kept field that is not a pure notify loop reads the kept objects
-        read_fields = set()
-        for function in one.functions:
-            for loop in (n for n in walk(function) if n.type in LOOPS):
-                field = self.loop_field(one, loop, function)
-                if field in puts and not self.pure_notify(loop):
-                    read_fields.add(field)
+        # one walk per function: loops over a kept field that are not pure notify loops
+        # read the kept objects; pure ones notify; field.forEach is the same walk
+        scanned = []
         for function in one.functions:
             if function in one.creates:
                 continue
+            loops, for_each = [], []
+            for node in walk(function):
+                if node.type in LOOPS:
+                    loops.append(node)
+                elif node.type in ('method_invocation', 'invocation_expression'):
+                    call = Call(node)
+                    if call.name in ('forEach', 'ForEach') and call.args:
+                        for_each.append((node, call))
+            scanned.append((function, loops, for_each))
+        read_fields = set()
+        for function, loops, _ in scanned:
+            for loop in loops:
+                field = self.loop_field(one, loop, function, locals_cache)
+                if field in puts and not self.pure_notify(loop):
+                    read_fields.add(field)
+        for function, loops, for_each in scanned:
             enclosing = text(function.child_by_field_name('name'))
-            for loop in (n for n in walk(function) if n.type in LOOPS):
-                field = self.loop_field(one, loop, function)
+            for loop in loops:
+                field = self.loop_field(one, loop, function, locals_cache)
                 if field not in puts or field in read_fields:
                     continue
                 hit = self.notify_call(loop)
                 if hit:
                     self.found.append((owner, source.rel, hit[0].start_point.row + 1, candidates[field], hit[1], enclosing))
                     break
-            # field.forEach(part -> part.work(...)) is the same walk
-            for node in walk(function):
-                if node.type not in ('method_invocation', 'invocation_expression'):
-                    continue
-                call = Call(node)
-                if call.name not in ('forEach', 'ForEach') or not call.args:
-                    continue
+            for node, call in for_each:
                 field = one.held(call.object, set()) if call.object is not None else None
                 if field in puts and field not in read_fields:
                     hit = self.foreaach_call(call.args[0])
@@ -209,12 +216,12 @@ class ObserverSign:
             return root
         return None
 
-    def loop_field(self, one, loop, function):
+    def loop_field(self, one, loop, function, locals_cache=None):
         """The kept field a loop walks: the field itself, a local copy, or one list inside a map."""
         source = loop.child_by_field_name('value') if loop.type == 'enhanced_for_statement' else loop.child_by_field_name('right')
         if source is None:
             return None
-        locals_ = self.locals_from_fields(one, function)
+        locals_ = locals_cache.setdefault(id(function), self.locals_from_fields(one, function)) if locals_cache else self.locals_from_fields(one, function)
         if source.type == 'identifier' and text(source) in locals_:
             return locals_[text(source)]
         held = one.held(source, set())

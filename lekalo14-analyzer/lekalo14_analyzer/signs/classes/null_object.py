@@ -29,7 +29,7 @@ class NullObjectSign:
                 else:
                     methods[name] = ('work', function.start_point.row + 1)
                 continue
-            steps = steps_of(function)
+            steps = [s for s in steps_of(function) if s.type not in ('line_comment', 'block_comment')]
             if not steps:
                 methods[name] = ('neutral', function.start_point.row + 1)
             elif len(steps) == 1 and steps[0].type == 'return_statement' and steps[0].named_children \

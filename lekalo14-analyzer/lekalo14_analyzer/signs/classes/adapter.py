@@ -63,8 +63,7 @@ class AdapterSign:
         words = set()
         for one in function.named_children:
             if one.type in ('modifiers', 'modifier'):
-                words.update(text(c) for c in one.named_children)
-                words.add(text(one))
+                words.update(text(c) for c in one.children)
         return words
 
     def hand_line(self, function, one, field):

@@ -14,6 +14,8 @@ class TemplateMethodSign:
     def read(self, signs, one, source, space):
         funcs = {}
         for function in one.functions:
+            if function in one.creates:
+                continue
             funcs.setdefault(function_name(function), function)
         abstract, methods = set(), {}
         for name, function in funcs.items():
@@ -53,8 +55,6 @@ class TemplateMethodSign:
         steps = steps_of(function)
         if not steps:
             return 'empty'
-        if self.returns_new(function, funcs, seen):
-            return 'new'
         returns = [one for one in steps if one.type == 'return_statement']
         if len(steps) == 1 and returns:
             value = bare(returns[0].named_children[0]) if returns[0].named_children else None
@@ -64,6 +64,10 @@ class TemplateMethodSign:
                     return 'factory'  # one return of a static factory call
             if self.is_literal(value):
                 return 'literal'
+        if not any(one.type == 'return_statement' and one.named_children for one in steps):
+            return 'other'
+        if self.returns_new(function, funcs, seen):
+            return 'new'
         return 'other'
 
     def returns_new(self, function, funcs, seen):
@@ -74,6 +78,12 @@ class TemplateMethodSign:
         seen = seen | {key}
         returns = return_values(function)
         if not returns:
+            return False
+        if all(bare(v) is not None and bare(v).type in CREATES for v in returns):
+            return True
+        if any(bare(v) is None or (bare(v).type not in CREATES
+                                   and bare(v).type not in ('method_invocation', 'invocation_expression', 'identifier'))
+               for v in returns):
             return False
         made = {}
         for node in walk(function):
