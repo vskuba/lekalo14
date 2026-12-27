@@ -127,9 +127,57 @@ def test_a_trait_of_the_language_itself_is_no_contract(tmp_path):
         pub trait Iterator { fn take(&mut self) -> i32; fn give(&mut self) -> i32;
             fn run(&mut self) { let a = self.take(); let b = self.give(); println!("{}", a + b); } }
         pub struct Mail { pub count: Count }
-        impl Iterator for Mail { fn take(&mut self) -> i32 { self.count.hits + 1 }
-            fn give(&mut self) -> i32 { self.count.hits } }
+        impl Iterator for Mail { fn take(&mut self) -> i32 { println!("m"); self.count.hits }
+            fn give(&mut self) -> i32 { println!("g"); self.count.hits } }
         pub struct Fax { pub count: Count }
-        impl Iterator for Fax { fn take(&mut self) -> i32 { self.count.hits }
-            fn give(&mut self) -> i32 { self.count.hits + 2 } }'''
+        impl Iterator for Fax { fn take(&mut self) -> i32 { println!("f"); self.count.hits }
+            fn give(&mut self) -> i32 { println!("g"); self.count.hits } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_two_getters_over_one_expression_are_no_skeleton(tmp_path):
+    """The ready method computes from two getters of stored data: a property, not an order of steps."""
+    text = '''pub trait Shape { fn width(&self) -> usize; fn height(&self) -> usize;
+        fn area(&self) -> usize { self.width() * self.height() } }
+        pub struct Box { pub w: usize, pub h: usize }
+        impl Shape for Box { fn width(&self) -> usize { self.w } fn height(&self) -> usize { self.h } }
+        pub struct Pair(usize, usize);
+        impl Shape for Pair { fn width(&self) -> usize { self.0 } fn height(&self) -> usize { self.1 } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_a_forward_to_another_step_is_a_getter(tmp_path):
+    """`fn height(&self) -> usize { self.width() }` hands the other step back: no work stands behind it."""
+    text = '''pub trait Shape { fn width(&self) -> usize; fn height(&self) -> usize;
+        fn area(&self) -> usize { self.width() + self.height() } }
+        pub struct Box { pub w: usize }
+        impl Shape for Box { fn width(&self) -> usize { self.w } fn height(&self) -> usize { self.width() } }
+        pub struct Pair { pub n: usize }
+        impl Shape for Pair { fn width(&self) -> usize { self.n } fn height(&self) -> usize { self.width() } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_one_step_and_a_word_of_its_own_is_a_skeleton(tmp_path):
+    """The parent asks one real step and says something of its own around it: the order is the pattern."""
+    text = '''pub struct Note { pub text: String }
+        pub trait Send2 { fn body(&mut self) -> Note; fn rest(&mut self) -> i32;
+            fn ship(&mut self) -> i32 { println!("start"); let one = self.body();
+                println!("{}", one.text); self.rest() } }
+        pub struct Mail { pub n: i32 }
+        impl Send2 for Mail { fn body(&mut self) -> Note { println!("m"); Note { text: "m".into() } }
+            fn rest(&mut self) -> i32 { println!("r"); 1 } }
+        pub struct Fax { pub n: i32 }
+        impl Send2 for Fax { fn body(&mut self) -> Note { println!("f"); Note { text: "f".into() } }
+            fn rest(&mut self) -> i32 { println!("r"); 2 } }'''
+    assert seen(tmp_path, text) == {('Send2::ship', 3, ('Fax', 'Mail', 'Send2'))}
+
+
+def test_one_step_and_no_word_of_its_own_is_no_skeleton(tmp_path):
+    """The parent calls steps and nothing else: one of them works, the other reads — no order of its own."""
+    text = '''pub trait Send2 { fn body(&mut self) -> i32; fn rest(&mut self) -> i32;
+        fn ship(&mut self) { self.body(); self.rest(); } }
+        pub struct Mail { pub n: i32 }
+        impl Send2 for Mail { fn body(&mut self) -> i32 { println!("m"); 1 } fn rest(&mut self) -> i32 { 2 } }
+        pub struct Fax { pub n: i32 }
+        impl Send2 for Fax { fn body(&mut self) -> i32 { println!("f"); 3 } fn rest(&mut self) -> i32 { 4 } }'''
     assert not seen(tmp_path, text)
