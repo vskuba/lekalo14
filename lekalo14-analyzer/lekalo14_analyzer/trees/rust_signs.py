@@ -4,10 +4,11 @@ The reader of the language finds a pattern by the shape of the code, not by name
 whose type holds `Box<dyn Trait>`, or a generic field bounded by the same trait, is a wrapper of its own interface.
 The answer is the same for every language: a record gets `groups`, each {kind, name, file, line, parts}.
 """
-import re
+import importlib, os, pkgutil, re
 
 from .nodes import base, for_tests, text
 from ..sign_groups import Types, add
+from ..signs import rust as rust_folder
 
 BOXES = {'Box', 'Arc', 'Rc'}
 # Traits every type may have: printing, comparing, copying. Passing such a call to a field is no pattern.
@@ -15,6 +16,29 @@ EVERYDAY = {'Display', 'Debug', 'Clone', 'Copy', 'PartialEq', 'Eq', 'PartialOrd'
             'From', 'Into', 'TryFrom', 'TryInto', 'AsRef', 'AsMut', 'Borrow', 'Deref', 'DerefMut', 'ToString', 'FromStr',
             'Error', 'Serialize', 'Deserialize', 'Iterator', 'IntoIterator'}
 LITERALS = {'string_literal', 'integer_literal', 'boolean_literal', 'float_literal'}
+# Maps, lists and plain data: a field of these holds no object of its own, only values.
+MAPS = {'HashMap', 'BTreeMap', 'IndexMap', 'FxHashMap', 'DashMap', 'OrderedMap', 'SmallMap', 'MultiMap'}
+CONTAINERS = {'Vec', 'VecDeque', 'LinkedList', 'BinaryHeap', 'HashSet', 'BTreeSet', 'Slab', 'Array'}
+LAZY = {'Option', 'OnceCell', 'OnceLock', 'LazyLock', 'Lazy', 'RefCell', 'Cell', 'Mutex', 'RwLock', 'Cow'}
+PLAIN = {'String', 'OsString', 'OsStr', 'PathBuf', 'Path', 'CStr', 'CString', 'SocketAddr', 'IpAddr', 'Ipv4Addr',
+         'Ipv6Addr', 'Duration', 'Instant', 'SystemTime', 'NaiveDate', 'NaiveDateTime', 'Uri', 'HeaderMap', 'ByteBuf',
+         'NonZeroU8', 'NonZeroU16', 'NonZeroU32', 'NonZeroU64', 'NonZeroUsize', 'NonZeroI32', 'NonZeroI64'}
+
+
+def patterns():
+    """The signs of the folder signs/rust: every file brings one pattern, the reader knows no pattern by name."""
+    folder = os.path.dirname(rust_folder.__file__)
+    found = []
+    for one in pkgutil.iter_modules([folder]):
+        if one.name.endswith('_test'):
+            continue
+        module = importlib.import_module(rust_folder.__name__ + '.' + one.name)
+        for value in vars(module).values():
+            if isinstance(value, type) and value.__module__ == module.__name__ \
+                    and callable(getattr(value, 'read', None)) and callable(getattr(value, 'join', None)):
+                found.append(value())
+                break
+    return found
 
 
 def walk(node):
@@ -36,6 +60,63 @@ def type_args(node):
     """The values inside a generic type: Vec<T> -> [T]."""
     rows = next((one for one in node.named_children if one.type == 'type_arguments'), None)
     return list(rows.named_children) if rows is not None else []
+
+
+def map_held(node):
+    """What a map field holds: (key node, value node) for HashMap<K, V>, BTreeMap<K, V>, None otherwise."""
+    if node is None or head(node) not in MAPS:
+        return None
+    args = type_args(node)
+    return (args[0], args[1]) if len(args) == 2 else None
+
+
+def kept(node):
+    """An object or a function behind the type of a field: a trait object, a box, a reference, an Option.
+    ('dyn', trait) | ('concrete', type) | ('fn', '') | None for plain data and containers."""
+    if node is None:
+        return None
+    if node.type in ('function_pointer_type', 'closure_expression') or head(node) == 'fn':
+        return 'fn', ''
+    one = held(node)
+    if one:
+        return one
+    if node.type in ('type_identifier', 'scoped_type_identifier'):
+        word = base(node)
+        if plain(word) or word.split('.')[-1] in CONTAINERS | MAPS | LAZY:
+            return None
+        return 'concrete', word
+    return None
+
+
+def kept_item(node):
+    """What a list, or a map of lists, holds: the answer of kept() for its items, or None."""
+    if node is None:
+        return None
+    word = head(node)
+    if word in ('Vec', 'VecDeque', 'BinaryHeap'):
+        args = type_args(node)
+        return kept(args[0]) if args else None
+    if word in MAPS:
+        args = type_args(node)
+        return kept_item(args[1]) if len(args) == 2 else None
+    return kept(node)
+
+
+def plain(word):
+    """Plain data of the language: a number, text, a byte, a path, an address."""
+    return (word or '').split('.')[-1] in PLAIN
+
+
+def given_nodes(parameters):
+    """(name, type node) of every value a function takes, the object itself aside."""
+    out = []
+    for one in parameters.named_children if parameters is not None else []:
+        if one.type in ('parameter', 'spread_parameter', 'formal_parameter'):
+            named = one.child_by_field_name('pattern') or one.child_by_field_name('name')
+            kind = one.child_by_field_name('type')
+            if named is not None and kind is not None:
+                out.append((text(named), kind))
+    return out
 
 
 def held(node):
@@ -105,6 +186,71 @@ def call_on(node, method):
         and text(node.child_by_field_name('function').child_by_field_name('field')) == method
 
 
+def called(node):
+    """The name a call is made by: Box::new -> new, self.x.borrow_mut() -> borrow_mut, f() -> f."""
+    inner = node.child_by_field_name('function') if node is not None and node.type == 'call_expression' else None
+    if inner is None:
+        return ''
+    if inner.type == 'field_expression':
+        return text(inner.child_by_field_name('field'))
+    if inner.type == 'scoped_identifier':
+        return text(inner).split('::')[-1]
+    return text(inner)
+
+
+def called_on(node):
+    """What a call goes on, the name of the method aside: self.x.borrow() -> self.x."""
+    inner = node.child_by_field_name('function') if node is not None and node.type == 'call_expression' else None
+    return inner.child_by_field_name('value') if inner is not None and inner.type == 'field_expression' else None
+
+
+def dropped(node):
+    """A call made as a line of its own: what it gives back goes nowhere."""
+    return node is not None and node.parent is not None and node.parent.type == 'expression_statement'
+
+
+WRAPS = {'Box', 'Rc', 'Arc', 'Some', 'Ok', 'Err', 'clone', 'to_owned', 'cloned', 'into', 'borrow', 'borrow_mut'}
+
+
+def unwrapped(node):
+    """The name a value keeps when the wrappers of the language are taken off it: Box::new(p) -> p, &p -> p, p.clone() -> p."""
+    while node is not None:
+        if node.type in ('reference_expression', 'parenthesized_expression'):
+            node = node.child_by_field_name('value') or (node.named_children[0] if node.named_children else None)
+            continue
+        if node.type == 'call_expression':
+            inner = node.child_by_field_name('function')
+            if inner is None or (text(inner) not in WRAPS and called(node) not in WRAPS):
+                return None
+            args = node.child_by_field_name('arguments').named_children if node.child_by_field_name('arguments') else []
+            node = args[0] if args else None
+            continue
+        return text(node) if node.type == 'identifier' else None
+    return None
+
+
+def binds(node):
+    """Every name a pattern of the grammar gives: `x`, `&x`, `mut x`, `(a, b)`."""
+    return {text(one) for one in walk(node) if one.type == 'identifier'}
+
+
+def closure_names(closure):
+    """The names a closure is called with, through the patterns of the language."""
+    params = closure.child_by_field_name('parameters')
+    return binds(params) if params is not None else set()
+
+
+def given_names(function):
+    """The names a function is given by its caller."""
+    return {one for one, _ in given_nodes(function.child_by_field_name('parameters'))}
+
+
+def method_of(call):
+    """(the name of the method, what it goes on, the values inside the brackets) of one call."""
+    return called(call), called_on(call), (call.child_by_field_name('arguments').named_children
+                                           if call.child_by_field_name('arguments') is not None else [])
+
+
 def closure_params(closure):
     params = closure.child_by_field_name('parameters')
     return {text(one) for one in params.named_children if one.type == 'identifier'} if params is not None else set()
@@ -139,6 +285,36 @@ class ImplInfo:
         self.functions = [one for one in body.named_children if one.type == 'function_item'] if body is not None else []
 
 
+class TraitInfo:
+    """The contract of one `trait`: the methods a type must write, and the ready ones of its own."""
+
+    def __init__(self, language, source, space, node):
+        self.language, self.source, self.space, self.node = language, source, space, node
+        self.word = text(node.child_by_field_name('name'))
+        self.full = language.at(source, self.word)
+        self.kind = language.kinds.get(self.full, '')
+        self.required, self.provided, self.types, self.consts = {}, {}, {}, []
+        self.parents = []
+        bounds = node.child_by_field_name('bounds')
+        if bounds is not None:
+            self.parents = [base(one) for one in bounds.named_children if one.type != 'lifetime']
+        body = node.child_by_field_name('body')
+        for one in body.named_children if body is not None else []:
+            name = text(one.child_by_field_name('name'))
+            if one.type == 'function_signature_item':
+                self.required[name] = one
+            elif one.type == 'function_item':
+                self.provided[name] = one
+            elif one.type == 'associated_type':
+                self.types[name] = one
+            elif one.type == 'const_item':
+                self.consts.append(one)
+
+    def line(self, method):
+        one = self.required.get(method) or self.provided.get(method)
+        return one.start_point.row + 1 if one is not None else 0
+
+
 class RustSigns:
     """Collects the shapes of one Rust project, then joins them into groups."""
 
@@ -146,6 +322,9 @@ class RustSigns:
         self.language = language
         self.structs, self.impls, self.statics, self.macros, self.functions = {}, [], [], [], []
         self.trait_impls = {}  # trait key -> set of records that implement it
+        self.traits = {}  # trait record -> TraitInfo
+        self.file_impls = {}  # source -> [ImplInfo] of that file
+        self.patterns = patterns()
 
     def join(self, records):
         Types(records)
@@ -158,6 +337,10 @@ class RustSigns:
         self.pipes()
         self.builder()
         self.state()
+        for sign in self.patterns:
+            for source in self.language.sources:
+                sign.read(self, source)
+            sign.join(self, self.language.records)
 
     # ---- collecting ----
 
@@ -169,6 +352,9 @@ class RustSigns:
         for one in node.named_children:
             if one.type == 'struct_item':
                 self.structs.setdefault(self.language.at(source, text(one.child_by_field_name('name'))), StructInfo(source, space, one))
+            elif one.type == 'trait_item':
+                info = TraitInfo(self.language, source, space, one)
+                self.traits.setdefault(info.full, info)
             elif one.type == 'impl_item' and one.child_by_field_name('body') is not None:
                 self.learn_impl(source, space, one)
             elif one.type == 'function_item':
@@ -192,6 +378,7 @@ class RustSigns:
             info.trait_key = info.trait_full if info.trait_full in self.language.kinds else info.trait_word.split('.')[-1]
             self.trait_impls.setdefault(info.trait_key, set()).add(info.record)
         self.impls.append(info)
+        self.file_impls.setdefault(source, []).append(info)
         for function in info.functions:
             self.functions.append((source, space, function, info.record))
 
@@ -210,6 +397,70 @@ class RustSigns:
 
     def fn_full(self, source, node, record):
         return (record or self.language.at(source)) + '.' + text(node.child_by_field_name('name'))
+
+    # ---- facts shared by the signs of the folder signs/rust ----
+
+    def body(self, function):
+        return function.child_by_field_name('body')
+
+    def own(self, function):
+        """The name a function of an impl gives itself."""
+        return text(function.child_by_field_name('name'))
+
+    def self_kind(self, function):
+        """How the function takes the object: 'self', '&self', '&mut self', or None for an associated function."""
+        parameters = function.child_by_field_name('parameters')
+        for one in parameters.named_children if parameters is not None else []:
+            if one.type == 'self_parameter':
+                return text(one).replace(' ', '')
+        return None
+
+    def is_ctor(self, function):
+        """A function that makes the object of its own impl: `fn new(...) -> Self`."""
+        if self.self_kind(function) is not None:
+            return False
+        name = self.own(function)
+        if name in ('new', 'default', 'from', 'into'):
+            return True
+        return_type = function.child_by_field_name('return_type')
+        return return_type is not None and base(return_type) in ('Self', 'Self ::')
+
+    def parameters(self, function):
+        """{name: type node} of the values a function takes."""
+        return dict(given_nodes(function.child_by_field_name('parameters')))
+
+    def impls_of(self, record):
+        """Every impl block written for a record of this project."""
+        return [one for one in self.impls if one.record == record]
+
+    def contract(self, word, source, space):
+        """The trait of this project a written word names, or None."""
+        full = self.language.find(word, source, space) if word else None
+        if full and full in self.traits:
+            return self.traits[full]
+        if full and full in self.language.kinds and self.language.kinds[full] == 'interface':
+            return self.traits.get(full)
+        return None
+
+    def below(self, trait_full):
+        """The records of this project that answer for a trait, through its own parents."""
+        keys = [one.trait_key for one in self.impls if one.trait_full == trait_full or one.trait_word == trait_full]
+        found = set()
+        for key in set(keys):
+            found |= set(self.trait_impls.get(key, ()))
+        return {one for one in found if one in self.language.records}
+
+    def foreign(self, word, source, space):
+        """Whether a type word names a thing of a library: not declared in this project, yet named in its imports."""
+        if not word:
+            return False
+        full = self.language.find(word, source, space)
+        if full and (full in self.language.kinds or full in self.language.records):
+            return False
+        last = word.split('.')[-1]
+        if last in PLAIN or last in CONTAINERS or last in MAPS or last in LAZY or last in BOXES:
+            return False
+        return True
 
     def home_record(self, source, record):
         return self.language.records.get(record or self.language.at(source))
