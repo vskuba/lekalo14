@@ -37,19 +37,27 @@ class IdentityMapSign
         if (!$stmts) {
             return null;
         }
-        $derived = [];
+        $params = [];
         foreach ($method->getParams() as $param) {
             if ($param->var instanceof Node\Expr\Variable && is_string($param->var->name)) {
-                $derived[$param->var->name] = true;
+                $params[$param->var->name] = true;
             }
         }
-        // locals made from a parameter (directly, or through a call taking it) keep the id
+        // a key is the parameter itself, or a local made from it by one conversion
+        $derived = $params;
         foreach ($finder->findInstanceOf($stmts, Node\Expr\Assign::class) as $assign) {
-            if (!$assign->var instanceof Node\Expr\Variable || !is_string($assign->var->name)) {
+            if (!$assign->var instanceof Node\Expr\Variable || !is_string($assign->var->name)
+                || isset($derived[$assign->var->name])) {
                 continue;
             }
-            foreach ($finder->findInstanceOf([$assign->expr], Node\Expr\Variable::class) as $var) {
-                if (is_string($var->name) && isset($derived[$var->name])) {
+            $rhs = $assign->expr;
+            $one = $rhs instanceof Node\Expr\FuncCall || $rhs instanceof Node\Expr\MethodCall
+                || $rhs instanceof Node\Expr\StaticCall;
+            if (!$one) {
+                continue;
+            }
+            foreach ($finder->findInstanceOf([$rhs], Node\Expr\Variable::class) as $var) {
+                if (is_string($var->name) && isset($params[$var->name])) {
                     $derived[$assign->var->name] = true;
                     break;
                 }

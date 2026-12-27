@@ -104,3 +104,48 @@ class Counter {
 }
 '''
     assert found(tmp_path, {'counter.php': text}) == []
+
+
+def test_a_key_joined_of_several_parts_is_not_identity_map(tmp_path):
+    """A key joined of several parts is not one conversion of the parameter."""
+    text = '''<?php
+namespace App;
+class Client {}
+class Gateway {
+    /** @var array<string, Client> */
+    private array $clients = [];
+    public function get(string $kind, string $id): Client {
+        $key = $kind . ':' . $id;
+        if (isset($this->clients[$key])) {
+            return $this->clients[$key];
+        }
+        $client = $this->store->loadClient($key);
+        $this->clients[$key] = $client;
+        return $this->clients[$key];
+    }
+}
+'''
+    assert found(tmp_path, {'gateway.php': text}) == []
+
+
+def test_a_key_through_two_conversions_is_not_identity_map(tmp_path):
+    """One conversion only: a key made from a key made from the parameter."""
+    text = '''<?php
+namespace App;
+class Client {}
+class Gateway {
+    /** @var array<string, Client> */
+    private array $clients = [];
+    public function get(string $id): Client {
+        $clean = ltrim($id, '\\\\');
+        $key = strtoupper($clean);
+        if (isset($this->clients[$key])) {
+            return $this->clients[$key];
+        }
+        $client = $this->store->loadClient($key);
+        $this->clients[$key] = $client;
+        return $this->clients[$key];
+    }
+}
+'''
+    assert found(tmp_path, {'gateway.php': text}) == []
