@@ -81,6 +81,38 @@ class RealWorker implements Worker {
     assert found(tmp_path, 'java', {'Worker.java': text}) == []
 
 
+def test_csharp_null_object_made_value_is_work_but_empty_collection_is_neutral(tmp_path):
+    text = '''
+    public interface IDbProvider {
+        string ConnectionString { get; }
+        object Metadata { get; }
+        object CreateCommand();
+        void Shutdown();
+    }
+    public class MadeProvider : IDbProvider {
+        public string ConnectionString => "";
+        public object Metadata => new();
+        public object CreateCommand() => null;
+        public void Shutdown() { }
+    }
+    public class EmptyListProvider : IDbProvider {
+        public string ConnectionString => "";
+        public object Metadata => new System.Collections.Generic.List<object>();
+        public object CreateCommand() => null;
+        public void Shutdown() { }
+    }
+    public class RealProvider : IDbProvider {
+        public string ConnectionString => "server";
+        public object Metadata => new object();
+        public object CreateCommand() { return new object(); }
+        public void Shutdown() { }
+    }'''
+    # MadeProvider falls: `new()` makes a value with content. EmptyListProvider
+    # stays: an empty collection is neutral.
+    assert found(tmp_path, 'cs', {'DbProvider.cs': text}) == [
+        ('EmptyListProvider', ['EmptyListProvider', 'IDbProvider'], 15)]
+
+
 def test_csharp_null_object_with_one_live_constructor_is_still_one(tmp_path):
     text = '''
 public interface IWorker { bool DoWork(); string Name(); }

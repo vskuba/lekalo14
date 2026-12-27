@@ -16,7 +16,22 @@ class NullObjectSign:
         is_interface = signs.language.types_of.get(one.node.type) == 'interface'
         methods, has_neutral_return = {}, False
         for function in one.functions:
-            if function.type != 'method_declaration':
+            if function.type not in ('method_declaration', 'property_declaration'):
+                continue
+            if function.type == 'property_declaration':
+                # only an expression-bodied property says what it returns;
+                # an auto-property is storage, not work
+                if 'static' in marks(function):
+                    continue
+                arrow = next((c for c in function.named_children if c.type == 'arrow_expression_clause'), None)
+                if arrow is None or not arrow.named_children:
+                    continue
+                name = function_name(function)
+                if self.is_neutral(bare(arrow.named_children[0])):
+                    methods[name] = ('neutral', function.start_point.row + 1)
+                    has_neutral_return = True
+                else:
+                    methods[name] = ('work', function.start_point.row + 1)
                 continue
             name = function_name(function)
             if 'static' in marks(function):
