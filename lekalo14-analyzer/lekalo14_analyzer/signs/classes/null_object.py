@@ -70,7 +70,7 @@ class NullObjectSign:
         for name, info in self.classes.items():
             if name not in types.all or types.all[name]['kind'] != 'class':
                 continue
-            if '/test' in info['file'].replace('\\', '/').lower() or '/tests' in info['file'].replace('\\', '/').lower():
+            if any('test' in seg.lower() for seg in info['file'].replace('\\', '/').split('/')):
                 continue
             if not info['has_neutral_return']:
                 continue
