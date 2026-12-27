@@ -172,6 +172,12 @@ type signFinder struct {
 	varList    []*varInfo
 }
 
+// signStep is one sign of the language: it reads its facts over all types and answers its groups.
+// A sign stands in its own file and enters itself into this list in its init(); the main file names no pattern.
+type signStep func(*signFinder)
+
+var goSigns []signStep
+
 func findSigns(s *scanner) {
 	groupsByRecord = map[string][]group{}
 	sg := &signFinder{
@@ -193,6 +199,9 @@ func findSigns(s *scanner) {
 	sg.visitors()
 	sg.states()
 	sg.stateFunctions()
+	for _, one := range goSigns {
+		one(sg)
+	}
 	sortGroups()
 }
 
@@ -2351,6 +2360,224 @@ func (sg *signFinder) states() {
 			addGroup(rec.Name, "state", it.name, firstFrom.rel, firstLine, parts)
 		}
 	}
+}
+
+// --- the helpers the signs of the own files share, they stand here once ---
+
+// the kinds a type of a field, a parameter or an answer can be.
+const (
+	kindPlain     = iota // a basic type, an error, a date, an identifier: data, not a thing
+	kindObject           // a struct, here or in a library, or a pointer to one
+	kindInterface        // an interface with methods
+	kindFunc             // a function type, named or plain
+	kindContainer        // a slice, an array, a map, a channel
+	kindUnknown          // the empty interface, or a type the reader does not see
+)
+
+var basicNames = map[string]bool{"string": true, "bool": true, "byte": true, "rune": true, "error": true,
+	"int": true, "int8": true, "int16": true, "int32": true, "int64": true, "uint": true, "uint8": true,
+	"uint16": true, "uint32": true, "uint64": true, "uintptr": true, "float32": true, "float64": true,
+	"complex64": true, "complex128": true, "any": true}
+
+// carrierPaths are the imports whose named types are a value the class only carries, not an object it adapts.
+var carrierPaths = map[string]bool{"time": true, "errors": true, "context": true, "io": true, "io/fs": true,
+	"io/ioutil": true, "os": true, "log": true, "log/slog": true, "bytes": true, "strings": true, "sync": true,
+	"sync/atomic": true, "math/big": true, "regexp": true}
+
+func isCarrierPath(p string) bool {
+	return carrierPaths[p] || strings.HasPrefix(p, "net/") || strings.HasSuffix(p, "/time") || strings.HasSuffix(p, "/errors") ||
+		strings.Contains(p, "/log/") || strings.Contains(p, "/uuid") || strings.HasSuffix(p, "/log") ||
+		strings.HasSuffix(p, "/logger") || strings.Contains(p, "/zap") || strings.Contains(p, "/logrus") ||
+		strings.Contains(p, "/zerolog")
+}
+
+// kindOf says what the type of an expression is: an object, an interface, a function, data or a container.
+func (sg *signFinder) kindOf(e ast.Expr, from *source, depth int) int {
+	e = unwrapParen(e)
+	if star, ok := e.(*ast.StarExpr); ok {
+		e = unwrapParen(star.X)
+	}
+	switch t := e.(type) {
+	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.Ellipsis:
+		return kindContainer
+	case *ast.FuncType:
+		return kindFunc
+	case *ast.InterfaceType:
+		for _, m := range t.Methods.List {
+			if _, ok := m.Type.(*ast.FuncType); ok {
+				return kindInterface
+			}
+		}
+		return kindUnknown // interface{} and any carry anything
+	case *ast.IndexExpr:
+		return sg.kindOf(t.X, from, depth)
+	case *ast.IndexListExpr:
+		return sg.kindOf(t.X, from, depth)
+	case *ast.Ident:
+		if basicNames[t.Name] {
+			if t.Name == "any" {
+				return kindUnknown
+			}
+			return kindPlain
+		}
+		if depth > 4 {
+			return kindUnknown
+		}
+		if one := sg.s.typeOf(t.Name, from); one != nil {
+			return sg.kindOfSpec(one, depth+1)
+		}
+		return kindUnknown
+	case *ast.SelectorExpr:
+		id, ok := t.X.(*ast.Ident)
+		if !ok {
+			return kindUnknown
+		}
+		p, known := from.imports[id.Name]
+		if !known {
+			return kindUnknown
+		}
+		if dir, local := sg.s.localDir(p); local {
+			if one := sg.s.types[dir+"\x00"+t.Sel.Name]; one != nil {
+				return sg.kindOfSpec(one, depth+1)
+			}
+			return kindUnknown
+		}
+		if isCarrierPath(p) {
+			return kindPlain
+		}
+		return kindObject
+	}
+	return kindUnknown
+}
+
+func (sg *signFinder) kindOfSpec(one *typeInfo, depth int) int {
+	if depth > 4 {
+		return kindUnknown
+	}
+	switch t := one.spec.Type.(type) {
+	case *ast.StructType:
+		return kindObject
+	case *ast.InterfaceType:
+		return sg.kindOf(t, one.from, depth+1)
+	case *ast.FuncType:
+		return kindFunc
+	}
+	return sg.kindOf(one.spec.Type, one.from, depth+1)
+}
+
+// paramsOf names the parameters of a function or method.
+func paramsOf(decl *ast.FuncDecl) map[string]bool {
+	out := map[string]bool{}
+	if decl.Type.Params == nil {
+		return out
+	}
+	for _, p := range decl.Type.Params.List {
+		for _, n := range p.Names {
+			out[n.Name] = true
+		}
+	}
+	return out
+}
+
+func (sg *signFinder) isPointerRecv(md *methodInfo) bool {
+	if md.decl.Recv == nil || len(md.decl.Recv.List) == 0 {
+		return false
+	}
+	_, ok := unwrapParen(md.decl.Recv.List[0].Type).(*ast.StarExpr)
+	return ok
+}
+
+// heldKey names the type of one kept thing: the innermost element behind slices, maps and pointers.
+func (sg *signFinder) heldKey(e ast.Expr, from *source) string {
+	for {
+		e = unwrapParen(e)
+		if elt, ok := sliceOf(e); ok {
+			e = elt
+			continue
+		}
+		if _, val, ok := mapOf(e); ok {
+			e = val
+			continue
+		}
+		if star, ok := e.(*ast.StarExpr); ok {
+			e = unwrapParen(star.X)
+			continue
+		}
+		break
+	}
+	if one := sg.typeInfoOf(e, from); one != nil {
+		return one.name
+	}
+	return sg.exprText(e)
+}
+
+// mapOf gives the key and value types of a map field.
+func mapOf(e ast.Expr) (key, val ast.Expr, ok bool) {
+	m, ok := unwrapParen(e).(*ast.MapType)
+	if !ok {
+		return nil, nil, false
+	}
+	return m.Key, m.Value, true
+}
+
+// sliceOf gives the element type of a slice field.
+func sliceOf(e ast.Expr) (elt ast.Expr, ok bool) {
+	a, is := unwrapParen(e).(*ast.ArrayType)
+	if !is || a.Len != nil {
+		return nil, false
+	}
+	return a.Elt, true
+}
+
+// funcResults lists the types a function gives back.
+func funcResults(decl *ast.FuncDecl) []ast.Expr {
+	var out []ast.Expr
+	if decl.Type.Results == nil {
+		return out
+	}
+	for _, r := range decl.Type.Results.List {
+		n := len(r.Names)
+		if n == 0 {
+			n = 1
+		}
+		for i := 0; i < n; i++ {
+			out = append(out, r.Type)
+		}
+	}
+	return out
+}
+
+// belowTypes names the structs of this project that answer an interface.
+func (sg *signFinder) belowTypes(iface *typeInfo) []string {
+	var out []string
+	for _, t := range sg.structs {
+		r := sg.s.records[t.name]
+		if r == nil {
+			continue
+		}
+		for _, one := range r.Impl {
+			if one == iface.name {
+				out = append(out, t.name)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// isNilCheck asks whether an expression tests a value against nil.
+func isNilCheck(b *ast.BinaryExpr) (ast.Expr, bool) {
+	if b.Op != token.EQL && b.Op != token.NEQ {
+		return nil, false
+	}
+	if isNil(b.Y) {
+		return b.X, true
+	}
+	if isNil(b.X) {
+		return b.Y, true
+	}
+	return nil, false
 }
 
 func (sg *signFinder) stateFunctions() {
