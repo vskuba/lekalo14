@@ -291,6 +291,10 @@ main:has(> .az) {
   width: 18px;
   height: 18px;
 }
+/* a group of Found is found by the analyzer, as beside a found pattern in the box: green, not violet */
+.az #found h2 .kind.analyzer {
+  color: var(--az-p);
+}
 .az #list h2 svg {
   flex: none;
   width: 18px;

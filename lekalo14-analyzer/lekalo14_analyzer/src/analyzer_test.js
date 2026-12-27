@@ -223,6 +223,12 @@ test("a find with no method of the data marks by its first file", () => {
   assert.ok(at("if (m[2] == sign[2]) methodPositions.add(pos)", collect) > collect, "the first file of the find stands in for its methods");
 });
 
+test("the groups of Found wear the green dots icon, as beside a found pattern in the box", () => {
+  const css = fs.readFileSync(path.join(__dirname, "analyzer.css"), "utf8");
+  assert.ok(css.includes(".az #found h2 .kind.analyzer"), "the Found heading has its own icon rule");
+  assert.ok(css.includes(".az #found h2 .kind.analyzer {\n  color: var(--az-p);\n}"), "green is found by the analyzer");
+});
+
 test("the line above the circles counts the kinds of the Found tab, once each", () => {
   const at = (needle, from) => source.indexOf(needle, from);
   const stage = at("function drawStage", 0);
