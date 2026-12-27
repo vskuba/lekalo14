@@ -577,3 +577,28 @@ def test_registry_entry_from_a_handed_factory_is_an_object(tmp_path):
     assert registries(tmp_path, source) == [
         ('registry', 'shop.Store', ['shop.Store']),
     ]
+
+
+def test_registry_value_class_reached_through_the_package_import(tmp_path):
+    (tmp_path / 'pkg').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'pkg' / '__init__.py').write_text('from .model import Item\n', encoding='utf-8')
+    (tmp_path / 'pkg' / 'model.py').write_text('class Item:\n    pass\n', encoding='utf-8')
+    (tmp_path / 'pkg' / 'store.py').write_text(textwrap.dedent('''
+        from pkg import Item
+
+        class Store:
+            def __init__(self):
+                self._items: dict[str, Item] = {}
+
+            def put(self, key: str, item: Item) -> None:
+                self._items[key] = item
+
+            def get(self, key: str):
+                return self._items[key]
+    '''), encoding='utf-8')
+    out = tmp_path / 'out.json'
+    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), 'pkg'],
+                   check=True, capture_output=True)
+    found = [(one['kind'], one['name'])
+             for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
+    assert ('registry', 'pkg.store.Store') in found

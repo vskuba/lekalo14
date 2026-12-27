@@ -245,14 +245,40 @@ class Sign:
             puts = []
             for method, nodes in zip(methods, method_nodes):
                 params = set(method_parameters(method))
+                aliases = {}
                 for one in nodes:
+                    if isinstance(one, ast.Assign) and len(one.targets) == 1 and isinstance(one.targets[0], ast.Name):
+                        value = one.value
+                        own = None
+                        if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) \
+                                and value.func.attr in ('get', 'setdefault'):
+                            own = own_property(value.func.value)
+                        elif isinstance(value, ast.Subscript):
+                            own = own_property(value.value)
+                        elif isinstance(value, ast.Attribute):
+                            own = own_property(value)
+                        if own in fields:
+                            aliases[one.targets[0].id] = (own, isinstance(value, (ast.Call, ast.Subscript)))
+                for one in nodes:
+                    if isinstance(one, ast.Call):
+                        given = list(one.args) + [kw.value for kw in one.keywords]
+                        field_args = [own_property(arg) for arg in given
+                                      if isinstance(arg, ast.Attribute) and own_property(arg) in fields]
+                        param_args = [arg.id for arg in given if isinstance(arg, ast.Name) and arg.id in params]
+                        for field in field_args:
+                            if param_args:
+                                puts.append((field, param_args[0], False, one.lineno, method))
                     if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute) and one.args:
                         if one.func.attr in ('append', 'add', 'insert'):
                             value = one.args[-1] if one.func.attr == 'insert' else one.args[0]
                             if isinstance(value, ast.Name) and value.id in params:
-                                field, form = put_target(one.func.value, fields)
-                                if field:
-                                    puts.append((field, value.id, form == 'map', one.lineno, method))
+                                if isinstance(one.func.value, ast.Name) and one.func.value.id in aliases:
+                                    field, is_map = aliases[one.func.value.id]
+                                    puts.append((field, value.id, is_map, one.lineno, method))
+                                else:
+                                    field, form = put_target(one.func.value, fields)
+                                    if field:
+                                        puts.append((field, value.id, form == 'map', one.lineno, method))
                     elif isinstance(one, ast.Assign):
                         for target in one.targets:
                             if isinstance(target, ast.Subscript) and own_property(target.value):
@@ -372,8 +398,8 @@ class Sign:
                         if stops_early(body):
                             continue
                         for call, method_name in calls_of(body, name):
-                            if not call.args and not call.keywords:
-                                continue  # a bare call tells nobody anything: that is a worker, not a notification
+                            if not call.args and not call.keywords and method_name is not None:
+                                continue  # a bare method call on each kept thing is a worker, not a notification
                             self.found.append((full, rel, call.lineno, item_type, method_name, method.name))
 
     def join(self, records, types):

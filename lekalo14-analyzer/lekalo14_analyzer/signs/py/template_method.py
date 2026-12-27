@@ -2,7 +2,7 @@
 import ast
 
 from ...sign_groups import add
-from ...signs_py import body_statements, class_made, is_abstract_method, nodes_of, own_property
+from ...signs_py import body_statements, class_made, is_abstract_method, nodes_of
 
 
 def literal(node):
@@ -41,7 +41,18 @@ def kind_of(method, resolver, methods=None):
                        and isinstance(value.func, (ast.Name, ast.Attribute))
                        and (resolver.resolve_dotted(value.func) or new_call(value, resolver, methods))
                        for value in returns):
-        return 'new_object'
+        made = {id(value) for value in returns}
+        work = False
+        for one in nodes_of(method.body):
+            if not isinstance(one, ast.Call) or id(one) in made:
+                continue
+            func = one.func
+            if isinstance(func, ast.Name) and func.id[:1].islower() and not resolver.resolve_dotted(func):
+                continue  # a call of a plain helper of the language, not work of its own
+            work = True
+            break
+        if not work:
+            return 'new_object'
     if len(body) == 1 and isinstance(body[0], ast.Return) and body[0].value is not None and literal(body[0].value):
         return 'constant'
     return 'normal'

@@ -401,3 +401,42 @@ def test_template_method_a_step_calling_a_maker_of_one_kind_is_factory_work(tmp_
                 return Product()
     '''
     assert templates(tmp_path, source) == []
+
+
+def test_template_method_a_step_that_works_then_makes_an_object_stays(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Request:
+            pass
+
+        class Headers:
+            pass
+
+        class Connection(ABC):
+            @abstractmethod
+            def parse_headers(self, event):
+                raise NotImplementedError
+
+            def handle(self, event):
+                return self.parse_headers(event)
+
+        class Server(Connection):
+            def parse_headers(self, event):
+                data = parse_h2(event.headers)
+                request = Request()
+                return Headers(data, request)
+
+        class Client(Connection):
+            def parse_headers(self, event):
+                data = parse_h2(event.headers)
+                response = Request()
+                return Headers(data, response)
+
+        def parse_h2(headers):
+            return headers
+    '''
+    assert templates(tmp_path, source) == [
+        ('template_method', 'shop.Connection::handle',
+         ['shop.Client', 'shop.Connection', 'shop.Server']),
+    ]

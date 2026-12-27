@@ -573,3 +573,44 @@ def test_adapter_a_kept_weak_map_is_a_collection_not_a_worker(tmp_path):
             return cache
     '''}
     assert adapters(tmp_path, files) == []
+
+
+def test_adapter_a_function_handed_in_is_no_kept_object(tmp_path):
+    files = {
+        'app/adapters.py': '''
+            from typing import Callable, Protocol
+
+            Handler = Callable[[object], object]
+
+            class Port(Protocol):
+                def send(self, value): ...
+
+            class FunctionAdapter(Port):
+                def __init__(self, handler: Handler):
+                    self.handler = handler
+
+                def send(self, value):
+                    return self.handler(value)
+        ''',
+    }
+    assert adapters(tmp_path, files) == []
+
+
+def test_adapter_a_typeshed_callable_stub_is_no_object_of_a_library(tmp_path):
+    files = {
+        'app/adapters.py': '''
+            from typing import Protocol
+            from _typeshed.wsgi import WSGIApplication
+
+            class Port(Protocol):
+                def send(self, value): ...
+
+            class WsgiAdapter(Port):
+                def __init__(self, app: WSGIApplication):
+                    self.app = app
+
+                def send(self, value):
+                    return self.app(value)
+        ''',
+    }
+    assert adapters(tmp_path, files) == []

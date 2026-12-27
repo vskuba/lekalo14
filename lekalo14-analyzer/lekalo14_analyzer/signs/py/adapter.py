@@ -2,7 +2,8 @@
 import ast
 
 from ...sign_groups import add
-from ...signs_py import (decorator_names_of, is_abstract_method, nodes_of, own_property, plain_data)
+from ...signs_py import (decorator_names_of, function_type, is_abstract_method, last_name, nodes_of, own_property,
+                         parsed_annotation, plain_data)
 
 PLAIN_WORK = {'Lock', 'RLock', 'Event', 'Condition', 'Semaphore', 'BoundedSemaphore', 'Barrier', 'Timer',
               'deque', 'Path', 'PurePath', 'PosixPath', 'WindowsPath', 'datetime', 'date', 'time', 'timedelta',
@@ -71,6 +72,22 @@ def call_field(call, fields, aliases):
     return None
 
 
+def callable_annotation(node, resolver):
+    """Whether a type expression names a function or another callable, not an object of a class."""
+    node = parsed_annotation(node)
+    if node is None:
+        return False
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return callable_annotation(node.left, resolver) or callable_annotation(node.right, resolver)
+    if isinstance(node, ast.Subscript):
+        return last_name(node.value) in ('Callable', 'FunctionType', 'MethodType') \
+            or (isinstance(node.value, (ast.Name, ast.Attribute))
+                and function_type(resolver.resolve_dotted(node.value) or ''))
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        return function_type(resolver.resolve_dotted(node) or last_name(node))
+    return False
+
+
 def not_work(name):
     """Plain data and the standard helpers that do not stand for a foreign object of work."""
     if not name:
@@ -118,8 +135,21 @@ class Sign:
         self.field_assignments = {}  # class -> field -> class named by the value assigned to it
         self.delegations = {}  # class -> method -> field -> lines
         self.own_methods = {}  # class -> method -> method node
+        self.callable_aliases = set()  # module-level names the project gives to a callable type
 
     def read(self, reader, tree, module, rel, resolver):
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                targets, value = node.targets, node.value
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                targets, value = [node.target], node.value
+            else:
+                continue
+            if not callable_annotation(value, resolver):
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    self.callable_aliases.add(module + '.' + target.id if module else target.id)
         for node, full in reader.classes:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
             self.abstract_methods[full] = {one.name for one in methods if is_abstract_method(one)}
@@ -168,6 +198,13 @@ class Sign:
             if found:
                 self.delegations[full] = found
 
+    def not_work(self, name):
+        if not_work(name):
+            return True
+        if name.split('.', 1)[0] == '_typeshed':
+            return True  # a stub alias for a callable, not an object of a library
+        return name in self.callable_aliases  # a function handed in under a name of the project
+
     def join(self, records, types):
         groups = {}
         project_last = {name.rsplit('.', 1)[-1] for name in types.all}
@@ -185,11 +222,11 @@ class Sign:
             for field, info in fields.items():
                 base, item, collection = info
                 if collection:
-                    if (base and not not_work(base) and base not in types.all) or \
-                            (item and not not_work(item) and item not in types.all):
+                    if (base and not self.not_work(base) and base not in types.all) or \
+                            (item and not self.not_work(item) and item not in types.all):
                         reject = True
                     continue
-                if not base or not_work(base):
+                if not base or self.not_work(base):
                     continue
                 if base in types.all or base.rsplit('.', 1)[-1] in project_last:
                     continue  # a project object beside the foreign one is allowed
