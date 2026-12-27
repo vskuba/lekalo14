@@ -107,6 +107,132 @@ def test_factories_making_the_same_classes_are_not_abstract_factory(tmp_path):
     assert found(tmp_path, {'factory.php': text}) == []
 
 
+SPLIT = '''<?php
+namespace App;
+interface Reader {}
+interface Writer {}
+interface ReaderFactory {
+    public function createReader(): Reader;
+}
+interface WriterFactory {
+    public function createWriter(): Writer;
+}
+class CsvReader implements Reader {}
+class CsvWriter implements Writer {}
+class XmlReader implements Reader {}
+class XmlWriter implements Writer {}
+class CsvFactory implements ReaderFactory, WriterFactory {
+    public function createReader(): Reader { return new CsvReader(); }
+    public function createWriter(): Writer { return new CsvWriter(); }
+}
+class XmlFactory implements ReaderFactory, WriterFactory {
+    public function createReader(): Reader { return new XmlReader(); }
+    public function createWriter(): Writer { $made = new XmlWriter(); return $made; }
+}
+'''
+
+
+def test_split_contract_over_two_interfaces_is_abstract_factory(tmp_path):
+    """Two one-method interfaces, the same two factories answering for both."""
+    assert found(tmp_path, {'split.php': SPLIT}) == [
+        ('App.ReaderFactory', ['ReaderFactory', 'CsvFactory', 'XmlFactory'], 16)]
+
+
+def test_split_with_only_one_shared_interface_is_not_abstract_factory(tmp_path):
+    """Both factories answer for the reader only; the writer is shared by none."""
+    text = SPLIT.replace("class XmlFactory implements ReaderFactory, WriterFactory {",
+                         "class XmlFactory implements ReaderFactory {")
+    text = text.replace(
+        "    public function createWriter(): Writer { $made = new XmlWriter(); return $made; }\n", "")
+    text = text.replace("class CsvFactory implements ReaderFactory, WriterFactory {",
+                        "class CsvFactory implements ReaderFactory {")
+    text = text.replace(
+        "    public function createWriter(): Writer { return new CsvWriter(); }\n", "")
+    assert found(tmp_path, {'split.php': text}) == []
+
+
+def test_split_with_the_same_made_classes_in_both_is_not_abstract_factory(tmp_path):
+    """Both factories make the same reader and the same writer: one family, not two."""
+    text = SPLIT.replace("return new XmlReader();", "return new CsvReader();") \
+                .replace("$made = new XmlWriter();", "$made = new CsvWriter();")
+    assert found(tmp_path, {'split.php': text}) == []
+
+
+def test_split_with_a_method_giving_a_string_is_not_abstract_factory(tmp_path):
+    """A method giving a string is not a making interface, so only one is shared."""
+    text = SPLIT.replace("public function createWriter(): Writer;",
+                         "public function createWriter(): string;") \
+                .replace("public function createWriter(): Writer { return new CsvWriter(); }",
+                         "public function createWriter(): string { return 'csv'; }") \
+                .replace("public function createWriter(): Writer { $made = new XmlWriter(); return $made; }",
+                         "public function createWriter(): string { return 'xml'; }")
+    assert found(tmp_path, {'split.php': text}) == []
+
+
+def test_split_with_one_factory_is_not_abstract_factory(tmp_path):
+    """Two factories are needed, even when one answers for both interfaces."""
+    text = SPLIT[:SPLIT.index('class XmlFactory')]
+    assert found(tmp_path, {'split.php': text}) == []
+
+
+def test_split_factories_inheriting_a_making_method(tmp_path):
+    """A making method inherited from a parent answers for the concrete factory."""
+    text = '''<?php
+namespace App;
+interface Reader {}
+interface Writer {}
+interface ReaderFactory {
+    public function createReader(): Reader;
+}
+interface WriterFactory {
+    public function createWriter(): Writer;
+}
+class CsvReader implements Reader {}
+class CsvWriter implements Writer {}
+class XmlReader implements Reader {}
+class XmlWriter implements Writer {}
+abstract class CsvBase implements ReaderFactory {
+    public function createReader(): Reader { return new CsvReader(); }
+}
+abstract class XmlBase implements ReaderFactory {
+    public function createReader(): Reader { return new XmlReader(); }
+}
+class CsvFactory extends CsvBase implements WriterFactory {
+    public function createWriter(): Writer { return new CsvWriter(); }
+}
+class XmlFactory extends XmlBase implements WriterFactory {
+    public function createWriter(): Writer { return new XmlWriter(); }
+}
+'''
+    assert found(tmp_path, {'split.php': text}) == [
+        ('App.ReaderFactory', ['ReaderFactory', 'CsvFactory', 'XmlFactory'], 16)]
+
+
+def test_split_is_not_reported_when_a_single_interface_gives_the_find(tmp_path):
+    """A second shared interface does not report the same two factories twice."""
+    extra = '''
+interface ExtraFactory {
+    public function createExtra(): Extra;
+}
+class Extra implements Extra {}
+class ExtraTwo implements Extra {}
+'''
+    text = FACTORY.replace("class FactoryOne implements Factory {",
+                           extra + "class FactoryOne implements Factory, ExtraFactory {")
+    text = text.replace("class FactoryTwo implements Factory {",
+                        "class FactoryTwo implements Factory, ExtraFactory {")
+    text = text.replace(
+        "    public function createProductB(): ProductB { return new ConcreteProductB(); }\n}",
+        "    public function createProductB(): ProductB { return new ConcreteProductB(); }\n"
+        "    public function createExtra(): Extra { return new Extra(); }\n}")
+    text = text.replace(
+        "    public function createProductB(): ProductB { return new ProductB2(); }\n}",
+        "    public function createProductB(): ProductB { return new ProductB2(); }\n"
+        "    public function createExtra(): Extra { return new ExtraTwo(); }\n}")
+    assert found(tmp_path, {'factory.php': text}) == [
+        ('App.Factory', ['Factory', 'FactoryOne', 'FactoryTwo'], 24)]
+
+
 def test_two_methods_of_the_same_kind_are_not_abstract_factory(tmp_path):
     """Two or more different kinds of object: both methods give ProductA here."""
     text = '''<?php
