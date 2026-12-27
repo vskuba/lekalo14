@@ -142,6 +142,11 @@ class RegistrySign
                 continue;
             }
             if (isset($byName[$owner])) {
+                foreach ($records[$byName[$owner]]['groups'] ?? [] as $group) {
+                    if ($group['kind'] === 'identity_map') {
+                        continue 2; // loading is the extra fact: the more exact sign wins
+                    }
+                }
                 $records[$byName[$owner]]['groups'][] = ['kind' => 'registry', 'name' => strtr($owner, '\\', '.'),
                     'file' => $file, 'line' => $line, 'parts' => [$owner]];
             }
