@@ -23,6 +23,10 @@ class TemplateMethodSign {
         const ancestorInfo = signs.classes.get(ancestor);
         if (ancestorInfo) for (const name of ancestorInfo.methods.keys()) known.add(name);
       }
+      for (const child of signs.below(info.full)) {
+        const childInfo = signs.classes.get(child);
+        if (childInfo) for (const name of childInfo.methods.keys()) if (!known.has(name) && abstract.has(name)) known.add(name);
+      }
       const templates = new Map(); // method => [{line, step}]
       for (const entry of info.methods.values()) {
         if (entry.static || signs.isAbstractEntry(entry) || !entry.node || !entry.node.body || !entry.node.body.body) continue;
