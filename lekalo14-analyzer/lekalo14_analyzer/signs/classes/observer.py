@@ -270,8 +270,7 @@ class ObserverSign:
         return call.object is not None and call.object.type == 'identifier' and text(call.object) == part \
             and call.name in ('run', 'accept', 'apply', 'invoke', 'call', 'get', 'test')
 
-    @staticmethod
-    def foreaach_call(argument):
+    def foreaach_call(self, argument):
         """The called method when a forEach lambda only calls the part, or None."""
         if argument is None or argument.type != 'lambda_expression':
             return None

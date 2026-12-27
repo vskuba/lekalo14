@@ -33,6 +33,11 @@ class TemplateMethodSign:
             steps = steps_of(function)
             if len(steps) == 1 and steps[0].type == 'return_statement':
                 continue  # returning the step's answer is delegation, not a skeleton
+            if len(steps) == 1 and steps[0].type == 'arrow_expression_clause' \
+                    and steps[0].named_children \
+                    and steps[0].named_children[0].type in ('method_invocation', 'invocation_expression') \
+                    and Call(steps[0].named_children[0]).name in abstract:
+                continue  # an arrow body that is only the step call
             calls, all_on_itself = [], True
             for node in walk(function):
                 if node.type in ('method_invocation', 'invocation_expression'):
