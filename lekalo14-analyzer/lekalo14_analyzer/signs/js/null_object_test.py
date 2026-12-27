@@ -109,3 +109,65 @@ export class NullLogger implements Logger {
 }
 '''
     assert found(tmp_path, {'null.ts': text}) == []
+
+
+def test_a_stand_in_holding_its_own_data_is_not_null_object(tmp_path):
+    text = '''export interface Releasable {
+  destroy(): void;
+}
+export class RealRelease implements Releasable {
+  destroy(): void { this.marker = null; }
+  private marker: object | null = null;
+}
+export class HolderRelease implements Releasable {
+  public data: object | null = null;
+  public destroy(): void {}
+}
+'''
+    assert found(tmp_path, {'null.ts': text}) == []
+
+
+def test_a_stand_in_with_a_parameter_property_is_not_null_object(tmp_path):
+    text = '''export interface Releasable {
+  destroy(): void;
+}
+export class RealRelease implements Releasable {
+  destroy(): void { this.marker = null; }
+  private marker: object | null = null;
+}
+export class HolderRelease implements Releasable {
+  constructor(public data: object | null) {}
+  public destroy(): void {}
+}
+'''
+    assert found(tmp_path, {'null.ts': text}) == []
+
+
+def test_a_stand_in_that_only_keeps_a_neutral_constant_of_the_contract_is_null_object(tmp_path):
+    text = '''export interface Releasable {
+  readonly kind: string;
+  destroy(): void;
+}
+export class RealRelease implements Releasable {
+  readonly kind = 'real';
+  destroy(): void { this.marker = null; }
+  private marker: object | null = null;
+}
+export class HolderRelease implements Releasable {
+  readonly kind = '';
+  destroy(): void {}
+}
+'''
+    assert found(tmp_path, {'null.ts': text}) == [('Releasable', ['HolderRelease', 'Releasable'], 12)]
+
+
+def test_a_shape_stand_in_holding_data_is_not_null_object(tmp_path):
+    text = '''class Holder {
+  public data = null;
+  destroy() { return null; }
+}
+class Real {
+  destroy() { return this; }
+}
+'''
+    assert found(tmp_path, {'null.js': text}) == []

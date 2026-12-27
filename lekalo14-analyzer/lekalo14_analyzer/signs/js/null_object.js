@@ -1,7 +1,7 @@
 "use strict";
 // Null Object: a class writes all abstract methods of a contract, each empty or
 // giving a neutral value; a sibling writes the same methods with work.
-const { lineOf, isCall, isMember, walk, keyName } = require("../../js/signs_js.js");
+const { lineOf, isCall, isMember, walk, keyName, propName } = require("../../js/signs_js.js");
 
 class NullObjectSign {
   constructor() {
@@ -19,6 +19,10 @@ class NullObjectSign {
       }
       this.classes.set(info.full, {
         file, parents: [...(info.ext || []), ...(info.impl || [])], methods,
+        fields: new Map([...(info.fields || new Map()).entries()].filter(([, one]) => !one.static).map(([name, one]) => [name, one])),
+        given: new Map(info.given || new Map()),
+        set: new Map(info.set || new Map()),
+        late: new Map(info.late || new Map()),
       });
     }
   }
@@ -28,6 +32,7 @@ class NullObjectSign {
     const shapes = new Map();
     for (const [full, fact] of this.classes) {
       if (!fact.methods.size || fact.parents.length || signs.classes.get(full)?.record?.kind === "abstract" || /[/\\](tests?|specs?)[/\\]/i.test(fact.file) || /\.(spec|test)\.(ts|js|mjs|cjs)$/i.test(fact.file)) continue;
+      if (this.holdsData(signs, fact, fact.parents)) continue; // a shape has no contract to ask for a constant
       if (fact.methods.size !== 1) continue; // a single-method class only
       for (const [name, one] of fact.methods) {
         if (!one.neutral || !one.hasReturn) continue;
@@ -54,7 +59,7 @@ class NullObjectSign {
         const kind = signs.contractKind(parent);
         if (kind !== "interface" && kind !== "abstract") continue;
         const abstract = signs.abstractMethods(parent);
-        if (!abstract.size || !this.allNeutral(fact, abstract)) continue;
+        if (!abstract.size || !this.allNeutral(fact, abstract) || this.holdsData(signs, fact, [parent])) continue;
         if (this.inheritsWork(signs, full, parent)) continue;
         const sibling = [...this.classes.entries()].some(([other, otherFact]) =>
             other !== full && otherFact.parents.includes(parent) && this.workFor(otherFact, abstract));
@@ -63,6 +68,51 @@ class NullObjectSign {
         if (ownerRecord) signs.addGroup(ownerRecord, "null_object", parent, fact.file, Math.min(...[...fact.methods.values()].filter(m => m.neutral).map(m => m.line)), [parent, full]);
       }
     }
+  }
+
+  /** A stand-in holds no data of its own: no instance field, or only a neutral constant the contract itself asks for. */
+  holdsData(signs, fact, parents) {
+    const names = new Set([...(fact.fields || new Map()).keys(), ...(fact.given || new Map()).keys(),
+      ...(fact.set || new Map()).keys(), ...(fact.late || new Map()).keys()]);
+    for (const name of names) {
+      const field = fact.fields.get(name);
+      if (field && field.value && this.neutralValue(field.value)) {
+        const asked = parents.some(parent => this.contractAsks(signs, parent, name));
+        if (asked) continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  contractAsks(signs, parent, name) {
+    const seen = new Set();
+    const queue = [parent];
+    while (queue.length) {
+      const one = queue.shift();
+      if (seen.has(one)) continue;
+      seen.add(one);
+      const found = signs.declOf(one);
+      if (found && found.decl.kind === "interface") {
+        for (const member of found.decl.node.body?.body || []) {
+          if (member.type === "TSPropertySignature" && propName(member.key) === name) return true;
+        }
+      }
+      const info = signs.classes.get(one);
+      if (info) for (const [fieldName, field] of info.fields) if (fieldName === name && !field.static) return true;
+      queue.push(...signs.above(one));
+    }
+    return false;
+  }
+
+  neutralValue(node) {
+    if (!node) return false;
+    if (node.type === "NullLiteral" || node.type === "BooleanLiteral" && !node.value ||
+        node.type === "NumericLiteral" && node.value === 0 || node.type === "StringLiteral" && node.value === "" ||
+        node.type === "ArrayExpression" && !node.elements.length || node.type === "ObjectExpression" && !node.properties.length)
+      return true;
+    if (node.type === "Identifier" && node.name === "undefined") return true;
+    return false;
   }
 
   /** Every abstract method is written, and every written method is neutral. */
