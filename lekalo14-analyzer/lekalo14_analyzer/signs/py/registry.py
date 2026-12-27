@@ -2,8 +2,8 @@
 import ast
 
 from ...sign_groups import add
-from ...signs_py import (annotation_info, function_type, last_name, method_parameters, nodes_of,
-                         own_property, parsed_annotation, plain_data)
+from ...signs_py import (annotation_info, function_type, last_name, method_parameters, module_nodes, nodes_of,
+                         own_property, parsed_annotation, plain_data, type_params)
 
 MAP_HEADS = ('dict', 'Dict', 'Mapping', 'MutableMapping', 'DefaultDict', 'OrderedDict', 'ChainMap', 'defaultdict')
 
@@ -105,17 +105,6 @@ def local_assignments_in(nodes):
 def local_assignments(method):
     """Local names of a method with the expressions assigned to them, in source order."""
     return local_assignments_in(nodes_of(method.body))
-
-
-def module_nodes(body):
-    """Nodes of module and class bodies, without entering function bodies."""
-    stack = list(reversed(body))
-    while stack:
-        node = stack.pop()
-        yield node
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
 
 
 def one_source(node, sources):
@@ -240,41 +229,31 @@ class Sign:
         self.type_params = set()
         self.classes_all = set()
         self.modules_all = set()
+        self.imports = {}
 
     def read(self, reader, tree, module, rel, resolver):
         self.modules_all.add(module)
         self.classes_all.update(full for _, full in reader.classes)
-        self.type_params = self.find_type_params(tree, module, resolver)
+        self.type_params = type_params(tree, module, resolver)
+        self.imports[module] = dict(resolver.aliases)
         self.read_classes(reader, tree, module, rel, resolver)
         self.read_module(tree, module, rel, resolver)
 
     def name_shown(self, name):
-        """A type that resolves into a module of the project but names no class there is a hidden alias, no proof."""
+        """A class of the project, named directly or through the imports of its modules."""
         if not name:
             return False
-        if name in self.classes_all:
-            return True
-        head = name.rsplit('.', 1)[0]
-        return head not in self.modules_all
-
-    def find_type_params(self, tree, module, resolver):
-        found = set()
-        for node in module_nodes(tree.body):
-            if isinstance(node, ast.Assign):
-                targets, value = node.targets, node.value
-            elif isinstance(node, ast.AnnAssign):
-                targets, value = [node.target], node.value
-            else:
-                continue
-            if not isinstance(value, ast.Call):
-                continue
-            if last_name(value.func) not in ('TypeVar', 'ParamSpec', 'TypeVarTuple'):
-                continue
-            for target in targets:
-                if isinstance(target, ast.Name):
-                    full = resolver.resolve_name(target.id) or (module + '.' + target.id if module else target.id)
-                    found.add(full)
-        return found
+        seen = set()
+        while name not in self.classes_all and name not in seen:
+            seen.add(name)
+            head, _, attr = name.rpartition('.')
+            if not head or head not in self.modules_all:
+                return True  # a type from outside the project: its own name is the proof
+            target = self.imports.get(head, {}).get(attr)
+            if not target or target == name:
+                return False  # a name inside a project module that names no class there
+            name = target
+        return name in self.classes_all
 
     def object_type(self, name):
         if not name:

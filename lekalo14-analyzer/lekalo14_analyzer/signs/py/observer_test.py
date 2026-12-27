@@ -329,3 +329,72 @@ def test_observer_a_collection_of_its_own_elements_is_no_subject(tmp_path):
                     sprite.move(dx, dy)
     '''
     assert observers(tmp_path, source) == []
+
+
+def test_observer_callbacks_called_without_arguments(tmp_path):
+    source = '''
+        from typing import Callable
+
+        class Response:
+            def __init__(self):
+                self._on_close: list[Callable[[], None]] = []
+
+            def call_on_close(self, func: Callable[[], None]):
+                self._on_close.append(func)
+
+            def close(self):
+                for func in self._on_close:
+                    func()
+    '''
+    assert observers(tmp_path, source) == [
+        ('observer', 'shop.Response', ['shop.Response']),
+    ]
+
+
+def test_observer_put_through_a_local_alias_of_a_map_entry(tmp_path):
+    source = '''
+        from typing import Callable
+
+        class InputManager:
+            def __init__(self):
+                self._subscribers: dict[str, set[Callable[[str], None]]] = {}
+
+            def subscribe(self, name: str, subscriber):
+                old = self._subscribers.get(name, set())
+                old.add(subscriber)
+                self._subscribers[name] = old
+
+            def fire(self, name: str, state: str):
+                if name in self._subscribers:
+                    for subscriber in tuple(self._subscribers[name]):
+                        subscriber(state)
+    '''
+    assert observers(tmp_path, source) == [
+        ('observer', 'shop.InputManager', ['shop.InputManager']),
+    ]
+
+
+def test_observer_put_through_a_helper_of_the_module(tmp_path):
+    source = '''
+        from typing import Callable
+
+        class Manager:
+            def __init__(self):
+                self.listeners: list[Callable[[str], None]] = []
+
+            def register(self, handler: Callable[[str], None]):
+                grow_sequence(self.listeners, handler, append_if=callable)
+
+            def dispatch(self, event: str):
+                for listener in self.listeners:
+                    listener(event)
+
+        def grow_sequence(destination, source, append_if):
+            if append_if(source):
+                destination.append(source)
+            else:
+                destination.extend(source)
+    '''
+    assert observers(tmp_path, source) == [
+        ('observer', 'shop.Manager', ['shop.Manager']),
+    ]

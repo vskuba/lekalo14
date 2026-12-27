@@ -2,8 +2,8 @@
 import ast
 
 from ...sign_groups import add
-from ...signs_py import (body_statements, class_made, method_parameters, nodes_of, own_property,
-                         parsed_annotation, plain_data)
+from ...signs_py import (annotation_info, body_statements, class_made, method_parameters, nodes_of,
+                         own_property, parsed_annotation, plain_data, type_params)
 
 
 def field_of_target(target):
@@ -147,6 +147,18 @@ def text_annotation(node):
     return False
 
 
+def declared_class(method, full, resolver, params):
+    """The class a method says it makes: its return annotation names one, not text, plain data or a type variable."""
+    base, _, _ = annotation_info(method.returns, resolver)
+    if not base:
+        return None
+    if plain_data(base) or base in params or base == full:
+        return None
+    if not base.rsplit('.', 1)[-1].lstrip('_')[:1].isupper():
+        return None
+    return base
+
+
 def returns_text(method):
     if text_annotation(method.returns):
         return True
@@ -182,6 +194,7 @@ class Sign:
         self.found = []  # (class, file, line)
 
     def read(self, reader, tree, module, rel, resolver):
+        params = type_params(tree, module, resolver)
         for node, full in reader.classes:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
             if ends_in_text(methods):
@@ -226,7 +239,8 @@ class Sign:
                     target = resolver.resolve_dotted(func)
                     if not target or target == full or plain_data(target):
                         continue
-                    if not class_made(call, resolver):
+                    if not (class_made(call, resolver)
+                            or declared_class(method, full, resolver, params)):
                         continue  # a text or a plain answer is no new object of a class
                     fields = set()
                     for argument in arguments:

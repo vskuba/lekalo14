@@ -314,6 +314,38 @@ def nodes_of(stmts):
         yield from own_nodes(stmt)
 
 
+def module_nodes(body):
+    """Nodes of module and class bodies, without entering function bodies."""
+    stack = list(reversed(body))
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def type_params(tree, module, resolver):
+    """Full names of the module-level type variables: names of types that stand for nothing built here."""
+    found = set()
+    for node in module_nodes(tree.body):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets, value = [node.target], node.value
+        else:
+            continue
+        if not isinstance(value, ast.Call):
+            continue
+        if last_name(value.func) not in ('TypeVar', 'ParamSpec', 'TypeVarTuple'):
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                full = resolver.resolve_name(target.id) or (module + '.' + target.id if module else target.id)
+                found.add(full)
+    return found
+
+
 def parsed_annotation(node):
     """A string annotation as a node; other nodes stay as they are."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):

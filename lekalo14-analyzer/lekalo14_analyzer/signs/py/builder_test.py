@@ -335,3 +335,164 @@ def test_builder_a_text_made_by_a_library_is_no_built_object(tmp_path):
                 return json.dumps({'a': self.a, 'b': self.b})
     '''
     assert builders(tmp_path, source) == []
+
+
+def test_builder_declared_answer_of_the_making_method_is_proof(tmp_path):
+    files = {
+        'lib.py': '''
+            class _Rust:
+                class CertificateSigningRequest:
+                    pass
+
+                @staticmethod
+                def create_x509_csr(builder, *args):
+                    return _Rust.CertificateSigningRequest()
+
+            rust_x509 = _Rust()
+        ''',
+        'shop.py': '''
+            from lib import rust_x509
+
+            CertificateSigningRequest = rust_x509.CertificateSigningRequest
+
+            class CertificateSigningRequestBuilder:
+                def set_a(self, a):
+                    self.a = a
+                    return self
+
+                def set_b(self, b):
+                    self.b = b
+                    return self
+
+                def set_c(self, c):
+                    self.c = c
+                    return self
+
+                def sign(self, key, algorithm) -> CertificateSigningRequest:
+                    return rust_x509.create_x509_csr(self, key, algorithm)
+        ''',
+    }
+    assert run_files(tmp_path, files) == [
+        ('builder', 'shop.CertificateSigningRequestBuilder', ['shop.CertificateSigningRequestBuilder']),
+    ]
+
+
+def test_builder_declared_answer_that_is_no_class_is_no_proof(tmp_path):
+    source = '''
+        from typing import Any, TypeVar
+        from lib import rust_x509
+
+        CertificateSigningRequest = rust_x509.CertificateSigningRequest
+        T = TypeVar('T')
+
+        class TextBuilder:
+            def set_a(self, a):
+                self.a = a
+                return self
+
+            def set_b(self, b):
+                self.b = b
+                return self
+
+            def set_c(self, c):
+                self.c = c
+                return self
+
+            def make(self) -> str:
+                return rust_x509.create_x509_csr(self)
+
+        class AnyBuilder:
+            def set_a(self, a):
+                self.a = a
+                return self
+
+            def set_b(self, b):
+                self.b = b
+                return self
+
+            def set_c(self, c):
+                self.c = c
+                return self
+
+            def make(self) -> Any:
+                return rust_x509.create_x509_csr(self)
+
+        class SelfBuilder:
+            def set_a(self, a):
+                self.a = a
+                return self
+
+            def set_b(self, b):
+                self.b = b
+                return self
+
+            def set_c(self, c):
+                self.c = c
+                return self
+
+            def make(self) -> 'SelfBuilder':
+                return rust_x509.create_x509_csr(self)
+
+        class TypeBuilder:
+            def set_a(self, a):
+                self.a = a
+                return self
+
+            def set_b(self, b):
+                self.b = b
+                return self
+
+            def set_c(self, c):
+                self.c = c
+                return self
+
+            def make(self) -> T:
+                return rust_x509.create_x509_csr(self)
+
+        class ListBuilder:
+            def set_a(self, a):
+                self.a = a
+                return self
+
+            def set_b(self, b):
+                self.b = b
+                return self
+
+            def set_c(self, c):
+                self.c = c
+                return self
+
+            def make(self) -> list[CertificateSigningRequest]:
+                return rust_x509.create_x509_csr(self)
+
+        class IntBuilder:
+            def set_a(self, a):
+                self.a = a
+                return self
+
+            def set_b(self, b):
+                self.b = b
+                return self
+
+            def set_c(self, c):
+                self.c = c
+                return self
+
+            def make(self) -> int:
+                return rust_x509.create_x509_csr(self)
+    '''
+    files = {
+        'lib.py': '''
+            class _Rust:
+                class CertificateSigningRequest:
+                    pass
+
+                @staticmethod
+                def create_x509_csr(builder, *args):
+                    return _Rust.CertificateSigningRequest()
+
+            rust_x509 = _Rust()
+        ''',
+        'shop.py': source,
+    }
+    assert run_files(tmp_path, files) == []
