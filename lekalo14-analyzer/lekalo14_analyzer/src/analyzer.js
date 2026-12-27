@@ -327,6 +327,7 @@ function analyzer(root, DT, options) {
     jobId = 0,
     foundGroups = [],
     foundFlat = [],
+    foundKinds = new Set(),
     foundDefaulted = false,
     marked = new Set(),
     markedFind = -1,
@@ -1112,8 +1113,19 @@ function analyzer(root, DT, options) {
                     ? analyzerText.stageGrow
                     : analyzerText.stageWhole;
     const c = curve[Math.round(percent)];
+    // the same kinds the Found tab lists, counted once each among the active circles:
+    // a kind with several named circles is still one pattern, not several
+    let count = c[0];
+    if (foundKinds.size) {
+      const kinds = new Set();
+      for (const n of activeNodes(pieceCount)) {
+        const q = patternOfNode(n);
+        if (q && (q[0] == 1 || q[0] == 4) && !q[5] && foundKinds.has(q[1])) kinds.add(q[1]);
+      }
+      count = kinds.size;
+    }
     element("stage").innerHTML =
-      `<b>${plural(pieceCount, analyzerText.piece)}${analyzerText.ofLogic}.</b> ${subtitle}.${c[0] ? ` <b>${plural(c[0], analyzerText.pattern)}</b> ${analyzerText.cover} ${c[1]} % ${analyzerText.ofTheLogic}` : ""}`.replace(
+      `<b>${plural(pieceCount, analyzerText.piece)}${analyzerText.ofLogic}.</b> ${subtitle}.${count ? ` <b>${plural(count, analyzerText.pattern)}</b> ${analyzerText.cover} ${c[1]} % ${analyzerText.ofTheLogic}` : ""}`.replace(
         analyzerText.patternCover,
         analyzerText.patternCovers,
       );
@@ -1651,6 +1663,7 @@ function analyzer(root, DT, options) {
   function renderFound() {
     const groups = collectFoundData();
     foundGroups = groups;
+    foundKinds = new Set(groups.map(g => g.kind));
     foundFlat = [];
     const total = groups.reduce((s, g) => s + g.entries.length, 0),
       tab = root.querySelector('#tabs [data-t="found"]');

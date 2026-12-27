@@ -175,6 +175,17 @@ test("a find opens the circle that carries its name, and the slider moves only f
   assert.ok(at("openFindCircle(entry);", click) < at("markFind(entry);", click), "the slider moves before the mark is laid");
 });
 
+test("the line above the circles counts the kinds of the Found tab, once each", () => {
+  const at = (needle, from) => source.indexOf(needle, from);
+  const stage = at("function drawStage", 0);
+  assert.ok(at("foundKinds.has(q[1])", stage) > stage, "only kinds of the Found tab count");
+  assert.ok(at("kinds.add(q[1])", stage) > stage, "a kind counts once, however many circles name it");
+  assert.ok(at("count = kinds.size", stage) > stage, "the stage number is the number of kinds");
+  assert.ok(at("plural(count, analyzerText.pattern)", stage) > stage, "the stage line uses that number");
+  const render = at("function renderFound", 0);
+  assert.ok(at("foundKinds = new Set(groups.map(g => g.kind))", render) > render, "the kinds come from the same list");
+});
+
 test("Made of does not draw a second line when it repeats the title", () => {
   const madeOf = source.indexOf('analyzerText.madeOf');
   assert.ok(madeOf >= 0, "Made of is in analyzer.js");
