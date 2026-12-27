@@ -10,7 +10,7 @@ from ...trees.rust_signs import (add, field_root, given_back, given_names, head,
                                 text, type_args,
                                 unwrapped, walk)
 
-NAMES = {'String', 'str', 'Cow', 'SmartString', 'OsString', 'Path', 'PathBuf'}
+NAMES = {'String', 'str', 'Cow', 'OsString', 'Path', 'PathBuf'}
 WRITES = {'insert', 'insert_with', 'or_insert', 'or_insert_with', 'get_or_insert', 'get_or_insert_with', 'append',
           'extend'}
 READS = {'get', 'get_mut', 'remove', 'contains_key', 'values', 'keys'}

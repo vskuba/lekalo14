@@ -120,3 +120,42 @@ def test_a_method_that_only_gives_a_held_object_makes_nothing(tmp_path):
         pub struct Win { a: Part, b: Other }
         impl Factory for Win { fn first(&self) -> Part { self.a } fn second(&self) -> Other { self.b } }'''
     assert not seen(tmp_path, text)
+
+
+def test_a_maker_declared_to_give_its_own_type(tmp_path):
+    """`MacButton::from_key()` counts because the project declares it to give `MacButton` back."""
+    text = '''pub trait Button { fn press(&self); }
+        pub trait Checkbox { fn switch(&self); }
+        pub struct MacButton; impl Button for MacButton { fn press(&self) { } }
+        impl MacButton { pub fn from_key() -> MacButton { MacButton } }
+        pub struct MacBox; impl Checkbox for MacBox { fn switch(&self) { } }
+        impl MacBox { pub fn from_key() -> MacBox { MacBox } }
+        pub struct WinButton; impl Button for WinButton { fn press(&self) { } }
+        pub struct WinBox; impl Checkbox for WinBox { fn switch(&self) { } }
+        pub trait Factory { fn button(&self) -> Box<dyn Button>; fn checkbox(&self) -> Box<dyn Checkbox>; }
+        pub struct Mac; impl Factory for Mac {
+            fn button(&self) -> Box<dyn Button> { Box::new(MacButton::from_key()) }
+            fn checkbox(&self) -> Box<dyn Checkbox> { Box::new(MacBox::from_key()) } }
+        pub struct Win; impl Factory for Win {
+            fn button(&self) -> Box<dyn Button> { Box::new(WinButton) }
+            fn checkbox(&self) -> Box<dyn Checkbox> { Box::new(WinBox) } }'''
+    assert seen(tmp_path, text) == {('Factory', 11, ('Factory', 'Mac', 'Win'))}
+
+
+def test_a_call_that_declares_nothing_makes_no_product(tmp_path):
+    """The word `from_key` proves nothing: no declaration says what it gives back."""
+    text = '''pub trait Button { fn press(&self); }
+        pub trait Checkbox { fn switch(&self); }
+        pub struct MacButton; impl Button for MacButton { fn press(&self) { } }
+        pub struct MacBox; impl Checkbox for MacBox { fn switch(&self) { } }
+        pub struct WinButton; impl Button for WinButton { fn press(&self) { } }
+        pub struct WinBox; impl Checkbox for WinBox { fn switch(&self) { } }
+        fn from_key() { }
+        pub trait Factory { fn button(&self) -> Box<dyn Button>; fn checkbox(&self) -> Box<dyn Checkbox>; }
+        pub struct Mac; impl Factory for Mac {
+            fn button(&self) -> Box<dyn Button> { Box::new(from_key()) }
+            fn checkbox(&self) -> Box<dyn Checkbox> { Box::new(MacBox) } }
+        pub struct Win; impl Factory for Win {
+            fn button(&self) -> Box<dyn Button> { Box::new(WinButton) }
+            fn checkbox(&self) -> Box<dyn Checkbox> { Box::new(WinBox) } }'''
+    assert not seen(tmp_path, text)

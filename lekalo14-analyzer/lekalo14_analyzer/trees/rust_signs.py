@@ -243,27 +243,13 @@ def closure_names(closure):
     return binds(params) if params is not None else set()
 
 
-def made(node):
-    """An expression that makes an object of its own: `Foo { .. }`, `Foo::new(..)`, `Box::new(..)`, a unit type."""
-    if node is None:
-        return False
-    if node.type == 'struct_expression':
-        return True
-    if node.type == 'identifier':
-        return text(node)[:1].isupper() and text(node) not in PLAIN and text(node) not in CONTAINERS
-    if node.type == 'call_expression':
-        inner = node.child_by_field_name('function')
-        if inner is None:
-            return False
-        if inner.type in ('identifier', 'type_identifier'):
-            return text(inner)[:1].isupper() and text(inner) not in PLAIN and text(inner) not in CONTAINERS
-        if inner.type == 'scoped_identifier':
-            first = text(inner).split('::')[0]
-            return first[:1].isupper() and first not in PLAIN and first not in CONTAINERS
-        if inner.type == 'field_expression':
-            on = inner.child_by_field_name('value')
-            return on is not None and text(on)[:1].isupper()
-    return False
+def bare_type(node):
+    """The type a declared answer names, under `Option`, `Result`, a box or a reference."""
+    while node is not None and head(node) in ('Option', 'Result', 'Box', 'Arc', 'Rc'):
+        args = type_args(node)
+        node = args[0] if args else None
+    word = head(node) if node is not None else ''
+    return word if word and word not in PLAIN | CONTAINERS | MAPS else ''
 
 
 def given_names(function):
@@ -463,8 +449,6 @@ class RustSigns:
     def fn_full(self, source, node, record):
         return (record or self.language.at(source)) + '.' + text(node.child_by_field_name('name'))
 
-    # ---- facts shared by the signs of the folder signs/rust ----
-
     def body(self, function):
         return function.child_by_field_name('body')
 
@@ -514,6 +498,75 @@ class RustSigns:
         for key in set(keys):
             found |= set(self.trait_impls.get(key, ()))
         return {one for one in found if one in self.language.records}
+
+    def maker(self, node, source, space):
+        """The type a value is known to make: `Foo { .. }`, a unit `Foo`, `Foo::new(..)`, or a call of a
+        function this project declares to give that very type back (`Foo::build(..) -> Foo`)."""
+        if node is None:
+            return None
+        if node.type == 'struct_expression':
+            return head(node.child_by_field_name('name'))
+        if node.type == 'macro_invocation':
+            inner = node.child_by_field_name('body')
+            for one in inner.named_children if inner is not None else []:
+                word = self.maker(one, source, space)
+                if word:
+                    return word
+            return None
+        if node.type in ('reference_expression', 'parenthesized_expression'):
+            return self.maker(node.child_by_field_name('value'), source, space)
+        if node.type in ('identifier', 'type_identifier'):
+            word = text(node)
+            return word if word[:1].isupper() and word not in PLAIN | CONTAINERS | MAPS else None
+        if node.type != 'call_expression':
+            return None
+        inner = node.child_by_field_name('function')
+        args = node.child_by_field_name('arguments').named_children if node.child_by_field_name('arguments') else []
+        if inner is None:
+            return None
+        parts = text(inner).split('::') if inner.type in ('scoped_identifier', 'field_expression') else [text(inner)]
+        if len(parts) > 1 and parts[-1] in ('new', 'default'):
+            if parts[0] in BOXES:
+                return self.maker(args[0] if args else None, source, space)
+            return parts[0]
+        return self.declared(parts, source, space)
+
+    def declared(self, parts, source, space):
+        """`Foo::build(..)` names the made type when the project declares that function to give `Foo` back."""
+        method = parts[-1]
+        if len(parts) > 1:
+            full = self.language.find(parts[0], source, space) or parts[0]
+            owners = [one for one in self.record_impls if one == full or one.split('.')[-1] == parts[0]]
+        else:
+            owners = list(self.record_impls)
+            for _s, _p, function, _r in self.functions:
+                if self.own(function) == method:
+                    word = self.answer(function, None, source, space)
+                    if word:
+                        return word
+        for record in owners:
+            for impl in self.record_impls.get(record, ()):
+                for function in impl.functions:
+                    if self.own(function) != method:
+                        continue
+                    word = self.answer(function, record, source, space)
+                    if word:
+                        return word
+        return None
+
+    def answer(self, function, record, source, space):
+        """The type a function of this project gives back, `Self` read as its own type."""
+        declared = function.child_by_field_name('return_type')
+        word = bare_type(declared)
+        if not word:
+            return ''
+        if word == 'Self' and record is not None:
+            return record.split('.')[-1]
+        if record is None:
+            return word
+        return word if word == record.split('.')[-1] else ''
+
+    # ---- facts shared by the signs of the folder signs/rust ----
 
     def class_of(self, record):
         """Whether a record is a type of this project: an impl written for `()` names no class."""

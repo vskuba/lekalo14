@@ -143,3 +143,17 @@ def test_a_list_of_plain_data_is_no_observer(tmp_path):
             pub fn add(&mut self, value: i32) { self.values.push(value); }
             pub fn each(&self) { for one in &self.values { println!("{}", one); } } }'''
     assert not seen(tmp_path, text)
+
+
+def test_an_object_from_a_declared_constructor_is_still_built(tmp_path):
+    """`let report = Done::of(event)`: the project declares `of` to give `Done` back — the same build, no notice."""
+    text = HEAD + '''pub struct Done { pub value: i32 }
+        impl Done { pub fn of(value: i32) -> Done { Done { value: value } } }
+        pub struct Publisher { listeners: Vec<Box<dyn Listener>> }
+        impl Publisher {
+            pub fn add(&mut self, listener: Box<dyn Listener>) { self.listeners.push(listener); }
+            pub fn send(&self, event: i32) -> Done {
+                let report = Done::of(event);
+                for one in &self.listeners { one.notify(report.value); }
+                report } }'''
+    assert not seen(tmp_path, text)

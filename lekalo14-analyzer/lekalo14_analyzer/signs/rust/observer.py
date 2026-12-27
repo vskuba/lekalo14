@@ -13,7 +13,6 @@ ADDS = {'push', 'push_back', 'push_front', 'insert', 'insert_with', 'extend_one'
 TAKES = {'pop', 'pop_front', 'pop_back', 'drain', 'take', 'split_off'}
 LISTS = {'iter', 'iter_mut', 'values', 'values_mut', 'clone', 'into_iter', 'get', 'get_mut', 'get_or_insert',
          'get_or_insert_with', 'entry', 'or_default', 'or_insert', 'or_insert_with', 'first', 'last'}
-MAKES = {'new', 'default', 'from', 'with', 'make', 'build'}
 SINGLES = {'get', 'get_mut', 'first', 'first_mut', 'last', 'last_mut', 'remove', 'pop', 'swap_remove'}
 LISTS_OF_MAP = {'values', 'values_mut', 'get', 'get_mut', 'remove', 'entry', 'or_default', 'or_insert',
                 'or_insert_with', 'get_or_insert', 'get_or_insert_with'}
@@ -83,7 +82,7 @@ class ObserverSign:
                 is_map = head(node) in MAPS
                 noticed = [(function, one, names) for function in impl.functions
                            for one, names in self.walks(function, field, is_map)[0]
-                           if self.quiet(signs, function, one, names)]
+                           if self.quiet(signs, impl, function, one, names)]
                 if not noticed or self.reads(impl, field, is_map, noticed):
                     continue  # nobody tells them, or they are read for their data
                 line = min(one.start_point.row + 1 for _, one, _ in noticed)
@@ -199,7 +198,7 @@ class ObserverSign:
             current = receiver
         return False
 
-    def quiet(self, signs, function, node, names):
+    def quiet(self, signs, impl, function, node, names):
         """Every kept one is called as a line of its own, and nothing answers the walk or stops it."""
         inside = node.child_by_field_name('body') or node
         if any(t.type in ('break_expression', 'continue_expression', 'return_expression', 'try_expression')
@@ -208,12 +207,12 @@ class ObserverSign:
         calls = [t for t in walk(inside) if t.type == 'call_expression' and self.on_kept(t, names)]
         if not calls or any(not dropped(t) for t in calls):
             return False
-        if self.built_for_loop(function, node, calls):
+        if self.built_for_loop(signs, impl, function, node, calls):
             return False  # an object made here, handed to the kept ones and worked on after: a build, not a notice
         own = signs.own(function)
         return not (signs.self_kind(function) is not None and all(method_of(t)[0] == own for t in calls))
 
-    def built_for_loop(self, function, node, calls):
+    def built_for_loop(self, signs, impl, function, node, calls):
         """Whether the walk feeds an object made in the method before it and used after it."""
         made = set()
         for one in walk(function):
@@ -222,9 +221,8 @@ class ObserverSign:
             target, value = one.child_by_field_name('pattern'), one.child_by_field_name('value')
             if target is None or target.type != 'identifier' or value is None:
                 continue
-            if value.type in ('struct_expression', 'macro_invocation') or (value.type == 'call_expression'
-                                                                          and method_of(value)[0] in MAKES):
-                made.add(text(target))
+            if signs.maker(value, impl.source, impl.space):
+                made.add(text(target))  # a construction, a box, or a call declared to give a type back
         if not made:
             return False
         fed = {one for call in calls for two in method_of(call)[2]

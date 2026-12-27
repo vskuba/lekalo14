@@ -7,8 +7,7 @@ one such step and a further statement of its own. None of these: a single call h
 steps that only read data back (a computed property), a step every type makes a new object in (a factory method), one
 type only, a trait of the language itself.
 """
-from ...trees.rust_signs import (CONTAINERS, EVERYDAY, PLAIN, add, field_root, given_back, head, is_self_field, made,
-                                method_of, text, walk)
+from ...trees.rust_signs import (EVERYDAY, add, given_back, is_self_field, method_of, text, walk)
 
 LITERALS = {'string_literal', 'integer_literal', 'float_literal', 'boolean_literal', 'unit_expression'}
 READERS = {'as_ref', 'as_mut', 'deref', 'borrow', 'borrow_mut', 'clone'}   # the field, reached through the language
@@ -57,10 +56,11 @@ class TemplateMethodSign:
                 if record == trait_full or records[record]['kind'] != 'class':
                     continue  # a module, or the trait itself, writes no step
                 for step in set(steps):
-                    node = self.step_fn(signs, record, step, trait_full)
-                    if node is None:
+                    here = self.step_fn(signs, record, step, trait_full)
+                    if here is None:
                         continue
-                    kinds.setdefault(step, []).append(self.kind(node))
+                    node, block = here
+                    kinds.setdefault(step, []).append(self.kind(signs, node, block))
                     parts.append(record)
             parts = sorted(set(parts))
             real = [one for one, arr in kinds.items() if sum(1 for two in arr if two in ('new', 'work')) >= 2]
@@ -75,16 +75,16 @@ class TemplateMethodSign:
                 [trait_full] + parts)
 
     def step_fn(self, signs, record, step, trait_full):
-        """Where one type writes one step of the contract."""
+        """Where one type writes one step of the contract: the method and the block it stands in."""
         for impl in signs.record_impls.get(record, ()):
             if impl.trait_full != trait_full and impl.trait_word != trait_full.split('.')[-1]:
                 continue
             for function in impl.functions:
                 if signs.own(function) == step:
-                    return function
+                    return function, impl
         return None
 
-    def kind(self, node):
+    def kind(self, signs, node, block):
         """How the body of a step reads: empty, a read of stored data, a made object, or work."""
         body = node.child_by_field_name('body')
         if body is None:
@@ -98,7 +98,7 @@ class TemplateMethodSign:
         value = answer[0] if answer else lines[0]
         if read_only(value):
             return 'read'
-        if made(value):
+        if signs.maker(value, block.source, block.space):
             return 'new'
         return self.heavy(lines)
 

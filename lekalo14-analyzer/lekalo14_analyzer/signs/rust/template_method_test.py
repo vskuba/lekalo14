@@ -181,3 +181,16 @@ def test_one_step_and_no_word_of_its_own_is_no_skeleton(tmp_path):
         pub struct Fax { pub n: i32 }
         impl Send2 for Fax { fn body(&mut self) -> i32 { println!("f"); 3 } fn rest(&mut self) -> i32 { 4 } }'''
     assert not seen(tmp_path, text)
+
+
+def test_a_step_declared_to_give_its_own_type_is_a_factory(tmp_path):
+    """Both types make the product through a function declared to give that very type back."""
+    text = '''pub struct Note { pub text: String }
+        impl Note { pub fn blank() -> Note { Note { text: String::new() } } }
+        pub trait Report { fn make(&mut self) -> Note; fn other(&mut self) -> Note;
+            fn run(&mut self) { let a = self.make(); let b = self.other(); println!("{}{}", a.text, b.text); } }
+        pub struct Mail; impl Report for Mail { fn make(&mut self) -> Note { Note::blank() }
+            fn other(&mut self) -> Note { Note::blank() } }
+        pub struct Fax; impl Report for Fax { fn make(&mut self) -> Note { Note::blank() }
+            fn other(&mut self) -> Note { Note::blank() } }'''
+    assert not seen(tmp_path, text)

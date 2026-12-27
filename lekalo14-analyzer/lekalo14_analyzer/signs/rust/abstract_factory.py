@@ -4,10 +4,9 @@ Every method the trait demands gives an object back (not a number, not text, not
 different kinds. Two or more types of the project write the trait, each making two or more objects of its own:
 no class may be made by two of them, because then they are not two families of products.
 """
-from ...trees.rust_signs import (CONTAINERS, EVERYDAY, MAPS, PLAIN, add, given_back, head, kept, text,
-                                type_args, walk)
+from ...trees.rust_signs import (CONTAINERS, EVERYDAY, MAPS, PLAIN, add, given_back, head, kept, text, type_args,
+                                walk)
 
-ANSWERS = {'new', 'default', 'build', 'create', 'make'}
 
 
 class AbstractFactorySign:
@@ -38,11 +37,11 @@ class AbstractFactorySign:
                 method = signs.own(function)
                 if method not in kinds:
                     continue
-                made_here = self.makes(signs, function)
+                made_here = self.makes(signs, function, impl)
                 if made_here is not None:
                     self.makers.setdefault(impl.record, {})[method] = made_here
 
-    def makes(self, signs, function):
+    def makes(self, signs, function, impl):
         """(the kind made, its line) when the body gives back an object made here."""
         body = signs.body(function)
         if body is None:
@@ -55,45 +54,19 @@ class AbstractFactorySign:
                     bound[text(target)] = value
         for value in given_back(body):
             node = value.child_by_field_name('value') or value
-            word = self.made_kind(node)
+            word = self.made_kind(signs, node, impl)
             if word is not None:
                 return word, node.start_point.row + 1
             if node.type == 'identifier' and text(node) in bound:
-                word = self.made_kind(bound[text(node)])
+                word = self.made_kind(signs, bound[text(node)], impl)
                 if word is not None:
                     return word, bound[text(node)].start_point.row + 1
         return None
 
-    def made_kind(self, node):
-        """The kind an expression makes: `Foo { .. }`, `Box::new(Foo)`, `Foo::new(..)`, a unit `Foo`."""
-        if node is None:
-            return None
-        if node.type == 'struct_expression':
-            return plain_name(head(node.child_by_field_name('name')))
-        if node.type == 'identifier':
-            return plain_name(text(node)) if text(node)[:1].isupper() else None
-        if node.type == 'macro_invocation':
-            inner = node.child_by_field_name('body')
-            for one in inner.named_children if inner is not None else []:
-                word = self.made_kind(one)
-                if word:
-                    return word
-            return None
-        if node.type != 'call_expression':
-            return None
-        inner = node.child_by_field_name('function')
-        args = node.child_by_field_name('arguments').named_children if node.child_by_field_name('arguments') else []
-        if inner is None:
-            return None
-        word = text(inner)
-        if word in ('Box', 'Rc', 'Arc', 'Some'):
-            return self.made_kind(args[0]) if args else None
-        if inner.type == 'scoped_identifier':
-            parts = word.split('::')
-            if parts[-1] in ANSWERS:
-                return self.made_kind(args[0]) if args and parts[0] in ('Box', 'Rc', 'Arc') else plain_name(parts[0])
-            return None
-        return plain_name(word) if word[:1].isupper() else None
+    def made_kind(self, signs, node, impl):
+        """The kind an expression makes: a construction, a box of one, or a call the project declares to give it."""
+        word = signs.maker(node, impl.source, impl.space)
+        return plain_name(word) if word else None
 
     # ---- join: all files are known ----
 
