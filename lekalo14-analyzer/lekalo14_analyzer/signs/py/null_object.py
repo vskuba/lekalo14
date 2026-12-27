@@ -109,8 +109,6 @@ class Sign:
                 continue
             if any(one in types.all for one in types.below(full)):
                 continue  # a base class with its own subclasses is an abstract base, not a null implementation
-            if any(part in ('tests', 'test') for part in rel.split('/')[:-1]):
-                continue
             if not all(noops[one.name] for one in methods):
                 continue
             parents = [one for one in types.above(full) if one in types.all]

@@ -383,3 +383,89 @@ def test_a_class_of_commands_may_load_lazily_too(tmp_path):
         ('command', 'shop.Jobs', ['shop.Delete', 'shop.Jobs', 'shop.Runner', 'shop.Save']),
     ]
     assert [one for one in rows if one[0] == 'lazy_load'] == [('lazy_load', 'shop.Jobs::log', ['shop.Jobs'])]
+
+
+def test_command_run_method_has_any_name(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Job(ABC):
+            @abstractmethod
+            def process(self):
+                raise NotImplementedError
+
+        class First(Job):
+            def __init__(self, item):
+                self.item = item
+
+            def process(self):
+                return self.item.save()
+
+        class Second(Job):
+            def __init__(self, item):
+                self.item = item
+
+            def process(self):
+                return self.item.delete()
+
+        class Runner:
+            def __init__(self):
+                self.queue = []
+
+            def add(self, job):
+                self.queue.append(job)
+
+            def run_all(self):
+                for job in self.queue:
+                    job.process()
+    '''
+    assert commands(tmp_path, source) == [
+        ('command', 'shop.Job', ['shop.First', 'shop.Job', 'shop.Runner', 'shop.Second']),
+    ]
+
+
+def test_command_two_abstract_methods_have_no_single_run(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Job(ABC):
+            @abstractmethod
+            def prepare(self):
+                raise NotImplementedError
+
+            @abstractmethod
+            def act(self):
+                raise NotImplementedError
+
+        class First(Job):
+            def __init__(self, item):
+                self.item = item
+
+            def prepare(self):
+                return self.item
+
+            def act(self):
+                return self.item.save()
+
+        class Second(Job):
+            def __init__(self, item):
+                self.item = item
+
+            def prepare(self):
+                return self.item
+
+            def act(self):
+                return self.item.delete()
+
+        class Runner:
+            def __init__(self):
+                self.queue = []
+
+            def add(self, job):
+                self.queue.append(job)
+
+            def run_all(self):
+                for job in self.queue:
+                    job.act()
+    '''
+    assert commands(tmp_path, source) == []

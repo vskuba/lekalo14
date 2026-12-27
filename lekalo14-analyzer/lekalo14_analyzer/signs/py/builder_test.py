@@ -307,3 +307,31 @@ def test_builder_not_query_text_or_private_steps_or_no_new_value(tmp_path):
                 return Result(self._a, self._b)
     '''
     assert builders(tmp_path, source) == []
+
+
+def test_builder_a_text_made_by_a_library_is_no_built_object(tmp_path):
+    source = '''
+        import json
+
+        class Product:
+            def __init__(self, a=None, b=None):
+                self.a = a
+                self.b = b
+
+        class ProductBuilder:
+            def set_a(self, a):
+                self.a = a
+                return self
+
+            def set_b(self, b):
+                self.b = b
+                return self
+
+            def set_c(self, c):
+                self.c = c
+                return self
+
+            def to_json(self):
+                return json.dumps({'a': self.a, 'b': self.b})
+    '''
+    assert builders(tmp_path, source) == []

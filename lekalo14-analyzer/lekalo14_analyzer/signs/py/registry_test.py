@@ -489,3 +489,44 @@ def test_registry_entry_embedding_the_maker_is_no_registry(tmp_path):
                 return self._nodes[name]
     '''
     assert registries(tmp_path, source) == []
+
+
+def test_registry_key_through_a_helper_of_any_name(tmp_path):
+    source = '''
+        class Thing:
+            pass
+
+        def key_of(name):
+            return name.lower()
+
+        class Store:
+            def __init__(self):
+                self._items = {}
+
+            def put(self, name, thing: Thing):
+                self._items[key_of(name)] = thing
+
+            def get(self, name):
+                return self._items[key_of(name)]
+    '''
+    assert registries(tmp_path, source) == [
+        ('registry', 'shop.Store', ['shop.Store']),
+    ]
+
+
+def test_registry_key_mixing_two_parameters_is_no_key(tmp_path):
+    source = '''
+        class Thing:
+            pass
+
+        class Store:
+            def __init__(self):
+                self._items = {}
+
+            def put(self, first, second, thing: Thing):
+                self._items[(first, second)] = thing
+
+            def get(self, first, second):
+                return self._items[(first, second)]
+    '''
+    assert registries(tmp_path, source) == []

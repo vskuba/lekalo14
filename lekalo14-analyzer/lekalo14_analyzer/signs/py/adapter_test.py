@@ -327,7 +327,8 @@ def test_adapter_not_second_foreign_or_plain_things(tmp_path):
         ''',
     }
     assert adapters(tmp_path, files) == [
-        ('adapter', 'app.adapters.Port', ['app.adapters.WithProjectObject'])]
+        ('adapter', 'app.adapters.Port',
+         ['app.adapters.WithContainer', 'app.adapters.WithProjectObject'])]
 
 
 def test_adapter_half_of_written_interface_methods(tmp_path):

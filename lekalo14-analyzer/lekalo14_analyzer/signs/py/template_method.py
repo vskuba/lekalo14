@@ -2,7 +2,7 @@
 import ast
 
 from ...sign_groups import add
-from ...signs_py import body_statements, is_abstract_method, nodes_of, own_property
+from ...signs_py import body_statements, class_made, is_abstract_method, nodes_of, own_property
 
 
 def literal(node):
@@ -19,35 +19,31 @@ def literal(node):
     return False
 
 
-def new_call(node):
-    """A call that names a class: a capitalised name or a class held in a *_cls / *_class variable."""
+def new_call(node, resolver, methods=None):
+    """A call that makes an object: a capitalised constructor, or a method of the class that makes one kind."""
     if not isinstance(node, ast.Call):
         return False
     func = node.func
     if isinstance(func, ast.Name):
-        return func.id.endswith(('_cls', '_class')) or func.id[:1].isupper()
+        return func.id[:1].isupper() or class_made(node, resolver, methods) is not None
     if isinstance(func, ast.Attribute):
-        return func.attr[:1].isupper()
+        return func.attr[:1].isupper() or class_made(node, resolver, methods) is not None
     return False
 
 
-def kind_of(method, resolver):
+def kind_of(method, resolver, methods=None):
     """A step that only returns a constant or a new object is not a template step of its own."""
     body = body_statements(method.body)
     if not body:
         return 'normal'
-    if method.name.startswith(('create_', 'make_', 'get_new_')):
-        returns = [one.value for one in ast.walk(method) if isinstance(one, ast.Return)]
-        if returns and all(value is not None and (new_call(value) or (
-                isinstance(value, ast.Call) and isinstance(value.func, (ast.Name, ast.Attribute))
-                and resolver.resolve_dotted(value.func))) for value in returns):
-            return 'new_object'
-    if all(isinstance(one, ast.Return) and one.value is not None for one in body):
-        if all(isinstance(one.value, ast.Call) and isinstance(one.value.func, (ast.Name, ast.Attribute))
-               and (resolver.resolve_dotted(one.value.func) or new_call(one.value)) for one in body):
-            return 'new_object'
-        if len(body) == 1 and literal(body[0].value):
-            return 'constant'
+    returns = [one.value for one in nodes_of(method.body) if isinstance(one, ast.Return)]
+    if returns and all(value is not None and isinstance(value, ast.Call)
+                       and isinstance(value.func, (ast.Name, ast.Attribute))
+                       and (resolver.resolve_dotted(value.func) or new_call(value, resolver, methods))
+                       for value in returns):
+        return 'new_object'
+    if len(body) == 1 and isinstance(body[0], ast.Return) and body[0].value is not None and literal(body[0].value):
+        return 'constant'
     return 'normal'
 
 
@@ -61,11 +57,13 @@ class Sign:
     def read(self, reader, tree, module, rel, resolver):
         for node, full in reader.classes:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            by_name = {one.name: one for one in methods}
             facts = self.methods.setdefault(full, {})
             abstract = set()
             for method in methods:
                 is_abstract = is_abstract_method(method)
-                facts[method.name] = {'abstract': is_abstract, 'kind': 'abstract' if is_abstract else kind_of(method, resolver)}
+                facts[method.name] = {'abstract': is_abstract,
+                                      'kind': 'abstract' if is_abstract else kind_of(method, resolver, by_name)}
                 if is_abstract:
                     abstract.add(method.name)
             if not abstract:

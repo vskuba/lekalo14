@@ -6,12 +6,6 @@ from ...signs_py import (annotation_info, function_type, last_name, method_param
                          own_nodes, own_property, parsed_annotation, plain_data)
 
 
-PLAIN_NAMES = {'int', 'float', 'str', 'bool', 'bytes', 'bytearray', 'complex', 'None', 'NoneType', 'object',
-               'Any', 'TypeVar', 'list', 'dict', 'set', 'tuple', 'frozenset', 'Sequence', 'Mapping', 'Iterable',
-               'Collection', 'Decimal', 'UUID', 'Path', 'date', 'datetime', 'time', 'timedelta', 'Pattern', 'Match',
-               'Callable', 'FunctionType', 'MethodType'}
-
-
 def list_head(node):
     return last_name(node) in ('list', 'List', 'tuple', 'Tuple', 'set', 'Set', 'Sequence', 'Iterable', 'Collection',
                                'MutableSequence', 'Deque', 'deque')
@@ -73,10 +67,9 @@ def annotation_item(node, resolver, inside_map=False):
     base, item, _ = annotation_info(node, resolver)
     if item or base:
         return item or base
-    if isinstance(node, ast.Name) and node.id in PLAIN_NAMES:
-        return 'builtins.' + node.id
-    if isinstance(node, ast.Attribute) and last_name(node) in PLAIN_NAMES:
-        return last_name(node)
+    name = last_name(node) if isinstance(node, (ast.Name, ast.Attribute)) else None
+    if name and (plain_data(name) or function_type(name) or list_head(node) or map_head(node)):
+        return 'builtins.' + name
     return None
 
 

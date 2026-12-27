@@ -195,8 +195,6 @@ class Sign:
                     continue  # a project object beside the foreign one is allowed
                 if not base.rsplit('.', 1)[-1][:1].isupper():
                     continue
-                if base.rsplit('.', 1)[-1].endswith('Container'):
-                    continue
                 foreign.append((field, base))
             if reject or len(foreign) != 1:
                 continue

@@ -2,9 +2,8 @@
 import ast
 
 from ...sign_groups import add
-from ...signs_py import body_statements, method_parameters, nodes_of, own_property, parsed_annotation, plain_data
-
-TEXT_LIBRARIES = {'json', 'yaml', 'csv', 'toml', 'xml', 'html', 'textwrap', 'pprint', 'urllib', 're'}
+from ...signs_py import (body_statements, class_made, method_parameters, nodes_of, own_property,
+                         parsed_annotation, plain_data)
 
 
 def field_of_target(target):
@@ -227,8 +226,8 @@ class Sign:
                     target = resolver.resolve_dotted(func)
                     if not target or target == full or plain_data(target):
                         continue
-                    if target.split('.', 1)[0] in TEXT_LIBRARIES:
-                        continue
+                    if not class_made(call, resolver):
+                        continue  # a text or a plain answer is no new object of a class
                     fields = set()
                     for argument in arguments:
                         if isinstance(argument, ast.Name) and argument.id == 'self':
