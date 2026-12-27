@@ -72,7 +72,7 @@ def test_a_step_that_only_creates_is_factory_method(tmp_path):
 namespace App;
 class Product {}
 abstract class Factory {
-    public function make(): Product { return $this->create(); }
+    public function make(): Product { $product = $this->create(); echo 'made'; return $product; }
     abstract protected function create(): Product;
 }
 class First extends Factory { protected function create(): Product { return new Product(); } }
@@ -87,7 +87,7 @@ def test_a_step_that_creates_through_a_static_factory_or_after_validation_is_fac
 namespace App;
 class Product {}
 abstract class Factory {
-    public function make(): Product { return $this->create(); }
+    public function make(): Product { $product = $this->create(); echo 'made'; return $product; }
     abstract protected function create(): Product;
 }
 class First extends Factory { protected function create(): Product { return Product::make(); } }
@@ -98,7 +98,7 @@ class Second extends Factory { protected function create(): Product { return Pro
 namespace App;
 class Product {}
 abstract class Factory {
-    public function make(): Product { return $this->create(); }
+    public function make(): Product { $product = $this->create(); echo 'made'; return $product; }
     abstract protected function create(): Product;
 }
 class First extends Factory { protected function create(): Product { return new Product(); } }
@@ -114,7 +114,7 @@ class Second extends Factory {
 namespace App;
 class Product {}
 abstract class Factory {
-    public function make(): Product { return $this->create(); }
+    public function make(): Product { $product = $this->create(); echo 'made'; return $product; }
     abstract protected function create(): Product;
 }
 class First extends Factory {
@@ -128,7 +128,7 @@ class Second extends Factory { protected function create(): Product { return new
 namespace App;
 class Product {}
 abstract class Factory {
-    public function make(): Product { return $this->create(); }
+    public function make(): Product { $product = $this->create(); echo 'made'; return $product; }
     abstract protected function create(): Product;
 }
 class First extends Factory { protected function create(): Product { return new Product(); } }
