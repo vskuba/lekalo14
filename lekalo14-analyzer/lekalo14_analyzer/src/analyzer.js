@@ -1487,6 +1487,15 @@ function analyzer(root, DT, options) {
     };
   // { path: role } of the files as they are: of a design pattern .lekalo14 describes, or of one the analyzer found
   function rolesToday(n, found) {
+    const part = partOfFind(n);
+    if (part) {
+      const named = namedCircle(part.entry);
+      if (named >= 0) return rolesToday(named, found);
+      // no named circle: the roles come from the find's own parts, sign[6]: name, file
+      const roles = new Map();
+      for (const f of foundFiles(part.entry.sign)) if (f.role) roles.set(f.path, f.role);
+      return roles;
+    }
     const q = patternOfNode(n);
     let rows = null,
       words = null;
@@ -1515,6 +1524,11 @@ function analyzer(root, DT, options) {
     return roles;
   }
   function proposedFiles(n) {
+    const part = partOfFind(n);
+    if (part) {
+      const named = namedCircle(part.entry);
+      return named >= 0 ? proposedFiles(named) : null;
+    }
     const pattern = patternOfNode(n);
     if (!DT.tp || !pattern || pattern[5] || (pattern[0] != 1 && pattern[0] != 3)) return null;
     const sign = (DT.fg || []).find(g => g[0] == pattern[1] && pattern[2].includes(`${g[2]}:${g[3]}`)),
