@@ -109,7 +109,7 @@ def test_the_page_has_one_header_with_its_project_folder_and_actions(shop):
     assert app.count('class="brand"') == 1
     assert 'id="project"' in app
     assert app.count('class="repo-path"') == 1 and 'id="folder"' in app
-    assert data["folder"] == str(shop.resolve())
+    assert Path(data["folder"]).expanduser().resolve() == shop.resolve()
     assert app.count('class="btn png"') == 1 and "Download PNG" in app
     assert app.count('class="btn theme"') == 1
     assert 'class="bar"' not in text and "headBar" not in text
