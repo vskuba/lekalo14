@@ -2382,10 +2382,10 @@ var basicNames = map[string]bool{"string": true, "bool": true, "byte": true, "ru
 // carrierPaths are the imports whose named types are a value the class only carries, not an object it adapts.
 var carrierPaths = map[string]bool{"time": true, "errors": true, "context": true, "io": true, "io/fs": true,
 	"io/ioutil": true, "os": true, "log": true, "log/slog": true, "bytes": true, "strings": true, "sync": true,
-	"sync/atomic": true, "math/big": true, "regexp": true, "net": true}
+	"sync/atomic": true, "math/big": true, "regexp": true}
 
 func isCarrierPath(p string) bool {
-	return carrierPaths[p] || strings.HasSuffix(p, "/time") || strings.HasSuffix(p, "/errors") ||
+	return carrierPaths[p] || strings.HasPrefix(p, "net/") || strings.HasSuffix(p, "/time") || strings.HasSuffix(p, "/errors") ||
 		strings.Contains(p, "/log/") || strings.Contains(p, "/uuid") || strings.HasSuffix(p, "/log") ||
 		strings.HasSuffix(p, "/logger") || strings.Contains(p, "/zap") || strings.Contains(p, "/logrus") ||
 		strings.Contains(p, "/zerolog")
