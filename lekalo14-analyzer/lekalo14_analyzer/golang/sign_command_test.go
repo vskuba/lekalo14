@@ -239,3 +239,75 @@ func (i *Invoker) Run() {
 `
 	noSign(t, map[string]string{"a.go": src}, "command")
 }
+
+func TestACloserIsNotCommand(t *testing.T) {
+	src := `package a
+
+type Closer interface {
+	Close() error
+}
+
+type FileHandle struct {
+	name string
+}
+
+func (f *FileHandle) Close() error { return nil }
+
+type Socket struct {
+	addr string
+}
+
+func (s *Socket) Close() error { return nil }
+
+type Invoker struct {
+	queue []Closer
+}
+
+func (i *Invoker) Queue(c Closer) {
+	i.queue = append(i.queue, c)
+}
+
+func (i *Invoker) RunAll() {
+	for _, c := range i.queue {
+		c.Close()
+	}
+}
+`
+	noSign(t, map[string]string{"a.go": src}, "command")
+}
+
+func TestAnErrorContractIsNotCommand(t *testing.T) {
+	src := `package a
+
+type Describer interface {
+	Error() string
+}
+
+type FailA struct {
+	msg string
+}
+
+func (f *FailA) Error() string { return f.msg }
+
+type FailB struct {
+	msg string
+}
+
+func (f *FailB) Error() string { return f.msg }
+
+type Invoker struct {
+	queue []Describer
+}
+
+func (i *Invoker) Queue(c Describer) {
+	i.queue = append(i.queue, c)
+}
+
+func (i *Invoker) RunAll() {
+	for _, c := range i.queue {
+		println(c.Error())
+	}
+}
+`
+	noSign(t, map[string]string{"a.go": src}, "command")
+}

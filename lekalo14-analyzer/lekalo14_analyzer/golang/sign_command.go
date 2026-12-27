@@ -17,6 +17,9 @@ func findCommand(sg *signFinder) {
 		if len(methods) != 1 {
 			continue
 		}
+		if commandStdlibSignature(it) {
+			continue // io.Closer, error, fmt.Stringer: a contract of the standard library, not a command
+		}
 		var runName string
 		for name := range methods {
 			runName = name
@@ -58,6 +61,34 @@ func findCommand(sg *signFinder) {
 			}
 		}
 	}
+}
+
+// commandStdlibSignature says the one method is a standard library contract: Close, Error, String.
+func commandStdlibSignature(it *typeInfo) bool {
+	iface, ok := it.spec.Type.(*ast.InterfaceType)
+	if !ok {
+		return false
+	}
+	for _, field := range iface.Methods.List {
+		ft, ok := field.Type.(*ast.FuncType)
+		if !ok {
+			return false
+		}
+		for _, name := range field.Names {
+			switch name.Name {
+			case "Close":
+				return ft.Results != nil && len(ft.Results.List) == 1 && sgExprIs(ft.Results.List[0].Type, "error")
+			case "Error", "String":
+				return ft.Results != nil && len(ft.Results.List) == 1 && sgExprIs(ft.Results.List[0].Type, "string")
+			}
+		}
+	}
+	return false
+}
+
+func sgExprIs(e ast.Expr, want string) bool {
+	id, ok := unwrapParen(e).(*ast.Ident)
+	return ok && id.Name == want
 }
 
 type commandSite struct {
