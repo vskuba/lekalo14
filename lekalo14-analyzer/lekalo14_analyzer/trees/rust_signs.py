@@ -276,7 +276,8 @@ def given_back(body):
     out = []
     for one in walk(body):
         if one.type == 'return_expression':
-            out.append(one.child_by_field_name('value') or one)
+            given = one.child_by_field_name('value') or (one.named_children[-1] if one.named_children else None)
+            out.append(given if given is not None else one)  # `return x;` gives x, a bare `return;` gives nothing
     last = body.named_children[-1] if body.named_children else None
     if last is None:
         return out
