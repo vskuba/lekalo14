@@ -303,6 +303,8 @@ class ObserverSign:
         for owner, rel, line, item, called, enclosing in self.found:
             if owner not in types.all or called == enclosing:
                 continue
+            if item in types.all and types.all[item]['kind'] not in ('interface', 'abstract'):
+                continue  # a concrete class is a child, not an unknown subscriber
             parts = {owner}
             if item and item in types.all and (types.all[item]['kind'] in ('interface', 'abstract') or types.children.get(item)):
                 parts |= set(types.below(item))

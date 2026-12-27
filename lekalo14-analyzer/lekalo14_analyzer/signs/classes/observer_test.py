@@ -140,3 +140,37 @@ public class Session {
 }
 interface Cursor { void close(); }'''
     assert found(tmp_path, 'java', {'Session.java': text}) == []
+
+
+def test_observer_concrete_class_is_a_child_not_a_subscriber(tmp_path):
+    text = '''
+import java.util.*;
+class Child { public void update(Object event) {} }
+public class Parent {
+    private List<Child> children = new ArrayList<>();
+    public void add(Child child) { children.add(child); }
+    public void updateAll(Object event) { for (Child one : children) { one.update(event); } }
+}'''
+    assert found(tmp_path, 'java', {'Parent.java': text}) == []
+
+
+def test_observer_abstract_or_function_subscriber_stays(tmp_path):
+    text = '''
+import java.util.*;
+abstract class Child { public abstract void update(Object event); }
+class Leaf extends Child { public void update(Object event) {} }
+public class Parent {
+    private List<Child> children = new ArrayList<>();
+    public void add(Child child) { children.add(child); }
+    public void updateAll(Object event) { for (Child one : children) { one.update(event); } }
+}'''
+    assert found(tmp_path, 'java', {'Parent.java': text}) == [
+        ('Parent', ['Leaf', 'Parent'], 8)]
+    text2 = '''
+import java.util.*;
+public class Bus {
+    private List<Runnable> handlers = new ArrayList<>();
+    public void on(Runnable handler) { handlers.add(handler); }
+    public void emit() { for (Runnable one : handlers) { one.run(); } }
+}'''
+    assert found(tmp_path / 'bus', 'java', {'Bus.java': text2}) == [('Bus', ['Bus'], 6)]
