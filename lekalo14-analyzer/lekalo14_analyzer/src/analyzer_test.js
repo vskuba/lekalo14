@@ -405,6 +405,36 @@ test("logic of two finds stays without a pattern", () => {
   assert.ok(source.indexOf("analyzerText.noPatternYet", box) > box, "No pattern yet stays");
 });
 
+test("a circle with a pattern among other logic shows that pattern and how much of the circle it is", () => {
+  const from = source.indexOf("  const patternsInside ="),
+    code = source.slice(from, source.indexOf("  function patternBox(n)", from));
+  const boxOf = (below, patterns = {}) =>
+    new Function(
+      "model", "patternOfNode", "partOfFind", "patternsBelow", "isAlike", "insideLimit", "isDescribed", "options", "icon",
+      "patternTitle", "patternName", "nodeInfo", "escapeHtml", "formatNumber", "weight", "analyzerText", "patternBox",
+      `${code}; return n => { const inside = patternsInside(n); return inside.length ? insideBox(n, inside) : ""; };`,
+    )(
+      { methodTreeEnd: 10 }, n => patterns[n] || null, n => (n == 30 ? {} : null), () => below, n => n == 14, 14, () => false, {}, "",
+      n => "P" + n, x => x, n => ({ t: "T" + n }), x => x, String, { 20: 200, 11: 106, 12: 20, 14: 50 },
+      {
+        patternsInside: "Patterns inside", oneInside: share => `takes ${share} %`, manyInside: share => `take ${share} %`,
+        showWholePattern: "Show the whole pattern",
+      },
+      n => `<div class="pt">box ${n}</div>`,
+    );
+  assert.equal(
+    boxOf([11, 14])(20),
+    '<div class="pt">box 11<p>takes 53 %</p><button data-n="11">Show the whole pattern</button></div>',
+    "one pattern: its own box; a likeness without a contract does not count",
+  );
+  const many = boxOf([11, 12])(20);
+  assert.ok(many.includes("take 63 %") && many.includes('data-n="11"') && many.includes('data-n="12"'), many);
+  assert.equal(boxOf([14])(20), "", "only a likeness inside");
+  assert.equal(boxOf([11], { 20: [1, "strategy"] })(20), "", "the circle is a pattern itself");
+  assert.equal(boxOf([11])(30), "", "a part of a find has a box of its own");
+  assert.equal(boxOf([11])(5), "", "one function");
+});
+
 test("a circle inside a described pattern keeps its box", () => {
   const entry = { sign: ["provider", "A", "a.jsx", 1, 1, [], []], methodPositions: new Set([0, 1, 2]), partsAt: new Map() };
   const inside = partContext({

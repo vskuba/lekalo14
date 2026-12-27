@@ -182,8 +182,8 @@ const analyzerText = {
   file: "file",
   noPatternYet: "No pattern yet",
   patternsInside: "Patterns inside",
-  patternsInsideCover: "Patterns inside cover ",
-  patternsInsideTail: " % of this logic, but together they match no known pattern.",
+  oneInside: share => `The pattern takes ${share} % of this circle, the rest is other logic.`,
+  manyInside: share => `They take ${share} % of this circle, the rest is other logic.`,
   noSharedContract: "These files share no contract, no pattern matches.",
   furtherOnSlider: " Further on the slider this logic joins ",
   now: "Now",
@@ -683,7 +683,8 @@ function analyzer(root, DT, options) {
   // patterns inside a pattern: circles within a circle
   let nestedCache = new Map();
   const shellRadius = 66,
-    nestedLimit = 30;
+    nestedLimit = 30,
+    insideLimit = 14;
   // a group that repeats a pattern without its contract is shown inside too, with a question mark
   const isAlike = n => (patternOfNode(n) || [])[0] == 3;
   // the largest patterns below a group; a row of equal patterns is no pattern of its own, so its parts are taken
@@ -1494,30 +1495,43 @@ function analyzer(root, DT, options) {
           : "";
     return `<div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${analyzerText.partOf}${googleLink(patternName(entry.kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[entry.kind] || "")}</p><p>${part.piece ? analyzerText.pieceHere(escapeHtml(entry.name)) : analyzerText.partHere(escapeHtml(entry.name), part.parts, entry.sign[4])}</p>${button}</div>`;
   }
+  // the patterns a circle holds when it is none itself; those of its part are told by the part
+  const patternsInside = n => (n < model.methodTreeEnd || patternOfNode(n) || partOfFind(n) ? [] : patternsBelow(n).filter(v => !isAlike(v)));
+  const insideList = nodes =>
+    `<ul>${nodes
+      .slice(0, insideLimit)
+      .map(
+        v =>
+          `<li><button data-n="${v}"><b>${isDescribed(v) ? options.iconOf(!!patternOfNode(v)[6]) : icon}${patternTitle(v)}</b> ${escapeHtml(isDescribed(v) ? patternName(patternOfNode(v)[1]) : nodeInfo(v).t)} <span class="mid">${formatNumber(weight[v])}</span></button></li>`,
+      )
+      .join("")}</ul>`;
+  // the pattern stands in a part of the circle: its own box, how much of the circle it is, and the way to it
+  function insideBox(n, inside) {
+    const share = Math.round((100 * inside.reduce((sum, v) => sum + weight[v], 0)) / weight[n]);
+    if (inside.length > 1)
+      return `<div class="pt"><h3>${analyzerText.patternsInside}</h3><p>${analyzerText.manyInside(share)}</p>${insideList(inside)}</div>`;
+    return patternBox(inside[0]).replace(
+      /<\/div>$/,
+      () => `<p>${analyzerText.oneInside(share)}</p><button data-n="${inside[0]}">${analyzerText.showWholePattern}</button></div>`,
+    );
+  }
   function patternBox(n) {
     const pattern = patternOfNode(n);
     const part = !pattern || !pattern[1] ? partOfFind(n) : null;
     if (part) return partBox(part);
     if (n < model.methodTreeEnd && !wholeFinds.has(n)) return "";
     if (!pattern) {
+      const inside = patternsInside(n);
+      if (inside.length) return insideBox(n, inside);
       let u = parentOf[n];
       while (u >= 0 && !hasPattern(u)) u = parentOf[u];
-      const inn = coverageOf(n)
-        ? `${analyzerText.patternsInsideCover}${Math.round((100 * coverageOf(n)) / weight[n])}${analyzerText.patternsInsideTail}`
-        : analyzerText.noSharedContract;
-      return `<div class="pt no"><strong>${analyzerText.noPatternYet}</strong><p>${inn}${u >= 0 && (isDescribed(u) || patternOfNode(u)[0] == 1) ? `${analyzerText.furtherOnSlider}${patternTitle(u)}.` : ""}</p></div>`;
+      return `<div class="pt no"><strong>${analyzerText.noPatternYet}</strong><p>${analyzerText.noSharedContract}${u >= 0 && (isDescribed(u) || patternOfNode(u)[0] == 1) ? `${analyzerText.furtherOnSlider}${patternTitle(u)}.` : ""}</p></div>`;
     }
     const s = pattern[0],
       nm = patternName(pattern[1]);
     return `<div class="pt${s == 2 || s == 3 ? " no" : ""}">${describedBox(pattern)}${pattern[5] || (s != 1 && s != 3) || mostlyDescribed(n) ? "" : `<p class="new">${analyzerText.notDescribed}</p>`}${nm ? `<strong>${icon}${s == 1 || s == 4 ? "" : analyzerText.canBecome}${s == 3 ? nm : googleLink(nm)}</strong><p class="mid">${escapeHtml(model.patternDescriptions[pattern[1]] || "")}</p>` : ""}${pattern[2] ? `<p>${escapeHtml(pattern[2][0].toUpperCase() + pattern[2].slice(1))}.</p>` : ""}${pattern[3] ? `<p>${s == 1 ? analyzerText.differs : analyzerText.missing}${escapeHtml(pattern[3])}.</p>` : ""}${
       s == 4 && !pattern[5]
-        ? `<h3>${analyzerText.patternsInside}</h3><ul>${pattern[4]
-            .slice(0, 14)
-            .map(
-              v =>
-                `<li><button data-n="${v}"><b>${isDescribed(v) ? options.iconOf(!!patternOfNode(v)[6]) : icon}${patternTitle(v)}</b> ${escapeHtml(isDescribed(v) ? patternName(patternOfNode(v)[1]) : nodeInfo(v).t)} <span class="mid">${formatNumber(weight[v])}</span></button></li>`,
-            )
-            .join("")}</ul>`
+        ? `<h3>${analyzerText.patternsInside}</h3>${insideList(pattern[4])}`
         : ""
     }</div>`;
   }
@@ -1553,7 +1567,9 @@ function analyzer(root, DT, options) {
       for (const f of foundFiles(part.entry.sign)) if (f.role) roles.set(f.path, f.role);
       return roles;
     }
-    const q = patternOfNode(n);
+    const q = patternOfNode(n),
+      inside = q ? [] : patternsInside(n).slice(0, insideLimit);
+    if (inside.length) return new Map(inside.flatMap(v => [...rolesToday(v, found)]));
     let rows = null,
       words = null;
     if (DT.tp && q && q[6]) {
@@ -1980,12 +1996,13 @@ function analyzer(root, DT, options) {
     openFindCircle(entry);
     markFind(entry);
   }
-  // a pattern made of patterns: the files of every one of them, under its name
+  // a pattern made of patterns, or a circle with patterns inside: the files of every one of them, under its name
   function proposedBlocks(n) {
-    const pattern = patternOfNode(n);
-    if (!pattern || pattern[0] != 4 || pattern[5] || mostlyDescribed(n)) return null;
+    const pattern = patternOfNode(n),
+      inside = pattern ? (pattern[0] == 4 && !pattern[5] ? pattern[4] : []) : patternsInside(n).slice(0, insideLimit);
+    if (!inside.length || mostlyDescribed(n)) return null;
     const blocks = new Map();
-    for (const b of pattern[4]) {
+    for (const b of inside) {
       const rows = proposedFiles(b);
       if (!rows) continue;
       // the same files in two patterns are shown once, with the roles of both
@@ -2005,7 +2022,7 @@ function analyzer(root, DT, options) {
       blocks = rows ? null : proposedBlocks(n);
     if (!rows && !blocks) return `<h3>${analyzerText.filesTree}</h3>${fileTree(found, rolesToday(n, found))}`;
     const button = (on, text) => `<button data-proposed="${on ? 1 : ""}" aria-pressed="${showProposed == on}">${text}</button>`;
-    return `<div class="switch"><h3>${analyzerText.filesTree}</h3><div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div></div>${showProposed ? `<p class="mid">${analyzerText.proposedHint}</p>${rows ? proposedTree(rows) : blocks.map(b => `<h4>${icon}${b.names.join(" + ")}<span class="mid">${escapeHtml(b.title)}</span></h4>${proposedTree(b.rows)}`).join("")}` : fileTree(found, rolesToday(n, found))}`;
+    return `<div class="switch"><h3>${analyzerText.filesTree}</h3><div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div></div>${showProposed ? `<p class="mid">${analyzerText.proposedHint}</p>${rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join("")}` : fileTree(found, rolesToday(n, found))}`;
   }
   function proposedTree(rows) {
     const newFolder = () => ({ folders: new Map(), files: new Map() }),
