@@ -38,6 +38,8 @@ class NullObjectSign
                 $methods[$methodName] = [
                     'abstract' => $method->isAbstract() || $method->stmts === null,
                     'neutral' => $this->neutral($method, $finder),
+                    'returns' => ($method->stmts ?? []) !== [] && ($method->stmts[0] instanceof Node\Stmt\Return_)
+                        && $method->stmts[0]->expr !== null,
                     'line' => $method->getStartLine(),
                 ];
             }
@@ -98,10 +100,17 @@ class NullObjectSign
             if (str_contains($this->files[$name], '/Tests/') || str_contains($this->files[$name], '/tests/')) {
                 continue; // a test stub, not a null object
             }
+            $hasNeutralReturn = false;
             foreach ($one['methods'] as $method) {
                 if (!$method['neutral']) {
                     continue 2; // every method it writes must do nothing
                 }
+                if ($method['returns']) {
+                    $hasNeutralReturn = true;
+                }
+            }
+            if (!$hasNeutralReturn) {
+                continue; // only empty bodies: a stub, not a null object
             }
             foreach ($one['parents'] as $parent) {
                 if (!isset($byName[$parent]) || !in_array($records[$byName[$parent]]['kind'], ['interface', 'abstract'], true)) {
