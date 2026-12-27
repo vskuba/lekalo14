@@ -753,54 +753,159 @@ class Signs {
     return null;
   }
 
-  /** Tables of three or more functions or classes, module level: name => parts. */
+  /** The name a function goes by where it is written: its own, its variable, its property, or anon<line>. */
+  scopeLabel(fn) {
+    if (fn.id && fn.id.name) return fn.id.name;
+    let node = fn, parent = fn.parent;
+    while (parent && parent.type === "CallExpression" && parent.callee === node) { node = parent; parent = parent.parent; } // an IIFE is named by what it is assigned to
+    if (parent) {
+      if (parent.type === "VariableDeclarator" && parent.id && parent.id.type === "Identifier") return parent.id.name;
+      if (parent.type === "AssignmentExpression") {
+        const name = lastName(parent.left);
+        if (name) return name;
+      }
+      if (parent.type === "ObjectProperty" || parent.type === "ObjectMethod") {
+        const name = keyName(parent.key);
+        if (name) return name;
+      }
+      if (parent.type === "ClassProperty" || parent.type === "ClassMethod" || parent.type === "ClassPrivateMethod") {
+        const name = propName(parent.key);
+        if (name) return name;
+      }
+    }
+    return "anon" + lineOf(fn);
+  }
+
+  /** module + the chain of enclosing functions (including scopeNode itself) + name. Program scopes have no chain. */
+  qualifiedForScope(scopeNode, name, file) {
+    const module = moduleOf(file);
+    if (!scopeNode || scopeNode.type === "Program") return module + "." + name;
+    const chain = [];
+    let cur = scopeNode;
+    while (cur) {
+      if (isFunction(cur)) chain.unshift(this.scopeLabel(cur));
+      cur = cur.parent;
+    }
+    return module + (chain.length ? "." + chain.join(".") : "") + "." + name;
+  }
+
+  /** Direct bindings of one scope: name => {kind} for function, class, import or other. Nested functions keep their own. */
+  bindingsFor(scopeNode) {
+    if (!this._bindings) this._bindings = new Map();
+    if (this._bindings.has(scopeNode)) return this._bindings.get(scopeNode);
+    const out = new Map();
+    const put = (name, kind) => {
+      if (name && !out.has(name)) out.set(name, { kind });
+    };
+    const collectPattern = pat => {
+      if (!pat || typeof pat.type !== "string") return;
+      if (pat.type === "Identifier") put(pat.name, "other");
+      else if (pat.type === "AssignmentPattern") collectPattern(pat.left);
+      else if (pat.type === "RestElement") collectPattern(pat.argument);
+      else if (pat.type === "ObjectPattern") for (const p of pat.properties || []) collectPattern(p.value || p.key);
+      else if (pat.type === "ArrayPattern") for (const e of pat.elements || []) collectPattern(e);
+      else if (pat.type === "TSParameterProperty") collectPattern(pat.parameter);
+    };
+    if (isFunction(scopeNode)) for (const raw of scopeNode.params || []) collectPattern(raw);
+    const body = scopeNode.type === "Program" ? scopeNode : scopeNode.body;
+    const walkBody = node => {
+      if (!isNode(node)) return;
+      if (node.type === "FunctionDeclaration" && node.id) put(node.id.name, "function");
+      else if (node.type === "ClassDeclaration" && node.id) put(node.id.name, "class");
+      else if (node.type === "VariableDeclarator" && node.id && node.id.type === "Identifier")
+        put(node.id.name, node.init && isFunction(node.init) ? "function" : node.init && node.init.type === "ClassExpression" ? "class" : "other");
+      else if (node.type === "AssignmentExpression" && node.left && node.left.type === "Identifier") {
+        if (node.right && isFunction(node.right)) put(node.left.name, "function");
+        else if (node.right && node.right.type === "ClassExpression") put(node.left.name, "class");
+      } else if ((node.type === "ImportSpecifier" || node.type === "ImportDefaultSpecifier" || node.type === "ImportNamespaceSpecifier") && node.local)
+        put(node.local.name, "import");
+      else if (node.type === "CatchClause" && node.param && node.param.type === "Identifier") put(node.param.name, "other");
+      if (node !== scopeNode && isFunction(node)) return; // a nested function keeps its own bindings
+      for (const c of children(node)) walkBody(c);
+    };
+    if (body) walkBody(body);
+    this._bindings.set(scopeNode, out);
+    return out;
+  }
+
+  /** A table part resolved by scope: an inner function hides an outer name, a local name is qualified by its scope. */
+  partNameScoped(node, file, known, stack) {
+    if (!node) return null;
+    if (node.type === "TSAsExpression" || node.type === "TSTypeAssertion" || node.type === "TSSatisfiesExpression")
+      return this.partNameScoped(node.expression, file, known, stack);
+    if (node.type === "Identifier" && stack) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        const binding = stack[i].bindings.get(node.name);
+        if (!binding) continue;
+        if (binding.kind === "function" || binding.kind === "class") return this.qualifiedForScope(stack[i].scopeNode, node.name, file);
+        if (binding.kind === "import") break;
+        return null; // a nearer binding that is no function hides the outer one
+      }
+    }
+    return this.partName(node, file, known);
+  }
+
+  /** Tables of three or more functions or classes: at module level and in the body of a function, one per scope. */
   tables() {
     const known = this.knownParts();
-    const out = new Map();
+    const out = [];
     for (const [file, tree] of this.asts) {
-      const module = moduleOf(file);
-      const open = new Map(); // variable name => { kind, parts }
-      for (const raw of tree.body) {
-        let s = raw;
-        if ((s.type === "ExportNamedDeclaration" || s.type === "ExportDefaultDeclaration") && s.declaration) s = s.declaration;
-        if (s.type === "VariableDeclaration") {
-          for (const v of s.declarations) {
-            if (v.id.type !== "Identifier" || !v.init) continue;
-            const name = module + "." + v.id.name;
-            const parts = this.tableParts(v.init, file, known);
-            if (parts) out.set(name, parts);
-            else if (v.init.type === "ObjectExpression" && !v.init.properties.length) open.set(v.id.name, { name, kind: "object", parts: [] });
-            else if (v.init.type === "NewExpression" && v.init.callee.type === "Identifier" && v.init.callee.name === "Map" &&
-                     (!v.init.arguments[0] || (v.init.arguments[0].type === "ArrayExpression" && !v.init.arguments[0].elements.length)))
-              open.set(v.id.name, { name, kind: "map", parts: [] });
+      const stack = []; // frames {scopeNode, bindings, open: Map name => table}
+      const lookupOpen = name => {
+        for (let i = stack.length - 1; i >= 0; i--)
+          if (stack[i].bindings.has(name)) return stack[i].open.get(name) || null;
+        return null;
+      };
+      const visit = node => {
+        if (!isNode(node)) return;
+        if (node.type === "Program" || isFunction(node)) {
+          stack.push({ scopeNode: node, bindings: this.bindingsFor(node), open: new Map() });
+          for (const c of children(node)) visit(c);
+          stack.pop();
+          return;
+        }
+        if (node.type === "VariableDeclaration") {
+          for (const v of node.declarations) {
+            if (!v.id || v.id.type !== "Identifier" || !v.init) continue;
+            const name = this.qualifiedForScope(stack[stack.length - 1].scopeNode, v.id.name, file);
+            const parts = this.tableParts(v.init, file, known, stack);
+            if (parts) out.push({ name, varName: v.id.name, file, parts, scopeNode: stack[stack.length - 1].scopeNode });
+            else if (v.init.type === "ObjectExpression" && !v.init.properties.length) {
+              const one = { name, varName: v.id.name, file, parts: [], scopeNode: stack[stack.length - 1].scopeNode, kind: "object" };
+              out.push(one);
+              stack[stack.length - 1].open.set(v.id.name, one);
+            } else if (v.init.type === "NewExpression" && v.init.callee.type === "Identifier" && v.init.callee.name === "Map" &&
+                       (!v.init.arguments[0] || (v.init.arguments[0].type === "ArrayExpression" && !v.init.arguments[0].elements.length))) {
+              const one = { name, varName: v.id.name, file, parts: [], scopeNode: stack[stack.length - 1].scopeNode, kind: "map" };
+              out.push(one);
+              stack[stack.length - 1].open.set(v.id.name, one);
+            }
           }
-        } else if (s.type === "ExpressionStatement") {
-          const expr = s.expression;
+        } else if (node.type === "ExpressionStatement") {
+          const expr = node.expression;
           if (expr.type === "AssignmentExpression" && expr.operator === "=" && isMember(expr.left) && expr.left.object.type === "Identifier") {
-            const one = open.get(expr.left.object.name);
+            const one = lookupOpen(expr.left.object.name);
             if (one && one.kind === "object") {
-              const part = this.partName(expr.right, file, known);
+              const part = this.partNameScoped(expr.right, file, known, stack);
               if (part) one.parts.push(part);
             }
           } else if (isCall(expr) && isMember(expr.callee) && !expr.callee.computed &&
                      keyName(expr.callee.property) === "set" && expr.callee.object.type === "Identifier" && expr.arguments.length >= 2) {
-            const one = open.get(expr.callee.object.name);
+            const one = lookupOpen(expr.callee.object.name);
             if (one && one.kind === "map") {
-              const part = this.partName(expr.arguments[1], file, known);
+              const part = this.partNameScoped(expr.arguments[1], file, known, stack);
               if (part) one.parts.push(part);
             }
           }
         }
-      }
-      for (const one of open.values()) {
-        const parts = [...new Set(one.parts)];
-        if (parts.length >= 3) out.set(one.name, parts.sort());
-      }
+        for (const c of children(node)) visit(c);
+      };
+      visit(tree);
     }
-    return out;
+    return out.filter(t => new Set(t.parts).size >= 3).map(t => ({ ...t, parts: [...new Set(t.parts)].sort() }));
   }
 
-  tableParts(init, file, known) {
+  tableParts(init, file, known, stack) {
     if (!init) return null;
     while (init && (init.type === "TSAsExpression" || init.type === "TSSatisfiesExpression" ||
                     init.type === "TSNonNullExpression" || init.type === "ParenthesizedExpression")) init = init.expression;
@@ -808,13 +913,13 @@ class Signs {
     if (init.type === "CallExpression" && isMember(init.callee) && !init.callee.computed &&
         keyName(init.callee.property) === "freeze" && init.callee.object.type === "Identifier" &&
         init.callee.object.name === "Object" && init.arguments.length)
-      return this.tableParts(init.arguments[0], file, known);
+      return this.tableParts(init.arguments[0], file, known, stack);
     if (init.type === "ObjectExpression") {
       if (init.properties.length < 3) return null;
       const parts = [];
       for (const p of init.properties) {
         if (p.type !== "ObjectProperty") return null;
-        const one = this.partName(p.value, file, known);
+        const one = this.partNameScoped(p.value, file, known, stack);
         if (!one) return null;
         parts.push(one);
       }
@@ -826,7 +931,7 @@ class Signs {
       const parts = [];
       for (const entry of arg.elements) {
         if (!entry || entry.type !== "ArrayExpression" || entry.elements.length < 2) return null;
-        const one = this.partName(entry.elements[1], file, known);
+        const one = this.partNameScoped(entry.elements[1], file, known, stack);
         if (!one) return null;
         parts.push(one);
       }
@@ -843,49 +948,66 @@ class Signs {
     return true;
   }
 
-  tableName(node, file, tables) {
+  /** The table an object names from a call, resolving an identifier by the scopes around the call. */
+  tableName(node, file, tables, callNode) {
     while (node && (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" ||
                     node.type === "TSNonNullExpression" || node.type === "ParenthesizedExpression")) node = node.expression;
     if (!node) return null;
+    if (node.type === "Identifier" && callNode) {
+      let cur = callNode.parent;
+      while (cur) {
+        if (isFunction(cur) || cur.type === "Program") {
+          const bindings = this.bindingsFor(cur);
+          if (bindings.has(node.name)) {
+            const one = tables.find(t => t.varName === node.name && t.scopeNode === cur);
+            return one || null; // a nearer binding, table or not, hides the outer one
+          }
+        }
+        cur = cur.parent;
+      }
+    }
     const name = this.resolveName(node, file);
-    if (name && tables.has(name)) return name;
+    if (name) {
+      const one = tables.find(t => t.name === name);
+      if (one) return one;
+    }
     if (node.type === "Identifier") {
       const local = moduleOf(file) + "." + node.name;
-      if (tables.has(local)) return local;
+      return tables.find(t => t.name === local) || null;
     }
     return null;
   }
 
   /** The table a call takes a part from, or null. */
-  takenFrom(node, file, tables) {
+  takenFrom(node, file, tables, callNode) {
     while (node && (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" ||
                     node.type === "TSNonNullExpression" || node.type === "ParenthesizedExpression")) node = node.expression;
     if (!node) return null;
     if (isMember(node) && node.computed) {
       if (!this.dynamicKey(node.property)) return null;
-      return this.tableName(node.object, file, tables);
+      return this.tableName(node.object, file, tables, callNode);
     }
     if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "get" && node.arguments.length) {
       if (!this.dynamicKey(node.arguments[0])) return null;
-      return this.tableName(node.callee.object, file, tables);
+      return this.tableName(node.callee.object, file, tables, callNode);
     }
     return null;
   }
 
   strategies() {
     const tables = this.tables();
-    if (!tables.size) return;
+    if (!tables.length) return;
     const found = new Map();
     for (const [file, tree] of this.asts) {
       walk(tree, node => {
         if (node.type === "CallExpression" || node.type === "OptionalCallExpression" || node.type === "NewExpression") {
-          const table = this.takenFrom(node.callee, file, tables);
+          const table = this.takenFrom(node.callee, file, tables, node);
           if (table && !found.has(table)) found.set(table, { file, line: lineOf(node) });
         }
       });
     }
     for (const [table, where] of found) {
-      this.addGroup(this.ownerOf(where.file), "strategy", table, where.file, where.line, tables.get(table));
+      this.addGroup(this.ownerOf(where.file), "strategy", table.name, where.file, where.line, table.parts);
     }
   }
 

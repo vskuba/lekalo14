@@ -183,6 +183,71 @@ test("not a strategy: a fixed key, no call, too few parts, a foreign part, a com
     assert.deepEqual(signGroups({ "a.js": text }), [], text);
 });
 
+test("a table inside an IIFE is a strategy, its parts are the functions of that IIFE", () => {
+  const text = [
+    "window.Kit = (function () {",
+    " function drawSquare(x) { return x; }",
+    " function drawCircle(x) { return x; }",
+    " function drawTriangle(x) { return x; }",
+    " const DRAW = { square: drawSquare, circle: drawCircle, triangle: drawTriangle };",
+    " return function draw(kind, x) { return DRAW[kind](x); };",
+    "})();",
+  ].join("\n");
+  const got = signGroups({ "a.js": text });
+  assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [
+    ["strategy", "a.Kit.DRAW", ["a.Kit.drawCircle", "a.Kit.drawSquare", "a.Kit.drawTriangle"]],
+  ]);
+});
+
+test("a table in a named function, called from a nested function, is a strategy", () => {
+  const text = [
+    "function makeKit() {",
+    " function drawSquare(x) { return x; }",
+    " function drawCircle(x) { return x; }",
+    " function drawTriangle(x) { return x; }",
+    " const DRAW = new Map([['square', drawSquare], ['circle', drawCircle], ['triangle', drawTriangle]]);",
+    " function run(kind, x) { return DRAW.get(kind)(x); }",
+    " return run;",
+    "}",
+  ].join("\n");
+  const got = signGroups({ "a.js": text });
+  assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [
+    ["strategy", "a.makeKit.DRAW", ["a.makeKit.drawCircle", "a.makeKit.drawSquare", "a.makeKit.drawTriangle"]],
+  ]);
+});
+
+test("an inner table hides the outer one of the same name, and two functions give two groups", () => {
+  const text = [
+    "function drawA(x) { return x; }",
+    "function drawB(x) { return x; }",
+    "function drawC(x) { return x; }",
+    "const DRAW = { a: drawA, b: drawB, c: drawC };",
+    "function runOuter(kind, x) { return DRAW[kind](x); }",
+    "function inner(kind, x) {",
+    " function hideOne(x) { return x; }",
+    " function hideTwo(x) { return x; }",
+    " function hideThree(x) { return x; }",
+    " const DRAW = { a: hideOne, b: hideTwo, c: hideThree };",
+    " return DRAW[kind](x);",
+    "}",
+  ].join("\n");
+  const got = signGroups({ "a.js": text });
+  assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]).sort((x, y) => x[1].localeCompare(y[1])), [
+    ["strategy", "a.DRAW", ["a.drawA", "a.drawB", "a.drawC"]],
+    ["strategy", "a.inner.DRAW", ["a.inner.hideOne", "a.inner.hideThree", "a.inner.hideTwo"]],
+  ]);
+});
+
+test("not a strategy inside a function: a table hidden by a short one, a fixed key", () => {
+  const parts = "function drawA(x) { return x; }\nfunction drawB(x) { return x; }\nfunction drawC(x) { return x; }\n";
+  for (const text of [
+    parts + "const DRAW = { a: drawA, b: drawB, c: drawC };\nfunction inner(kind, x) { const DRAW = { a: drawA, b: drawB }; return DRAW[kind](x); }",
+    "function makeKit() {\n function drawSquare(x) { return x; }\n function drawCircle(x) { return x; }\n function drawTriangle(x) { return x; }\n const DRAW = { square: drawSquare, circle: drawCircle, triangle: drawTriangle };\n return function draw(x) { return DRAW['square'](x); };\n}",
+  ]) {
+    assert.deepEqual(signGroups({ "a.js": text }), [], text);
+  }
+});
+
 test("a wrapper that always passes the call on is a decorator", () => {
   const text = [
     "class Mail { send(x) {} }",
