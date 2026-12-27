@@ -486,3 +486,27 @@ func (w *Watcher) Notify(event string) {
 `
 	noSign(t, map[string]string{"a.go": src}, "observer")
 }
+
+func TestAOneShotHookInARetryLoopIsNotObserver(t *testing.T) {
+	src := `package a
+
+type Pool struct {
+	onFirstConn func(int)
+}
+
+func (p *Pool) SetOnFirstConn(fn func(int)) {
+	p.onFirstConn = fn
+}
+
+func (p *Pool) Get() (int, error) {
+	for i := 0; i < 1000; i++ {
+		if p.onFirstConn != nil {
+			p.onFirstConn(1)
+		}
+		return 1, nil
+	}
+	return 0, nil
+}
+`
+	noSign(t, map[string]string{"a.go": src}, "observer")
+}

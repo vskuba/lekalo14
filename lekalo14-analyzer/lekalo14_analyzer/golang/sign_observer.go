@@ -1166,7 +1166,9 @@ func findObserverSingleFunc(sg *signFinder) {
 						var body *ast.BlockStmt
 						switch x := n.(type) {
 						case *ast.ForStmt:
-							body = x.Body
+							if x.Init == nil && x.Cond == nil && x.Post == nil {
+								body = x.Body // an open loop, called on every turn
+							}
 						case *ast.RangeStmt:
 							body = x.Body
 						}
