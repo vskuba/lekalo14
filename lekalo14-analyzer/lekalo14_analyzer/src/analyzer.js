@@ -40,6 +40,7 @@ const analyzerText = {
   webFrameworks: "web frameworks",
   assemble: "Assemble",
   assembleHow: "Paste it in a terminal and press Enter, then reload the page.",
+  assembleWait: "Paste it in a terminal and press Enter. This page renews itself when the map is ready.",
   copied: "The command is copied",
   copyIt: "Copy this command",
   slider: "How far the logic is joined",
@@ -276,13 +277,14 @@ function analyzer(root, DT, options) {
 <circle cx="20" cy="5" r="2.4"/>
 <circle cx="4" cy="19" r="2.4"/>
 <circle cx="20" cy="19" r="2.4"/>
+<path class="done-mark" d="M4.5 12.5l5 5 10-11"/>
 </svg>
 <span>${analyzerText.assemble}</span>
 </button>
 <div id="run-how" role="status" hidden>
 <b></b>
 <code></code>
-<span>${analyzerText.assembleHow}</span>
+<span>${location.protocol == "file:" ? analyzerText.assembleWait : analyzerText.assembleHow}</span>
 </div>
 </div>
 <div class="sl">
@@ -1219,7 +1221,54 @@ function analyzer(root, DT, options) {
     updateLevel();
   };
   // Assemble: the command that reads the code again goes to the clipboard; a file cannot read the code itself
+  // A file cannot run it either, but it can wait: it asks the file on the disk when it was written, and
+  // loads itself again when that is another time than its own. A page from a server has no such time.
+  const askEvery = 2000,
+    askAtMost = 15 * 60 * 1000;
+  let waiting = 0,
+    frame = null;
+  function stopWaiting() {
+    clearInterval(waiting);
+    waiting = 0;
+    frame?.remove();
+    frame = null;
+    element("assemble").classList.remove("waiting");
+  }
+  function waitForMap() {
+    if (waiting || location.protocol != "file:") return;
+    const end = Date.now() + askAtMost;
+    element("assemble").classList.add("waiting");
+    waiting = setInterval(() => {
+      if (Date.now() > end || !root.isConnected) return stopWaiting();
+      frame?.remove();
+      frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.src = location.pathname + "?stamp";
+      document.body.append(frame);
+    }, askEvery);
+  }
+  addEventListener("message", e => {
+    const stamp = frame && e.source == frame.contentWindow && e.data?.lekalo14Stamp;
+    if (!stamp || stamp == document.lastModified) return;
+    stopWaiting();
+    try {
+      sessionStorage.setItem("lekalo14-map-assembled", "1");
+    } catch {}
+    location.reload();
+  });
+  function showAssembled() {
+    try {
+      if (!sessionStorage.getItem("lekalo14-map-assembled")) return;
+      sessionStorage.removeItem("lekalo14-map-assembled");
+    } catch {
+      return;
+    }
+    const button = element("assemble");
+    button.classList.add("done");
+    button.querySelector(".done-mark").addEventListener("animationend", () => button.classList.remove("done"), { once: true });
+  }
   if (DT.run) {
+    showAssembled();
     const how = element("run-how"),
       code = how.querySelector("code"),
       open = yes => {
@@ -1231,6 +1280,7 @@ function analyzer(root, DT, options) {
     element("assemble").onclick = async () => {
       if (!how.hidden) return open(false);
       open(true);
+      waitForMap();
       let done = true;
       try {
         await navigator.clipboard.writeText(DT.run);

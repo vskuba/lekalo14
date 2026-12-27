@@ -92,6 +92,8 @@ if NAME:
 def q(a,b):
     global t
     assert t.count(a)==1,(t.count(a),a[:80]);t=t.replace(a,b)
+# a page that waits for this file asks it, in a frame, when it was written; nothing else of it is loaded then
+q('<link rel="icon"','<script>if(location.search=="?stamp"){parent.postMessage({lekalo14Stamp:document.lastModified},"*");window.stop()}</script>\n<link rel="icon"')
 q('</style>\n</head>',src('analyzer.css')+ic+'</style>\n</head>')
 q('<div class="app" id="app">','<script id="logic-data" type="application/json">'+facts().replace('<','\\u003c')+'</script>\n<div class="app" id="app">')
 # the map keeps the place of the analyzer in its menu and its page says how to install it; the analyzer takes both

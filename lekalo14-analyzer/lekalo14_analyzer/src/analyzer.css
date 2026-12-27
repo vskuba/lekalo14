@@ -469,9 +469,54 @@ main:has(> .az) {
 .az #assemble[aria-expanded="true"] .whole {
   transform: scale(1.7);
 }
+/* waiting for the command: the circles breathe; the new map is here: a green mark blinks and goes */
+.az #assemble.waiting svg {
+  animation: az-breathe 1.2s ease-in-out infinite alternate;
+}
+.az #assemble .done-mark {
+  display: none;
+  fill: none;
+  stroke: var(--az-p);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.az #assemble.done circle {
+  display: none;
+}
+.az #assemble.done .done-mark {
+  display: block;
+  animation: az-done 2.4s ease both;
+}
+.az #assemble.done {
+  border-color: var(--az-p);
+}
+@keyframes az-breathe {
+  to {
+    transform: scale(0.72);
+    opacity: 0.55;
+  }
+}
+@keyframes az-done {
+  0%,
+  45%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  32%,
+  60%,
+  88% {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .az #assemble circle {
     transition: none;
+  }
+  .az #assemble.waiting svg {
+    animation: none;
+    opacity: 0.55;
   }
 }
 .az #run-how {
