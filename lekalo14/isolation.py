@@ -103,14 +103,6 @@ class IsolationStatus(tuple):
         """True only when isolation is available."""
         return bool(self[0])
 
-    def __eq__(self, other) -> bool:
-        """Compare with a tuple or with a plain bool the caller may expect."""
-        if isinstance(other, bool):
-            return self[0] == other
-        return tuple.__eq__(self, other)
-
-    __hash__ = tuple.__hash__
-
     def __repr__(self) -> str:
         """The tuple form, for messages and tests."""
         return f"({self[0]!r}, {self[1]!r})"

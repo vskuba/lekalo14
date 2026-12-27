@@ -39,6 +39,13 @@ def page_write(root, config, infos) -> Path:
     return root / PAGE
 
 
+def page_reason(root, reason: str) -> None:
+    """Say on the page why the installed analyzer did not read the project."""
+    text = json.dumps(reason, ensure_ascii=False).replace("<", "\\u003c")
+    page = (root / PAGE).read_text(encoding="utf-8")
+    files_file_write(root, PAGE, page.replace('const REASON = "";', f"const REASON = {text};", 1), replace=True)
+
+
 def _one_line(text):
     """The text on one line."""
     return " ".join(str(text).split())

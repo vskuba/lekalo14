@@ -7,6 +7,7 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from string import ascii_letters, digits
 
 from .design import DESIGN_FILE, read_designs
 from .gaps import GAP, GapError, gaps_line, gaps_path
@@ -1226,15 +1227,9 @@ def _read_keyed(config: Config, kind: str, value, root: Path, errors: list[Error
 
 
 def _prove(gap) -> bool:
-    made = re.sub(r"\{([^{}]*)\}", "x", gap.raw)
-    made = made.replace("*", "x")
-    if gap.match(made) is None:
-        return False
-    first_fixed = next((i for i, ch in enumerate(gap.raw)
-                        if ch not in "{*}" and not (i > 0 and gap.raw[i - 1] == "{")), None)
-    if first_fixed is not None and gap.match(made[:first_fixed] + made[first_fixed + 1:]) is not None:
-        return False
-    return True
+    """The line accepts a made text, and refuses the same text without its fixed part."""
+    made = next((sign for sign in ascii_letters + digits if sign not in gap.raw), "x")
+    return gap.match(GAP.sub(made, gap.raw)) is not None and gap.match(made * len(GAP.findall(gap.raw))) is None
 
 
 def _step2(config: Config, root: Path, errors: list[Error]):

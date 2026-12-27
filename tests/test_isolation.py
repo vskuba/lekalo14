@@ -714,3 +714,11 @@ def test_the_numbers_are_the_ones_of_the_kernel_headers():
     found = dict(re.findall(r"#define __NR(?:3264)?_(\w+) (\d+)", header.read_text()))
     assert {name: number for name, (number, _why) in isolation.AARCH64.items()} == {
         name: int(found[name]) for name in isolation.AARCH64}
+
+
+def test_the_state_never_equals_and_differs_at_once():
+    """The state is a plain pair: it is compared as one, and only `if` reads it as yes or no."""
+    from lekalo14.isolation import IsolationStatus
+    state = IsolationStatus(True)
+    assert state and state == (True, "")
+    assert (state == True) is not (state != True)  # noqa: E712

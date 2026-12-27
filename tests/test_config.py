@@ -1,6 +1,8 @@
 """config_read: safe text YAML, four places, old spelling messages, validators and helpers."""
 import subprocess
 
+import pytest
+
 from lekalo14.config import config_read
 
 GOOD_PATTERN = """tool:
@@ -357,3 +359,21 @@ def test_a_comment_may_follow_a_closed_list_but_not_a_plain_value(tmp_path):
     for value in ("# *", "one  # two", "[one # two]", "[one] two  # three"):
         _config, errors = config_read(make(tmp_path, patterns=head + value + "\n").parent)
         assert errors, value
+
+
+@pytest.mark.parametrize("line", ['files: !!seq ["a.py"]', "code: !!map\n    contain: x"])
+def test_a_tag_on_a_list_or_a_mapping_is_an_error(tmp_path, line):
+    """No tag stands anywhere, not only on a plain value."""
+    from lekalo14.read import read_yaml
+    file = tmp_path / "patterns.yaml"
+    file.write_text(f"one:\n  description: One thing\n  {line}\n", encoding="utf-8")
+    _value, errors = read_yaml(file)
+    assert [(error.line, error.expected) for error in errors] == [(3, "no tag")]
+
+
+@pytest.mark.parametrize("line", ["{name?}y", "x{name?}", "x{name?}y", "{name}x", "* x *", "{a}-{b}-{a}"])
+def test_a_line_with_fixed_text_proves_itself(line):
+    """An empty gap at the start or the end leaves the fixed text to prove the line."""
+    from lekalo14.config import _prove
+    from lekalo14.gaps import gaps_line
+    assert _prove(gaps_line(line))

@@ -97,3 +97,13 @@ def test_the_extra_pins_the_analyzer_at_the_engine_version():
     with open(Path(__file__).resolve().parents[1] / "pyproject.toml", "rb") as fh:
         project = tomllib.load(fh)["project"]
     assert project["optional-dependencies"]["analyzer"] == [f"lekalo14-analyzer=={project['version']}"]
+
+
+@pytest.mark.parametrize("version, reason", [
+    (_engine_version(), "analyzer: fake"), ("0.0.0", "the analyzer is version 0.0.0, install")])
+def test_the_page_says_why_the_installed_analyzer_read_nothing(shop, stand_in, version, reason):
+    """A missing reader or another version: the page tells the reason, not that nothing is installed."""
+    stand_in(version)
+    assert main(["map", "--html", str(shop)]) == 0
+    page = (shop / ".lekalo14" / "map.html").read_text(encoding="utf-8")
+    assert f'const REASON = "{reason}' in page

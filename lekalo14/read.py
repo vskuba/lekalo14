@@ -241,6 +241,8 @@ def _build(event, iterator, depth: int = 0):
     if isinstance(event, yaml.SequenceStartEvent):
         if event.anchor is not None:
             raise YamlError(line, "no anchor", "write the list in place")
+        if event.tag is not None:
+            raise YamlError(line, "no tag", "write the plain list")
         out: YList = YList()
         out.line = line
         while True:
@@ -253,6 +255,8 @@ def _build(event, iterator, depth: int = 0):
     if isinstance(event, yaml.MappingStartEvent):
         if event.anchor is not None:
             raise YamlError(line, "no anchor", "write the mapping in place")
+        if event.tag is not None:
+            raise YamlError(line, "no tag", "write the plain mapping")
         out: YMap = YMap()
         out.line = line
         while True:

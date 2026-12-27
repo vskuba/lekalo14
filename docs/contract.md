@@ -75,10 +75,10 @@ lost rules and BEFORE/AFTER all name the imported file.
 
 The YAML is read safely and every value as text: `no` stays "no", `1.10` stays "1.10". An
 unknown or repeated key, an empty value, an anchor, a tag or a second description after `---` is an error with file and line.
-A comment stands on a line of its own: in `contain: # *` YAML takes the line for a comment
-and the requirement would vanish in silence, so a `#` after a value outside quotes is an
-error, and where quotes are missing the error says so; after a closed `[list]` nothing can
-vanish, and the comment may stand there. Wherever a list is allowed, one
+A `#` after a space starts a comment, and a requirement could vanish in it in silence. So in
+`contain: # *`, and after a value without quotes on the line of its key, a `#` is an error,
+and the error shows the line with quotes. After a value in quotes, a closed `[list]` or an item
+of a list a comment may stand: in `- app/*.py  # tools` the value is `app/*.py`. Wherever a list is allowed, one
 value may stand without the list.
 
 ## 2. Patterns

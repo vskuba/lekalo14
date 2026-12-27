@@ -194,7 +194,7 @@ main:focus{outline:none}
 
 /* overview */
 .ic{width:14px;height:14px;flex:none}
-.ic.m{color:var(--must)}.ic.x{color:var(--never)}.ic.v,.ic.p{color:var(--ink)}
+.ic.m{color:var(--must)}.ic.x{color:var(--never)}.ic.v{color:var(--ink)}
 
 /* pattern */
 .three{display:grid;grid-template-columns:minmax(230px,1fr) minmax(400px,1.75fr) minmax(230px,1fr);gap:34px;align-items:start}
@@ -264,13 +264,6 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 .role .in li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;font:13px/1.5 var(--mono);overflow-wrap:anywhere;padding:1px 0}
 .role .in .ic{margin-top:3px}
 .role .in .free{margin-top:6px;font-family:var(--sans)}
-.copies{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--w,236px)),1fr));gap:6px}
-.copy{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;background:var(--paper);border:1.5px solid var(--hair);border-radius:8px;padding:6px 10px;cursor:pointer;font:13px/1.4 var(--mono);min-width:0}
-.copies.many .copy{flex-direction:column;align-items:flex-start;gap:6px}
-.copy span:first-child{overflow-wrap:anywhere}
-.copy:hover{border-color:var(--ink)}
-.copy[aria-pressed=true]{border-color:var(--thread);background:var(--thread-bg);font-weight:700}
-.copy.broken{border-color:var(--never)}
 
 .pip{width:15px;height:15px}
 .pip path,.pip circle{fill:none;stroke:var(--muted);stroke-width:1.6}
@@ -395,7 +388,7 @@ const num = n => n.toLocaleString("en-US");
 const plural = one => one[0].toUpperCase() + one.slice(1).replace(/([^aeiou])y$/, "$1ie").replace(/(s|x|ch|sh)$/, "$1e") + "s";
 const many = (n, one, more) => `${num(n)} ${n === 1 ? one : more || one + "s"}`;
 const link = (kind, name, arg) => `#/${kind}/${encodeURIComponent(name)}${arg ? "?" + encodeURIComponent(arg) : ""}`;
-const ICON = { m: "M1 1v12L11 7z", x: "M3 3l8 8M11 3l-8 8", v: "M6 1.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM9.300 9.300L13 13", p: "M7 1a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM7 7v6.500" };
+const ICON = { m: "M1 1v12L11 7z", x: "M3 3l8 8M11 3l-8 8", v: "M6 1.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM9.300 9.300L13 13" };
 function icon(k) {
   return s("svg", { viewBox: "0 0 14 14", class: "ic " + k, "aria-hidden": "true" },
     s("path", { d: ICON[k], fill: k === "m" ? "currentColor" : "none", stroke: k === "m" ? "none" : "currentColor", "stroke-width": k === "x" ? 2.4 : 1.7, "stroke-linecap": "round" }));
@@ -1129,6 +1122,7 @@ function designOrder() {
 }
 
 /* ---------- the analyzer: a package of its own, its page takes this place when it is installed ---------- */
+const REASON = "";
 function analyzerItem(item) {
   const one = item("#/analyzer", "Design Pattern Analyzer", null, "analyzer");
   one.classList.add("off");
@@ -1146,8 +1140,8 @@ function command(text) {
 }
 function viewAnalyzer() {
   return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("analyzer"), "Design Pattern Analyzer"),
-    h("p", {}, "Shows the logic of your code as circles and finds design patterns in it. It is a package of its own and is not installed.")),
-    h("p", {}, "Install it:"), command('pip install "lekalo14[analyzer]"'), h("p", {}, "Then draw the map again:"), command("lekalo14 map --html"));
+    h("p", {}, "Shows the logic of your code as circles and finds design patterns in it. ", REASON ? "It is installed, but it did not read this project." : "It is a package of its own and is not installed.")),
+    REASON ? h("p", {}, REASON) : [h("p", {}, "Install it:"), command('pip install "lekalo14[analyzer]"')], h("p", {}, "Then draw the map again:"), command("lekalo14 map --html"));
 }
 /* ---------- menu, theme, picture ---------- */
 let here = "";

@@ -124,15 +124,22 @@ def _map_html(root: Path) -> int:
 
 
 def _analyzer_lines(page: Path, root: Path) -> list[str]:
-    """The analyzer lines for the page: none when it is not installed, one when its version differs."""
+    """The analyzer lines for the page; an installed analyzer that adds nothing leaves its reason there."""
+    from ..page import page_reason
     try:
         from lekalo14_analyzer import __version__ as analyzer_version
         from lekalo14_analyzer.page import page_add
     except ImportError:
         return []
     if analyzer_version != _engine_version():
-        return [f"the analyzer is version {analyzer_version}, install lekalo14-analyzer=={_engine_version()}"]
-    return page_add(page, root)
+        lines = [f"the analyzer is version {analyzer_version}, install lekalo14-analyzer=={_engine_version()}"]
+    else:
+        plain = page.read_bytes()
+        lines = page_add(page, root)
+        if page.read_bytes() != plain:
+            return lines
+    page_reason(root, " ".join(lines) or "It found no code in a language it reads.")
+    return lines
 
 
 def _engine_version() -> str:

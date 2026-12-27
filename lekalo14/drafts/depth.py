@@ -23,8 +23,7 @@ def _merge_depth(patterns):
             if kept["path"] is not None and _depth_family(kept, pattern):
                 kept["paths"] = sorted(set(kept["paths"] + pattern["paths"]))
                 kept["files"] = sorted(set(kept["files"] + pattern["files"]))
-                kept["total"] = kept.get("total", len(kept["files"])) + \
-                    pattern.get("total", len(pattern["files"]))
+                kept["total"] += pattern["total"]
                 if len(kept["path"].split("/")) > len(pattern["path"].split("/")):
                     kept["path"], kept["name"] = pattern["path"], pattern["name"]
                 break

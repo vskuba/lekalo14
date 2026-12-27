@@ -35,8 +35,7 @@ def _merge_free_prefix(patterns):
                 first["files"] = sorted(set(first["files"] + second["files"]))
                 first["except"] = sorted(set(first.get("except", [])) |
                                          set(second.get("except", [])))
-                first["total"] = first.get("total", len(first["files"])) + \
-                    second.get("total", len(second["files"]))
+                first["total"] += second["total"]
                 for other in out:
                     if other["path"] is None:
                         other["files"] = [path for path in other["files"]

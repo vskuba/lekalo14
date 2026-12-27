@@ -22,7 +22,7 @@ def step(draft: Draft) -> Draft:
         draft.patterns.append({"name": group["name"], "path": group["path"],
                                "paths": [group["path"]], "files": files,
                                "lines": lines, "except": [],
-                               "total": group.get("total", len(files))})
+                               "total": group["total"]})
     return draft
 
 

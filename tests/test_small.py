@@ -96,3 +96,18 @@ def test_review_doc_sentences_are_corrected():
     assert "an error names its pattern when more than one asks" in contract
     assert "built-in validators ship with the installed package" in " ".join(contract.split())
     assert "app/tool.py:1  the value tool is named here" in internal
+
+
+def test_one_statement_sees_every_body_behind_a_colon():
+    """The project's own validator reads else, except, finally and case, not only the head."""
+    import runpy
+    from types import SimpleNamespace
+    place = Path(__file__).parents[1] / ".lekalo14/validators/one_statement.py"
+    check = runpy.run_path(str(place))["one_statement"]
+    head = {"if a:\n    b()\nelse: c()\n": 3, "try:\n    b()\nexcept E: c()\n": 3,
+            "try:\n    b()\nfinally: c()\n": 3, "match a:\n    case 1: b()\n": 2, "class A: pass\n": 1}
+    for text, line in head.items():
+        assert check(SimpleNamespace(anywhere=text)) == f"a body behind the colon on line {line}"
+    assert check(SimpleNamespace(anywhere="a = 1; b = 2\n")) == "two statements on line 1"
+    fine = "if a:\n    b()\nelif c:\n    d()\nelse:\n    e = 'é'\n\n\n@f\ndef g():\n    return 1\n"
+    assert check(SimpleNamespace(anywhere=fine)) is True

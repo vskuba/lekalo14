@@ -2,6 +2,16 @@
 
 A change that finds less is named first.
 
+## 1.4.1
+
+- A tag on a list or a mapping, `files: !!seq ["a.py"]`, is an error, as on a value: the contract said so,
+  the reader let it pass.
+- A line that begins or ends with a gap that may be empty, `{name?}y` or `x{name?}`, is accepted. Before it
+  was refused as a line that does not prove itself.
+- The page of the map says why an installed analyzer did not read the project, for example that Node.js is
+  missing. Before it said that the analyzer is not installed.
+- The contract tells where a comment may stand after a value. The check of comments is the same.
+
 ## 1.4.0
 
 - The Design Pattern Analyzer, a second package: `pip install "lekalo14[analyzer]"`. `lekalo14 map --html`
@@ -23,6 +33,31 @@ A change that finds less is named first.
   again. The menu names the helpers, and every helper has a page with the validators that use it. The
   trees show exceptions in a column of their own. Every table names its columns, and the name of a pattern,
   a validator or a helper carries its icon on every page. The check is the same.
+
+## 1.3.8
+
+- Reset on the map shows every file of the project again.
+
+## 1.3.7
+
+- A folder of the map says how many copies of a design pattern lie in it. The menu names the helpers, and
+  every helper has a page.
+
+## 1.3.6
+
+- A folder of the map names its design patterns, a file its own patterns.
+
+## 1.3.5
+
+- The column of the map is called Design Patterns and Patterns.
+
+## 1.3.4
+
+- One column of the map names the patterns and the design patterns of a file, each with its icon.
+
+## 1.3.3
+
+- The map shows a design pattern with the real files of the project, and its trees name their columns.
 
 ## 1.3.2
 
