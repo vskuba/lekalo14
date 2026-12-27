@@ -64,3 +64,45 @@ public class A : Process { protected override void Step() { System.Console.Write
 public class B : Process { protected override void Step() { System.Console.WriteLine("b"); } }'''
     assert found(tmp_path, 'cs', {'Process.cs': text}) == [
         ('Process::Run', ['A', 'B', 'Process'], 3)]
+
+
+def test_template_method_one_step_plus_own_work_stays(tmp_path):
+    # one step called on itself, plus statements of its own (not plain wrapping)
+    text = '''
+public abstract class Validator {
+    public boolean isValid(Object value) {
+        if (value == null) return true;
+        return !hasError(value);
+    }
+    protected abstract boolean hasError(Object value);
+}
+public class GreaterThan extends Validator {
+    protected boolean hasError(Object value) { return ((Number) value).doubleValue() < 5; }
+}
+public class LessThan extends Validator {
+    protected boolean hasError(Object value) { return ((Number) value).doubleValue() > 5; }
+}'''
+    assert found(tmp_path, 'java', {'Validator.java': text}) == [
+        ('Validator::isValid', ['GreaterThan', 'LessThan', 'Validator'], 5)]
+
+
+def test_template_method_one_step_alone_is_not_template(tmp_path):
+    text = '''
+public abstract class Controller {
+    public void reset() { onReset(); }
+    protected abstract void onReset();
+}
+public class A extends Controller { protected void onReset() { System.out.println("a"); } }
+public class B extends Controller { protected void onReset() { System.out.println("b"); } }'''
+    assert found(tmp_path, 'java', {'Controller.java': text}) == []
+
+
+def test_template_method_step_on_another_object_is_not_template(tmp_path):
+    text = '''
+public abstract class Member {
+    public void check(Member other) { other.checkStep(); }
+    protected abstract void checkStep();
+}
+public class A extends Member { protected void checkStep() { System.out.println("a"); } }
+public class B extends Member { protected void checkStep() { System.out.println("b"); } }'''
+    assert found(tmp_path, 'java', {'Member.java': text}) == []

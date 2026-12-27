@@ -62,3 +62,19 @@ public class Service {
 }
 public class Helper {}'''
     assert found(tmp_path, 'cs', {'Service.cs': text2}) == [('Service', ['Service'], 4)]
+
+
+def test_lazy_load_copied_list_is_plain_data(tmp_path):
+    text = '''
+import java.util.*;
+public class Runner {
+    private List<Child> filtered;
+    public List<Child> getFiltered() {
+        if (filtered == null) {
+            filtered = Collections.unmodifiableList(new ArrayList<>(getChildren()));
+        }
+        return filtered;
+    }
+    private List<Child> getChildren() { return List.of(); }
+}'''
+    assert found(tmp_path, 'java', {'Runner.java': text}) == []

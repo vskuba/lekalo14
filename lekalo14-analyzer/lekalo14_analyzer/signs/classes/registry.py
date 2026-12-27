@@ -1,8 +1,8 @@
 """Registry for Java and C#: a map field, one method puts a parameter under a name, another
 gives it back by its parameter as the key. The kept thing is an object or a function."""
 from ...sign_groups import add
-from ...trees.class_signs import (Call, bare, field_type_node, function_name, generic_arguments,
-                                  is_plain_type, resolve, short_of, walk)
+from ...trees.class_signs import (MAP_TYPES, Call, bare, field_type_node, function_name, generic_arguments,
+                                  is_plain_type, marks, resolve, short_of, walk)
 from ...trees.nodes import base, given, text
 
 
@@ -20,9 +20,7 @@ class RegistrySign:
         maps = {}
         for field in one.fields:
             node = field_type_node(one, field)
-            if node is None or short_of(base(node)) not in ('Map', 'Dictionary', 'IDictionary', 'Hashtable',
-                                                           'SortedMap', 'SortedDictionary', 'ConcurrentMap',
-                                                           'ConcurrentDictionary'):
+            if node is None or short_of(base(node)) not in MAP_TYPES:
                 continue
             parts = generic_arguments(node)
             if len(parts) < 2 or short_of(base(parts[0])) not in ('String', 'string'):
@@ -42,7 +40,7 @@ class RegistrySign:
         puts = {}  # field -> [method names]
         proofs = {}  # field -> [(resolved, word)]
         for function in one.functions:
-            if function in one.creates:
+            if function in one.creates or 'private' in marks(function):
                 continue
             name = function_name(function)
             params = dict(given(function.child_by_field_name('parameters')))
@@ -79,7 +77,7 @@ class RegistrySign:
             return
         # a getter returns the map entry by a parameter key, and writes nothing itself
         for function in one.functions:
-            if function in one.creates:
+            if function in one.creates or 'private' in marks(function):
                 continue
             name = function_name(function)
             params = dict(given(function.child_by_field_name('parameters')))

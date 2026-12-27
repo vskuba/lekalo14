@@ -68,7 +68,7 @@ class AbstractFactorySign:
             makers, seen_made, lines = [], set(), []
             for maker in types.below(contract):
                 made = self.made.get(maker, {})
-                if not made or seen_made & set(made):
+                if len(made) < 2 or seen_made & set(made):
                     continue
                 makers.append(maker)
                 seen_made |= set(made)

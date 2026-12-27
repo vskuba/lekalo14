@@ -2,7 +2,7 @@
 empty or with a neutral value, a sibling writes the same with work, and the parents have no
 ready method that does something."""
 from ...sign_groups import add
-from ...trees.class_signs import (CREATES, bare, function_name, is_abstract_function,
+from ...trees.class_signs import (CREATES, bare, function_name, is_abstract_function, marks,
                                   return_values, steps_of, walk)
 from ...trees.nodes import text
 
@@ -18,6 +18,8 @@ class NullObjectSign:
             if function.type != 'method_declaration':
                 continue
             name = function_name(function)
+            if 'static' in marks(function):
+                continue  # a factory of the class itself, not its work
             if (is_interface and function.child_by_field_name('body') is None) or is_abstract_function(function):
                 methods[name] = ('abstract', function.start_point.row + 1)
                 continue
@@ -74,6 +76,8 @@ class NullObjectSign:
                 continue
             if not info['has_neutral_return']:
                 continue
+            if any(kind == 'work' for kind, _ in info['methods'].values()):
+                continue  # a null object does nothing anywhere, not only in the contract
             parents = types.all[name].get('ext', []) + types.all[name].get('impl', [])
             for parent in parents:
                 if parent not in types.all or types.all[parent]['kind'] not in ('interface', 'abstract'):

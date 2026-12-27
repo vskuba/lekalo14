@@ -4,8 +4,8 @@ method with its parameter, walked by a method that calls each kept one and uses 
 A C# event counts when the class declares it, raises it, and some class of the project subscribes.
 """
 from ...sign_groups import add
-from ...trees.class_signs import (LIST_TYPES, Call, LOOPS, bare, field_type_node, generic_arguments,
-                                  is_plain_type, resolve, short_of, walk)
+from ...trees.class_signs import (FUNCTION_SHORTS, LIST_TYPES, MAP_TYPES, Call, LOOPS, bare, field_type_node,
+                                  generic_arguments, is_plain_type, resolve, short_of, walk)
 from ...trees.nodes import base, given, text
 
 
@@ -160,16 +160,10 @@ class ObserverSign:
                 continue
             kind = short_of(base(node))
             item = None
-            if kind in ('List', 'Collection', 'Set', 'HashSet', 'SortedSet', 'Queue', 'Stack', 'ArrayDeque',
-                        'ICollection', 'IList', 'IReadOnlyList', 'IReadOnlyCollection', 'IEnumerable', 'Iterable',
-                        'ObservableCollection', 'LinkedList', 'PriorityQueue', 'BlockingQueue', 'ISet'):
+            if kind in LIST_TYPES:
                 item = parts[0] if parts else None
-            elif kind in ('Map', 'Dictionary', 'IDictionary', 'Hashtable', 'SortedMap', 'SortedDictionary',
-                          'ConcurrentMap', 'ConcurrentDictionary'):
-                if len(parts) >= 2 and short_of(base(parts[1])) in ('List', 'Collection', 'Set', 'HashSet',
-                        'SortedSet', 'Queue', 'Stack', 'ArrayDeque', 'ICollection', 'IList', 'IReadOnlyList',
-                        'IReadOnlyCollection', 'IEnumerable', 'Iterable', 'ObservableCollection', 'LinkedList',
-                        'PriorityQueue', 'BlockingQueue', 'ISet'):
+            elif kind in MAP_TYPES:
+                if len(parts) >= 2 and short_of(base(parts[1])) in LIST_TYPES:
                     inner = generic_arguments(parts[1])
                     item = inner[0] if inner else None
             if item is None:
@@ -264,10 +258,17 @@ class ObserverSign:
         for node in walk(body):
             if node.type in ('method_invocation', 'invocation_expression'):
                 call = Call(node)
-                if (call.object is not None and call.object.type == 'identifier' and text(call.object) == part) \
-                        or (call.object is None and call.name == part):
+                if (call.args or self.is_function_call(call, part)) and \
+                        ((call.object is not None and call.object.type == 'identifier' and text(call.object) == part) \
+                        or (call.object is None and call.name == part)):
                     return node, call.name
         return None
+
+    @staticmethod
+    def is_function_call(call, part):
+        # a kept function is called as it is, with no argument: the function itself is the news
+        return call.object is not None and call.object.type == 'identifier' and text(call.object) == part \
+            and call.name in ('run', 'accept', 'apply', 'invoke', 'call', 'get', 'test')
 
     @staticmethod
     def foreaach_call(argument):
@@ -283,9 +284,10 @@ class ObserverSign:
             return None
         if body.type in ('method_invocation', 'invocation_expression'):
             call = Call(body)
-            if call.object is not None and call.object.type == 'identifier' and text(call.object) == part:
+            if (call.args or self.is_function_call(call, part)) and call.object is not None \
+                    and call.object.type == 'identifier' and text(call.object) == part:
                 return call.name
-            if call.object is None and call.name == part:
+            if (call.args or self.is_function_call(call, part)) and call.object is None and call.name == part:
                 return part
             return None
         if body.type == 'block' and len(body.named_children) == 1 and body.named_children[0].type == 'expression_statement' \
@@ -293,7 +295,7 @@ class ObserverSign:
             inner = body.named_children[0].named_children[0]
             if inner.type in ('method_invocation', 'invocation_expression'):
                 call = Call(inner)
-                if call.object is not None and call.object.type == 'identifier' and text(call.object) == part:
+                if call.args and call.object is not None and call.object.type == 'identifier' and text(call.object) == part:
                     return call.name
         return None
 
@@ -308,7 +310,7 @@ class ObserverSign:
             if owner not in groups:
                 groups[owner] = (rel, line, set(parts))
             else:
-                groups[owner][2] |= parts
+                groups[owner] = (groups[owner][0], groups[owner][1], groups[owner][2] | parts)
         for owner, events in self.raises.items():
             if owner not in types.all or owner in groups:
                 continue

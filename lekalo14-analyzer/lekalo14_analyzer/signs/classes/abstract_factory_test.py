@@ -56,3 +56,22 @@ public class PeaceFactory : IFactory {
 }'''
     assert found(tmp_path, 'cs', {'Factory.cs': text}) == [
         ('IFactory', ['IFactory', 'PeaceFactory', 'WarFactory'], 10)]
+
+
+def test_abstract_factory_one_kind_only_is_not_factory(tmp_path):
+    text = '''
+interface SessionFactory { Session open(); Configuration getConfiguration(); }
+public class DefaultSessionFactory implements SessionFactory {
+    public Session open() { return new DefaultSession(); }
+    public Configuration getConfiguration() { return new Configuration(); }
+}
+public class OtherFactory implements SessionFactory {
+    public Session open() { return new OtherSession(); }
+    public Configuration getConfiguration() { return new Configuration(); }
+}
+class DefaultSession implements Session {}
+class OtherSession implements Session {}
+class Configuration {}
+interface Session {}'''
+    # both factories make only one kind of their own (Session); Configuration is shared
+    assert found(tmp_path, 'java', {'Factory.java': text}) == []

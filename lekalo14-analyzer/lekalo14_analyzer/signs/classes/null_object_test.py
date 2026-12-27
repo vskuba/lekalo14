@@ -54,3 +54,13 @@ public class RealWorker : IWorker {
 }'''
     assert found(tmp_path, 'cs', {'Worker.cs': text}) == [
         ('NullWorker', ['IWorker', 'NullWorker'], 4)]
+
+
+def test_null_object_with_work_of_its_own_is_not_null(tmp_path):
+    text = '''
+interface Transformer { object? Transform(object? value); }
+public class Cache : Transformer {
+    public object? Transform(object? value) { return null; }
+    public object Lookup(object value) { return value; }
+}'''
+    assert found(tmp_path, 'cs', {'Cache.cs': text}) == []

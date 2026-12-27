@@ -125,3 +125,18 @@ public class Publisher {
     public void Raise() { Changed?.Invoke(this, EventArgs.Empty); }
 }'''
     assert found(tmp_path, 'cs', {'Pub.cs': text}) == []
+
+
+def test_observer_close_of_kept_resources_is_not_notification(tmp_path):
+    text = '''
+import java.util.*;
+public class Session {
+    private final List<Cursor> cursors = new ArrayList<>();
+    public void register(Cursor cursor) { cursors.add(cursor); }
+    public void closeCursors() {
+        for (Cursor cursor : cursors) { cursor.close(); }
+        cursors.clear();
+    }
+}
+interface Cursor { void close(); }'''
+    assert found(tmp_path, 'java', {'Session.java': text}) == []

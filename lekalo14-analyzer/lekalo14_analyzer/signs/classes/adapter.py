@@ -2,7 +2,7 @@
 and keeps exactly one foreign object; at least half of its written contract methods hand
 parameters over to that object and give back its answer."""
 from ...sign_groups import add
-from ...trees.class_signs import (Call, bare, field_type_node, function_name, is_plain_type,
+from ...trees.class_signs import (COLLECTIONS, Call, bare, field_type_node, function_name, is_plain_type,
                                   resolve, return_type, short_of, walk)
 from ...trees.nodes import base, given, text
 
@@ -10,12 +10,7 @@ EXCLUDED = {'InputStream', 'OutputStream', 'Reader', 'Writer', 'PrintWriter', 'P
             'Date', 'LocalDate', 'LocalDateTime', 'OffsetDateTime', 'Instant', 'DateTime', 'DateTimeOffset',
             'TimeSpan', 'Logger', 'ILogger', 'Log', 'Exception', 'IOException', 'RuntimeException', 'Error',
             'UUID', 'Guid', 'String', 'string', 'Byte', 'byte', 'Object', 'object', 'int', 'long', 'double',
-            'bool', 'boolean', 'char', 'decimal', 'float', 'void'}
-COLLECTIONS = {'List', 'Collection', 'Set', 'HashSet', 'SortedSet', 'Queue', 'Stack', 'ArrayDeque', 'Map',
-               'Dictionary', 'IDictionary', 'Hashtable', 'SortedMap', 'SortedDictionary', 'ConcurrentMap',
-               'ConcurrentDictionary', 'ICollection', 'IList', 'IReadOnlyList', 'IReadOnlyCollection',
-               'IEnumerable', 'Iterable', 'ObservableCollection', 'LinkedList', 'PriorityQueue',
-               'BlockingQueue', 'ISet', 'ImmutableList', 'ImmutableSet', 'ImmutableMap', 'ImmutableDictionary'}
+            'bool', 'boolean', 'char', 'decimal', 'float', 'void', 'StringBuilder', 'StringWriter', 'TextWriter', 'Properties', 'Class'}
 
 
 class AdapterSign:
@@ -85,19 +80,23 @@ class AdapterSign:
                     if self.on_adaptee(call.object, one, field, aliases):
                         call_locals[nm] = True
         for node in walk(function):
-            if node.type in ('method_invocation', 'invocation_expression'):
-                call = Call(node)
-                if self.on_adaptee(call.object, one, field, aliases) and any(
-                        a.type == 'identifier' and text(a) in params for a in call.args):
-                    if short_of(return_type(function)) == 'void':
+            if node.type not in ('method_invocation', 'invocation_expression'):
+                continue
+            call = Call(node)
+            if not self.on_adaptee(call.object, one, field, aliases):
+                continue
+            if short_of(return_type(function)) == 'void':
+                if any(a.type == 'identifier' and text(a) in params for a in call.args):
+                    return node.start_point.row + 1
+                continue
+            # the answer of the call on the kept object is the answer of this method
+            for ret in walk(function):
+                if ret.type == 'return_statement' and ret.named_children:
+                    value = bare(ret.named_children[0])
+                    if value is not None and value.id == node.id:
                         return node.start_point.row + 1
-                    for ret in walk(function):
-                        if ret.type == 'return_statement' and ret.named_children:
-                            value = bare(ret.named_children[0])
-                            if value is not None and value.id == node.id:
-                                return node.start_point.row + 1
-                            if value is not None and value.type == 'identifier' and text(value) in call_locals:
-                                return node.start_point.row + 1
+                    if value is not None and value.type == 'identifier' and text(value) in call_locals:
+                        return node.start_point.row + 1
         return None
 
     @staticmethod
@@ -124,7 +123,7 @@ class AdapterSign:
                     contract |= self.abstract_methods.get(name, set())
                 written_names = [m for m in written if m in contract]
                 handed = {m: line for m, line in hands.items() if m in contract}
-                if written_names and 2 * len(handed) >= len(written_names):
+                if written_names and (len(handed) >= 2 or (len(written_names) == 1 and len(handed) == 1)):
                     if parent not in groups:
                         groups[parent] = (rel, min(handed.values()), [parent, owner])
                 break

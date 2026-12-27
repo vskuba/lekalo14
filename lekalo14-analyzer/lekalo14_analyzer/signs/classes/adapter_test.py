@@ -33,11 +33,13 @@ public class FileAdapter implements Reader2 {
     public String read(String path) { return reader.readFile(path); }
     public String write(String path, String data) { return "done"; }
 }'''
-    # only one of two contract methods hands over: exactly half, still an adapter
-    assert found(tmp_path, 'java', {'Adapter.java': text}) == [
+    # only one of two contract methods hands over: not an adapter any more
+    assert found(tmp_path, 'java', {'Adapter.java': text}) == []
+    both = text.replace('return "done";', 'return reader.writeFile(path, data);')
+    assert found(tmp_path, 'java', {'Adapter.java': both}) == [
         ('Reader2', ['FileAdapter', 'Reader2'], 6)]
-    text2 = text.replace('private FileReader reader;', 'private LocalReader reader;') \
-                + 'class LocalReader { public String readFile(String path) { return ""; } }'
+    text2 = both.replace('private FileReader reader;', 'private LocalReader reader;') \
+                + 'class LocalReader { public String readFile(String path) { return ""; } public String writeFile(String path, String data) { return ""; } }'
     assert found(tmp_path, 'java', {'Adapter.java': text2}) == []  # LocalReader is a thing of this project
 
 

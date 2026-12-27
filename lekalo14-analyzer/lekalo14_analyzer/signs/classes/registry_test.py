@@ -71,3 +71,14 @@ public class Registry {
     public IHandler Get(string name) { return _handlers[name]; }
 }'''
     assert found(tmp_path, 'cs', {'Registry.cs': text}) == [('Registry', ['Registry'], 7)]
+
+
+def test_registry_put_and_get_private_are_own_cache(tmp_path):
+    text = '''
+import java.util.*;
+public class Cache {
+    private final Map<String, Object> store = new HashMap<>();
+    private void put(String name, Object value) { store.put(name, value); }
+    private Object get(String name) { return store.get(name); }
+}'''
+    assert found(tmp_path, 'java', {'Cache.java': text}) == []

@@ -90,6 +90,7 @@ LIST_TYPES = {'List', 'Collection', 'Set', 'HashSet', 'SortedSet', 'Queue', 'Sta
               'ImmutableList', 'ImmutableSet', 'ImmutableCollection'}
 FUNCTION_SHORTS = {'Runnable', 'Callable', 'Supplier', 'Consumer', 'Function', 'BiConsumer', 'BiFunction',
                    'Predicate', 'Action', 'Func', 'Predicate', 'EventHandler', 'Delegate'}
+COLLECTIONS = LIST_TYPES | MAP_TYPES  # every list, set, map and queue type of Java and C#
 
 
 def short_of(type_text):

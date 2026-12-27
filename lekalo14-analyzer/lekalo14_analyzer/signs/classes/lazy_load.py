@@ -1,16 +1,9 @@
 """Lazy load for Java and C#: a method looks whether its own field is empty, makes the value,
 keeps it and gives it back; with a full field it gives the same field, with no error thrown."""
 from ...sign_groups import add
-from ...trees.class_signs import (CREATES, Call, bare, field_type_node, function_name,
+from ...trees.class_signs import (COLLECTIONS, CREATES, Call, bare, field_type_node, function_name,
                                   is_plain_type, return_type, return_values, short_of, walk)
 from ...trees.nodes import base, given, text
-
-COLLECTIONS = {'List', 'Collection', 'Set', 'HashSet', 'SortedSet', 'Queue', 'Stack', 'ArrayDeque', 'Map',
-               'Dictionary', 'IDictionary', 'Hashtable', 'SortedMap', 'SortedDictionary', 'ConcurrentMap',
-               'ConcurrentDictionary', 'ICollection', 'IList', 'IReadOnlyList', 'IReadOnlyCollection',
-               'IEnumerable', 'Iterable', 'ObservableCollection', 'LinkedList', 'PriorityQueue',
-               'BlockingQueue', 'ISet', 'ImmutableList', 'ImmutableSet', 'ImmutableMap', 'ImmutableDictionary'}
-
 
 class LazyLoadSign:
     def __init__(self):
@@ -70,6 +63,7 @@ class LazyLoadSign:
                 continue
             made = any(n.type == 'assignment_expression' and self.field_of(n.child_by_field_name('left'), one) == guard
                        and self.is_maker(n.child_by_field_name('right'))
+                       and not self.is_copy(n.child_by_field_name('right'), one)
                        for n in walk(branch))
             if not made:
                 # AtomicReference: field.set(maker) inside the guard
@@ -158,6 +152,17 @@ class LazyLoadSign:
     def is_maker(node):
         node = bare(node)
         return node is not None and (node.type in CREATES or node.type in ('method_invocation', 'invocation_expression'))
+
+    @staticmethod
+    def is_copy(node, one):
+        """A collection made by copying another collection: `new ArrayList<>(getChildren())`."""
+        for created in walk(node):
+            if created.type in CREATES:
+                holder = next((c for c in created.named_children if c.type == 'argument_list'), None)
+                if holder is not None and any(c.type in ('method_invocation', 'invocation_expression')
+                                              for c in holder.named_children):
+                    return True
+        return False
 
     def join(self, signs, types, records):
         for owner, rel, line in self.found:
