@@ -78,3 +78,63 @@ def test_a_contract_with_two_run_methods_is_not_command(tmp_path):
     text = COMMANDS.replace("    public function execute(): void;\n}",
                             "    public function execute(): void;\n    public function undo(): void;\n}")
     assert found(tmp_path, {'commands.php': text}) == []
+
+LOOP_COMMANDS = '''<?php
+namespace App;
+
+interface Job {
+    public function execute(): void;
+}
+
+class SendJob implements Job {
+    public function __construct(private string $address) {}
+    public function execute(): void {}
+}
+
+class LogJob implements Job {
+    public function __construct(private string $message) {}
+    public function execute(): void {}
+}
+
+class Queue {
+    /** @var Job[] */
+    private array $queue = [];
+    public function push(Job $job): void { $this->queue[] = $job; }
+    public function runAll(): void { foreach ($this->queue as $job) { $job->execute(); } }
+}
+'''
+
+
+def test_commands_run_in_a_loop_is_command(tmp_path):
+    """An invoker that keeps jobs in a list and runs all of them in a loop."""
+    assert found(tmp_path, {'queue.php': LOOP_COMMANDS}) == [
+        ('App.Job', ['Job', 'SendJob', 'LogJob', 'Queue'], 22)]
+
+
+def test_commands_taken_out_one_after_another_is_command(tmp_path):
+    """An invoker that takes jobs out of the list with array_shift and runs them."""
+    text = LOOP_COMMANDS.replace(
+        "public function runAll(): void { foreach ($this->queue as $job) { $job->execute(); } }",
+        "public function runAll(): void { while ($job = array_shift($this->queue)) { $job->execute(); } }")
+    assert found(tmp_path, {'queue.php': text}) == [
+        ('App.Job', ['Job', 'SendJob', 'LogJob', 'Queue'], 22)]
+
+
+def test_a_command_picked_by_key_is_not_command(tmp_path):
+    """One picked by a key out of a map is no command."""
+    text = LOOP_COMMANDS.replace(
+        "public function runAll(): void { foreach ($this->queue as $job) { $job->execute(); } }",
+        "public function run(string $key): void { $this->queue[$key]->execute(); }")
+    assert found(tmp_path, {'queue.php': text}) == []
+
+
+def test_a_direct_call_whose_answer_is_used_is_not_command(tmp_path):
+    """The run method gives something back that the caller uses: not the textbook shape."""
+    text = COMMANDS.replace(
+        "    public function execute(): void;\n}",
+        "    public function execute(): string;\n}").replace(
+        "    public function execute(): void {}",
+        "    public function execute(): string { return ''; }").replace(
+        "public function doSomethingImportant(): void { $this->onStart->execute(); }",
+        "public function doSomethingImportant(): string { return $this->onStart->execute(); }")
+    assert found(tmp_path, {'commands.php': text}) == []
