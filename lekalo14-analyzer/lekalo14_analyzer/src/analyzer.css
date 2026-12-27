@@ -210,6 +210,9 @@ main:has(> .az) {
   align-items: baseline;
   gap: 2px 8px;
 }
+.az #found li:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
 .az .found-row > button {
   padding: 0;
   border: 0;

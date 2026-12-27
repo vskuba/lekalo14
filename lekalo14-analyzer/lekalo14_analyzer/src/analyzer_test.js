@@ -158,11 +158,12 @@ test("a click on a find marks the circles holding its functions, a second click 
   const click = at('element("found").onclick', 0);
   assert.ok(at("markedFind == entry.index", click) > click, "the same find toggles");
   assert.ok(at("marked = new Set()", click) > click, "the second click clears the mark");
-  const mark = at("function markFind", 0);
+  const mark = at("function circlesOfFinds", 0);
+  assert.ok(at("marked = circlesOfFinds([entry]);", 0) > 0, "a click marks the same circles the mouse lights");
   assert.ok(at("withNested(circles)", mark) > mark, "the mark stands on the circles on the screen");
   assert.ok(at("methodActionsByPosition.get(pos)", mark) > mark, "the mark follows the find's functions");
   const draw = at("function drawCircle", 0);
-  assert.ok(at("if (marked.has(node))", draw) > draw, "a marked circle wears the ink ring");
+  assert.ok(at("if (marked.has(node) ||", draw) > draw, "a marked circle wears the ink ring");
 });
 
 test("a find opens the circle that carries its name, and the slider moves only for that", () => {
@@ -255,6 +256,20 @@ test("a green circle without a whole pattern is in stripes, a named one and one 
     "a part; the pattern itself; around a whole pattern; mostly outside; empty");
   assert.ok(source.includes("if (top == 0 && isPart(node)) drawStripes(circle, radius);"), "the canvas draws the stripes");
   assert.ok(source.includes("analyzerText.partInStripes"), "the legend tells what they mean");
+});
+
+test("a find under the mouse lights its own circles, and no others", () => {
+  const start = source.indexOf("function circlesOfFinds"),
+    code = source.slice(start, source.indexOf("\n  }\n", start) + 5);
+  // actions 0 to 3 of the methods 10, 11, 12 and 13; circles 4 = 0+1, 5 = 2+3, 6 = all, not on the screen
+  const circlesOfFinds = new Function("withNested", "circles", "methodActionsByPosition", "parentOf", `${code}; return circlesOfFinds;`)(
+    map => map, new Map([[4, {}], [5, {}]]), new Map([[10, [0]], [11, [1]], [12, [2]], [13, [3]]]), [4, 4, 5, 5, 6, 6, -1]);
+  const find = (...methods) => ({ methodPositions: new Set(methods) });
+  assert.deepEqual([...circlesOfFinds([find(10, 11)])], [4], "one find");
+  assert.deepEqual([...circlesOfFinds([find(10), find(12)])], [4, 5], "a heading lights all its finds");
+  assert.deepEqual([...circlesOfFinds([])], [], "nothing under the mouse");
+  assert.ok(source.includes("pointed.size && !flight && !pointed.has(node) ? 0.2 : 1"), "the others step back");
+  assert.ok(source.includes('e.pointerType == "mouse" && pointAtFinds'), "a finger has no hover");
 });
 
 test("a find with no method of the data marks by its first file", () => {

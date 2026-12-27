@@ -335,6 +335,8 @@ function analyzer(root, DT, options) {
     foundDefaulted = false,
     marked = new Set(),
     markedFind = -1,
+    pointedFinds = [],
+    pointed = new Set(),
     methodActionsByPosition = new Map();
   try {
     const s = JSON.parse(localStorage.getItem("lekalo14-map-logic"));
@@ -414,6 +416,8 @@ function analyzer(root, DT, options) {
     }
     element("cu").innerHTML = `<path d="M0 40 ${curve.map((c, i) => `L${i} ${40 - c[1] * 0.4}`).join(" ")} L100 40Z"/>`;
     selected = hovered = pinned = -1;
+    pointedFinds = [];
+    pointed = new Set();
     flight = flightTarget = 0;
     previousLevel = null;
     marked = new Set();
@@ -974,6 +978,9 @@ function analyzer(root, DT, options) {
       share = i => (files && i > 2 ? (i == 4 ? statusCounts[3][node] + statusCounts[4][node] : 0) : statusCounts[i][node]),
       top = statusOrder.reduce((best, i) => (share(i) > share(best) ? i : best)),
       radius = Math.max(0.8, circle.r);
+    // while the reader points at a find, every circle without its functions steps back
+    const alpha = pointed.size && !flight && !pointed.has(node) ? 0.2 : 1;
+    ctx.globalAlpha = alpha;
     if (radius < (inside ? 7 : 11)) fillCircle(circle, radius, statusColors[top]);
     else {
       const shell = isShell(node, circle);
@@ -993,6 +1000,7 @@ function analyzer(root, DT, options) {
       }
       if (shell) {
         for (const v of circle.inner) if (!(flight && v.node == pinned)) drawCircle(v.node, nestedCircle(circle, v), true);
+        ctx.globalAlpha = alpha;
         drawShellLabel(node, circle);
       } else if (inside) drawInnerLabel(node, circle);
       else drawLabel(node, circle);
@@ -1004,7 +1012,7 @@ function analyzer(root, DT, options) {
       ctx.arc(circle.x, circle.y, radius + (inside ? 1 : 2.5), 0, 7);
       ctx.stroke();
     }
-    if (marked.has(node)) {
+    if (marked.has(node) || (alpha == 1 && pointed.has(node))) {
       // the same ink ring a hovered circle wears: the circles that hold the find's functions
       ctx.strokeStyle = inkColor;
       ctx.lineWidth = 2;
@@ -1012,6 +1020,7 @@ function analyzer(root, DT, options) {
       ctx.arc(circle.x, circle.y, radius + (inside ? 1 : 2.5), 0, 7);
       ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
   function drawScene() {
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -1180,6 +1189,7 @@ function analyzer(root, DT, options) {
     element("pc").textContent = Math.round(p) + " %";
     element("z").style.setProperty("--v", p + "%");
     if (q != pieceCount || !circles.size) setPieces(q);
+    if (pointedFinds.length) pointed = circlesOfFinds(pointedFinds);
     if (!curve.length) return;
     drawStage(p);
     showPanel();
@@ -1769,18 +1779,37 @@ function analyzer(root, DT, options) {
       selectTab("found");
     }
   }
-  // mark every circle on the screen that holds one of the find's functions
+  // every circle on the screen that holds one of the functions of these finds
+  function circlesOfFinds(entries) {
+    const present = withNested(circles),
+      found = new Set();
+    for (const entry of entries)
+      for (const pos of entry.methodPositions)
+        for (const action of methodActionsByPosition.get(pos) || [])
+          for (let u = parentOf[action]; u >= 0; u = parentOf[u]) if (present.has(u)) found.add(u);
+    return found;
+  }
   function markFind(entry) {
-    marked = new Set();
+    marked = circlesOfFinds([entry]);
     markedFind = entry.index;
-    const present = withNested(circles);
-    for (const pos of entry.methodPositions) {
-      for (const action of methodActionsByPosition.get(pos) || []) {
-        for (let u = parentOf[action]; u >= 0; u = parentOf[u]) if (present.has(u)) marked.add(u);
-      }
-    }
     requestDraw();
   }
+  // the finds under the pointer: one row, or all rows of a heading
+  function pointAtFinds(target) {
+    const row = target && target.closest(".found-row"),
+      heading = target && target.closest("h2"),
+      rows = row ? [row] : heading ? heading.nextElementSibling.querySelectorAll(".found-row") : [],
+      finds = [...rows].map(x => foundFlat[+x.querySelector("[data-find]").dataset.find]);
+    if (finds.length == pointedFinds.length && finds.every((x, i) => x == pointedFinds[i])) return;
+    pointedFinds = finds;
+    pointed = circlesOfFinds(finds);
+    requestDraw();
+  }
+  // a finger has no hover: its touch would leave the picture dim
+  element("found").onpointerover = e => e.pointerType == "mouse" && pointAtFinds(e.target);
+  element("found").onpointerleave = () => pointAtFinds(null);
+  element("found").addEventListener("focusin", e => e.target.matches(":focus-visible") && pointAtFinds(e.target));
+  element("found").addEventListener("focusout", () => pointAtFinds(null));
   // A circle without a name of its own that lies in the methods of one find: that find and
   // the number of different parts here. A method that carries all parts proves no choice.
   function partOfFind(n) {

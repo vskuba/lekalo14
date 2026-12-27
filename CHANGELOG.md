@@ -2,6 +2,11 @@
 
 A change that finds less is named first.
 
+## 1.4.4
+
+- The mouse on a find of the tab Found lights the circles that hold its functions, the others step back; on a
+  heading it lights all finds of that pattern.
+
 ## 1.4.3
 
 - The analyzer skips built JavaScript files, recognised by the average length of their lines: what it named
