@@ -14,15 +14,15 @@ pytestmark = pytest.mark.skipif(
     reason='LEKALO14_PHP_VENDOR is not set' if not VENDOR else 'no nikic/php-parser in LEKALO14_PHP_VENDOR')
 
 
-def found(tmp_path, files, kind='null_object'):
+def found(tmp_path, files, kind='null_object', source='src'):
     """The groups of one kind of a small project."""
-    (tmp_path / 'src').mkdir(parents=True, exist_ok=True)
+    (tmp_path / source).mkdir(parents=True, exist_ok=True)
     if not (tmp_path / 'vendor').exists():
         (tmp_path / 'vendor').symlink_to(VENDOR)
     for name, text in files.items():
-        (tmp_path / 'src' / name).write_text(text)
+        (tmp_path / source / name).write_text(text)
     out = tmp_path / 'facts.json'
-    subprocess.run(['php', str(SCAN), str(tmp_path), str(out), 'src'], check=True, capture_output=True, timeout=30)
+    subprocess.run(['php', str(SCAN), str(tmp_path), str(out), source], check=True, capture_output=True, timeout=30)
     return [(g['name'], [p.split('\\')[-1] for p in g['parts']], g['line'])
             for one in json.loads(out.read_text()) for g in one.get('groups', ()) if g['kind'] == kind]
 
@@ -50,6 +50,12 @@ class NullContext implements Context {
 def test_a_class_of_neutral_answers_is_null_object(tmp_path):
     """All methods do nothing, the interface has real work elsewhere."""
     assert found(tmp_path, {'context.php': CONTRACT}) == [('App.NullContext', ['Context', 'NullContext'], 15)]
+
+
+def test_a_class_under_a_tests_path_is_judged_by_structure(tmp_path):
+    """The folder name is no proof: the same neutral class is found under Tests."""
+    assert found(tmp_path, {'context.php': CONTRACT}, source='Tests') == [
+        ('App.NullContext', ['Context', 'NullContext'], 15)]
 
 
 def test_an_empty_void_class_is_null_object(tmp_path):
@@ -88,6 +94,26 @@ class Child extends Base {
 }
 '''
     assert found(tmp_path, {'base.php': text}) == []
+
+
+def test_an_empty_hook_of_an_error_object_is_not_null_object(tmp_path):
+    """An exception answering a tip hook with null is an error, not an absent object."""
+    text = '''<?php
+namespace App;
+
+abstract class BaseError extends \\Exception {
+    abstract public function getTip(): ?string;
+}
+
+class RealError extends BaseError {
+    public function getTip(): ?string { return 'fix it'; }
+}
+
+class QuietError extends BaseError {
+    public function getTip(): ?string { return null; }
+}
+'''
+    assert found(tmp_path, {'errors.php': text}) == []
 
 
 def test_giving_back_the_argument_is_work_not_nothing(tmp_path):

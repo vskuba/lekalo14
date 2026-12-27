@@ -91,9 +91,6 @@ class NullObjectSign
             if (!isset($byName[$name]) || ($records[$byName[$name]]['kind'] ?? null) !== 'class' || !$one['methods']) {
                 continue;
             }
-            if (str_contains($this->files[$name], '/Tests/') || str_contains($this->files[$name], '/tests/')) {
-                continue; // a test stub, not a null object
-            }
             $hasNeutralReturn = false;
             foreach ($one['methods'] as $method) {
                 if (!$method['neutral']) {
@@ -116,6 +113,9 @@ class NullObjectSign
                 }
                 if ($this->inheritsWork($one['parents'])) {
                     continue 2; // its parent works for it: one empty answer inside a working object
+                }
+                if ($this->isThrowable($one['parents'], $records, $byName)) {
+                    continue 2; // an error object answers a hook, not an absent object
                 }
                 $writesAll = true;
                 foreach ($abstract as $methodName) {
@@ -170,6 +170,32 @@ class NullObjectSign
                         return true;
                     }
                 }
+            }
+        }
+        return false;
+    }
+
+    /** Whether the class stands in the standard library's error tree. */
+    private function isThrowable(array $parents, array $records, array $byName): bool
+    {
+        for ($queue = $parents, $seen = []; $queue;) {
+            $name = ltrim(array_pop($queue), '\\');
+            if (isset($seen[$name])) {
+                continue;
+            }
+            $seen[$name] = true;
+            if (class_exists($name, false) || interface_exists($name, false)) {
+                if (is_a($name, \Throwable::class, true)) {
+                    return true;
+                }
+                continue;
+            }
+            $one = $records[$byName[$name] ?? ''] ?? null;
+            if ($one === null) {
+                continue;
+            }
+            foreach ([...($one['ext'] ?? []), ...($one['impl'] ?? [])] as $parent) {
+                $queue[] = $parent;
             }
         }
         return false;
