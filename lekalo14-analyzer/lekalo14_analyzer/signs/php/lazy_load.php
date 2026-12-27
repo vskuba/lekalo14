@@ -36,7 +36,7 @@ class LazyLoadSign
             return null;
         }
         // shape 1: return $this->x ??= <object maker>; or $this->x[key] ??= ...
-        foreach ($finder->findInstanceOf($stmts, Node\Expr\AssignOp\Coalesce::class) as $assign) {
+        foreach ($this->shallow($stmts, [Node\Expr\AssignOp\Coalesce::class]) as $assign) {
             $field = $this->fieldOf($assign->var, $signs);
             if ($field !== null && $this->makesObject($assign->expr, $signs) && $this->gives($method, $assign, $signs, $finder)
                 && !($assign->var instanceof Node\Expr\ArrayDimFetch && $assign->var->dim instanceof Node\Expr\Variable)) {
@@ -44,7 +44,7 @@ class LazyLoadSign
             }
         }
         // shape 2: if (empty check on $this->x) { $this->x = <object maker>; } ... return $this->x;
-        foreach ($finder->findInstanceOf($stmts, Node\Stmt\If_::class) as $if) {
+        foreach ($this->shallow($stmts, [Node\Stmt\If_::class]) as $if) {
             $field = $this->emptyField($if->cond, $signs);
             if ($field === null) {
                 continue;
@@ -62,6 +62,39 @@ class LazyLoadSign
             }
         }
         return null;
+    }
+
+    /** Nodes of the wanted kinds in the method's own body, not inside nested classes or closures. */
+    private function shallow(array $stmts, array $wanted): array
+    {
+        $out = [];
+        $walk = function (Node $node) use (&$walk, &$out, $wanted): void {
+            if (in_array(get_class($node), $wanted, true)) {
+                $out[] = $node;
+            }
+            if ($node instanceof Node\Stmt\ClassLike || $node instanceof Node\Expr\Closure
+                || $node instanceof Node\Expr\ArrowFunction || $node instanceof Node\Stmt\Function_) {
+                return;
+            }
+            foreach ($node->getSubNodeNames() as $sub) {
+                $child = $node->$sub;
+                if ($child instanceof Node) {
+                    $walk($child);
+                } elseif (is_array($child)) {
+                    foreach ($child as $one) {
+                        if ($one instanceof Node) {
+                            $walk($one);
+                        }
+                    }
+                }
+            }
+        };
+        foreach ($stmts as $stmt) {
+            if ($stmt instanceof Node) {
+                $walk($stmt);
+            }
+        }
+        return $out;
     }
 
     /** Whether the method's declared answer is plain data, not an object. */
