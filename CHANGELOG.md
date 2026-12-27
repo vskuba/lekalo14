@@ -6,6 +6,9 @@ A change that finds less is named first.
 
 - The mouse on a find of the tab Found lights the circles that hold its functions, the others step back; on a
   heading it lights all finds of that pattern. The mouse on a circle lights the names of its finds in the list.
+- A design pattern goes before a pattern of files: logic of a found design pattern is green also when a pattern
+  of `.lekalo14` covers its file. The order is a described design pattern, a found one, a pattern of files, the rest.
+- A design pattern that stands whole in one function names the circle of that function.
 
 ## 1.4.3
 

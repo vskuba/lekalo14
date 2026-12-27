@@ -158,6 +158,10 @@ main:has(> .az) {
   width: 18px;
   height: 18px;
 }
+/* in a low window the list below gives way, not the buttons */
+.az :is(.langs, .adds, .tabs2) {
+  flex-shrink: 0;
+}
 .az .tabs2 {
   display: flex;
   gap: 4px;

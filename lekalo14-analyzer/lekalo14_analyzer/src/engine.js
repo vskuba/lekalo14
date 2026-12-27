@@ -526,7 +526,7 @@ function engine(DT) {
     }
 
     // Measure how much of every group the chosen pattern covers.
-    function measureCoverage(methods, merges, methodCount, nodeCount, members, patternBlocks, weights, classes, own) {
+    function measureCoverage(methods, merges, methodCount, nodeCount, members, patterns, patternBlocks, weights, classes, own) {
       const coverage = new Float64Array(nodeCount),
         coverageColors = methods.map(x => (classes[DT.m[x][0]][7] ? 1 : 2));
       for (const n of [nodeCount - 1, ...own.apart].flatMap(n => patternBlocks[n]))
@@ -534,11 +534,19 @@ function engine(DT) {
       // 3: a described design pattern holds it, 4: only a pattern of files does
       const inDesign = g => g >= 0 && (DT.lk.g[g][4] > 0 || inDesign(DT.lk.g[g][2]));
       // the file of the method decides: a group with one part only bears the name of the design pattern around it
-      if (DT.lk)
+      const inFound = new Set((DT.fg || []).flatMap(find => find[5].map(([m]) => methods.indexOf(m))));
+      for (const i of inFound) if (i >= 0) coverageColors[i] = 0;
+      if (DT.lk) {
+        // a found design pattern goes before a pattern of files, even when it lies inside one
+        patterns.forEach((p, n) => {
+          const design = p && p[5] !== undefined && DT.lk.g[p[5]][4] > 0;
+          if (p && p[0] == 1 && p[1] && !design) for (const i of members[n]) inFound.add(i);
+        });
         methods.forEach((x, i) => {
           const g = DT.lk.c[DT.m[x][0]];
-          if (g >= 0 && DT.lk.g[g][4] == 0) coverageColors[i] = inDesign(g) ? 3 : 4;
+          if (g >= 0 && DT.lk.g[g][4] == 0) coverageColors[i] = inDesign(g) ? 3 : inFound.has(i) ? 0 : 4;
         });
+      }
       for (let i = 0; i < methodCount; i++) coverage[i] = [0, 3, 4].includes(coverageColors[i]) ? weights[i] : 0;
       merges.forEach(([a, b], j) => (coverage[methodCount + j] = coverage[a] + coverage[b]));
       return { COV: coverage, col: coverageColors };
@@ -682,6 +690,7 @@ function engine(DT) {
       methodCount,
       nodeCount,
       members,
+      patterns,
       patternBlocks,
       weights,
       classes,

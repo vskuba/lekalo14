@@ -272,6 +272,27 @@ test("a find under the mouse lights its own circles, and no others", () => {
   assert.ok(source.includes('e.pointerType == "mouse" && pointAtFinds'), "a finger has no hover");
 });
 
+test("a find whose parts all stand in one method gives its name to the circle of that method", () => {
+  const start = source.indexOf("function findsInOneMethod"),
+    code = source.slice(start, source.indexOf("\n  }\n", start) + 5),
+    words = { kind: "module", found: "stand behind {name}", place: "It is built in {place}" },
+    // actions 0 to 2 of method 0, joined into 4; action 3 of method 1
+    run = (owners, described = 0) =>
+      new Function("DT", "methodPlaces", "model", "parentOf", "statusCounts", `${code}; return findsInOneMethod();`)(
+        { fg: [["module", "Shop", "src/shop.js", 7, 3, owners]], pj: { signs: [words] },
+          m: [[0, "top level"], [0, "other"]], cls: [["shop", 0]], files: ["src/shop.js"] },
+        () => new Map([["shop\ntop level\nsrc/shop.js", 0], ["shop\nother\nsrc/shop.js", 1]]),
+        { actions: [[0], [0], [0], [1]], methodTreeEnd: 6 }, [4, 4, 5, 6, 5, 6, -1],
+        [0, 1, 2, 3, 4].map(i => Array(7).fill(i == 3 ? described : 0)));
+  const whole = run([[0, [0, 1, 2]]]);
+  assert.deepEqual([...whole.keys()], [5], "the circle of the whole method");
+  assert.equal(whole.get(5)[1], "module");
+  assert.ok(whole.get(5)[2].includes("Shop, 3 of its 3 parts are here. It is built in src/shop.js:7"), whole.get(5)[2]);
+  assert.equal(run([[0, [0, 1]]]).size, 0, "a part is missing");
+  assert.equal(run([[0, [0, 1]], [1, [2]]]).size, 0, "the parts stand in two methods");
+  assert.equal(run([[0, [0, 1, 2]]], 1).size, 0, "a described design pattern goes first");
+});
+
 test("a circle under the mouse lights the names of its finds, and no others", () => {
   const start = source.indexOf("function findsOfCircle"),
     code = source.slice(start, source.indexOf("\n  }\n", start) + 5);
@@ -336,6 +357,7 @@ function partContext(overrides = {}) {
     node,
     patternOfNode: () => null,
     isDescribed: () => false,
+    describedStatus: () => 0,
     hasPattern: () => false,
     parentOf,
     actionsIn: () => [0, 1, 2, 3],
@@ -395,6 +417,7 @@ test("a circle inside a described pattern keeps its box", () => {
       patternOfNode: n => (n == 20 ? [1, "provider", "described", "", [], "described", 0] : null),
       hasPattern: n => n == 20,
       isDescribed: n => n == 20,
+      describedStatus: n => (n == 20 ? 3 : 0),
       foundFlat: [entry],
     }),
     own = partContext({

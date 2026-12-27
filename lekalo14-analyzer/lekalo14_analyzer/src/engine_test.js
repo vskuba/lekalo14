@@ -85,3 +85,16 @@ test("a same-file part joins the circle before the pattern is named", () => {
   assert.ok(texts.every(t => t.includes("4 of its 4 parts are here")), texts.join(" | "));
   assert.ok(texts.every(t => !t.includes("3 of its 4 parts")), texts.join(" | "));
 });
+
+test("a found design pattern goes before a pattern of files, a described one before both", () => {
+  const colours = lk => {
+    const engine = new Function(fs.readFileSync(path.join(__dirname, "engine.js"), "utf8") + ";return engine")()({ ...dt(), ...lk });
+    return engine(["collect"]).methods.map(m => m[4]);
+  };
+  const files = ["other", "A file", -1, "", 0],
+    design = ["choice", "A choice", -1, "strategy", 1];
+  assert.deepEqual(colours({}), [0, 0, 0, 0], "found, nothing is described");
+  assert.deepEqual(colours({ lk: { g: [files], c: [0] } }), [0, 0, 0, 0], "found inside a pattern of files");
+  assert.deepEqual(colours({ fg: [], lk: { g: [files], c: [0] } }), [4, 4, 4, 4], "a pattern of files alone");
+  assert.deepEqual(colours({ lk: { g: [design, ["part", "A part", 0, "", 0]], c: [1] } }), [3, 3, 3, 3], "inside a described design pattern");
+});

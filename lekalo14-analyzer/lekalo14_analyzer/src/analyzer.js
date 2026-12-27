@@ -337,7 +337,8 @@ function analyzer(root, DT, options) {
     markedFind = -1,
     pointedFinds = [],
     pointed = new Set(),
-    methodActionsByPosition = new Map();
+    methodActionsByPosition = new Map(),
+    wholeFinds = new Map();
   try {
     const s = JSON.parse(localStorage.getItem("lekalo14-map-logic"));
     if (s && Array.isArray(s.set) && DT.sets[s.lang]) {
@@ -396,6 +397,7 @@ function analyzer(root, DT, options) {
       weight[n] = weight[a] + weight[b];
       for (const s of statusCounts) s[n] = s[a] + s[b];
     });
+    wholeFinds = findsInOneMethod();
     // the patterns to be seen in every group: its own one, or those inside it
     const seen = I(),
       covered = I();
@@ -440,8 +442,8 @@ function analyzer(root, DT, options) {
     renderFound();
     updateLevelAndDraw();
   }
-  const patternOfNode = n => (n < model.methodTreeEnd ? null : model.groupPatterns[n - model.methodTreeEnd]),
-    coverageOf = n => (n < model.methodTreeEnd ? 0 : model.groupCoverage[n - model.methodTreeEnd] || 0),
+  const patternOfNode = n => (n < model.methodTreeEnd ? wholeFinds.get(n) || null : model.groupPatterns[n - model.methodTreeEnd]),
+    coverageOf = n => (n < model.methodTreeEnd ? (wholeFinds.has(n) ? weight[n] : 0) : model.groupCoverage[n - model.methodTreeEnd] || 0),
     hasPattern = n => {
       const q = patternOfNode(n);
       return q && (q[0] == 1 || q[0] == 4);
@@ -680,7 +682,7 @@ function analyzer(root, DT, options) {
       stack = [left[node], right[node]];
     while (stack.length) {
       const v = stack.pop();
-      if (v < model.methodTreeEnd) continue;
+      if (v < model.methodTreeEnd && !wholeFinds.has(v)) continue;
       const q = patternOfNode(v),
         row = q && !q[5] && q[0] == 4 && ((own && own[1] == q[1]) || q[4].every(b => patternOfNode(b)[1] == q[1]));
       if ((hasPattern(v) || isAlike(v)) && !row) found.push(v);
@@ -734,7 +736,8 @@ function analyzer(root, DT, options) {
   function nestedOf(node) {
     if (node < model.methodTreeEnd) return [];
     const own = patternOfNode(node);
-    if (own && own[0] == 1) return [];
+    // a pattern of files shows the design patterns found inside it, a found one is whole
+    if (own && own[0] == 1 && !isDescribed(node)) return [];
     let seats = nestedCache.get(node);
     if (seats) return seats;
     const all = patternsBelow(node),
@@ -853,7 +856,7 @@ function analyzer(root, DT, options) {
       if (!titleLines) continue;
       let D2 = [],
         fd = Math.min(17, Math.max(12, fs * 0.62));
-      if (radius > 88) {
+      if (radius > 88 && f.d != f.t) {
         ctx.font = `${fd}px ${fontFamily}`;
         D2 = wrapText(f.d, radius * 1.5, Math.floor((radius * 0.72) / fd / 1.3)) || [];
       }
@@ -1425,11 +1428,13 @@ function analyzer(root, DT, options) {
       if (model.methods[i][3]) pr.add(model.methods[i][3]);
     }
     const col = (...t) => `<section>${t.join("")}</section>`,
-      head = `<h2>${escapeHtml(nodeDetails.t)}</h2><p>${escapeHtml(nodeDetails.d)}${/[.!?]$/.test(nodeDetails.d) ? "" : "."}</p><p class="mid">${plural(weight[node], analyzerText.action)}, ${plural(ms.size, analyzerText.method)}, ${plural(files.size, analyzerText.file)}${pr.size ? ", " + plural(pr.size, copyWord) : ""}</p>`;
+      head = `<h2>${escapeHtml(nodeDetails.t)}</h2>${nodeDetails.d == nodeDetails.t ? "" : `<p>${escapeHtml(nodeDetails.d)}${/[.!?]$/.test(nodeDetails.d) ? "" : "."}</p>`}<p class="mid">${plural(weight[node], analyzerText.action)}, ${plural(ms.size, analyzerText.method)}, ${plural(files.size, analyzerText.file)}${pr.size ? ", " + plural(pr.size, copyWord) : ""}</p>`;
     let body = "";
     if (node < model.methodTreeEnd) {
       const m = model.methods[model.actions[hs[0]][0]];
-      body = col(
+      const box = patternBox(node);
+      if (box) body = col(box, statusBar(node));
+      body += col(
         `<p><code>${escapeHtml(m[0])}::${escapeHtml(m[1])}</code><br>${fileLink(m[2])}</p><h3>${analyzerText.actionsInOrder}</h3><ul>${hs
           .sort((a, b) => model.actions[a][2] - model.actions[b][2])
           .map(
@@ -1479,7 +1484,7 @@ function analyzer(root, DT, options) {
   }
   function patternBox(n) {
     const pattern = patternOfNode(n);
-    if (n < model.methodTreeEnd) return "";
+    if (n < model.methodTreeEnd && !wholeFinds.has(n)) return "";
     const part = !pattern || !pattern[1] ? partOfFind(n) : null;
     if (part) return partBox(part);
     if (!pattern) {
@@ -1693,12 +1698,37 @@ function analyzer(root, DT, options) {
     return out;
   }
   // all finds: the signs .lekalo14 does not describe, plus the largest named circle per kind
-  function collectFoundData() {
+  // the place of every method of the data among the methods of the model
+  function methodPlaces() {
     const byKey = new Map();
     model.methods.forEach((m, pos) => {
       const key = m[0] + "\n" + m[1] + "\n" + m[2];
       if (!byKey.has(key)) byKey.set(key, pos);
     });
+    return byKey;
+  }
+  // A find whose parts all stand in one method: the circle of that method is the whole pattern,
+  // and no group is needed to give it the name. { circle: its pattern }
+  function findsInOneMethod() {
+    const wholes = new Map(),
+      byKey = methodPlaces();
+    for (const [kind, name, file, line, partCount, owners] of DT.fg || []) {
+      if (owners.length != 1 || owners[0][1].length < partCount) continue;
+      const method = DT.m[owners[0][0]],
+        words = (DT.pj.signs || []).find(s => s.kind == kind),
+        pos = method && byKey.get(DT.cls[method[0]][0] + "\n" + method[1] + "\n" + DT.files[DT.cls[method[0]][1]]);
+      if (pos === undefined || !words) continue;
+      let node = model.actions.findIndex(a => a[0] == pos);
+      if (node < 0) continue;
+      while (parentOf[node] >= 0 && parentOf[node] < model.methodTreeEnd) node = parentOf[node];
+      if (statusCounts[3][node] || wholes.has(node)) continue;
+      const parts = partCount == 1 ? "in one class" : `${partCount} of its ${partCount} parts are here`;
+      wholes.set(node, [1, kind, `1 of 1 functions ${words.found.replace("{name}", name)}, ${parts}. ${words.place.replace("{place}", file + ":" + line)}`, "", []]);
+    }
+    return wholes;
+  }
+  function collectFoundData() {
+    const byKey = methodPlaces();
     const finds = [];
     for (const sign of DT.fg || []) {
       const files = foundFiles(sign);
@@ -1843,7 +1873,7 @@ function analyzer(root, DT, options) {
     if (top != 0) return null;
     let u = parentOf[n];
     while (u >= 0 && !hasPattern(u)) u = parentOf[u];
-    if (u >= 0 && isDescribed(u)) return null;
+    if (u >= 0 && describedStatus(u) == 3) return null;
     const actions = actionsIn(n),
       total = weight[n];
     let answer = null;
@@ -1869,7 +1899,7 @@ function analyzer(root, DT, options) {
     let bestParts = -1,
       bestWeight = Infinity,
       target = -1;
-    for (let n = model.methodTreeEnd; n < nodeCount; n++) {
+    for (let n = 0; n < nodeCount; n++) {
       const q = patternOfNode(n);
       if (!q || q[0] != 1 || q[1] != entry.sign[0] || !q[2] || !q[2].includes(entry.place)) continue;
       const m = /(\d+) of its \d+ parts are here/.exec(q[2]);
