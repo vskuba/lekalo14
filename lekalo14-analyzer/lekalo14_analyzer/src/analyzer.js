@@ -1171,6 +1171,11 @@ function analyzer(root, DT, options) {
       const design = DT.lk.g.findIndex(one => one[0] == q[5]);
       for (const [copy, files] of DT.lk.fd[design] || [])
         if (files.some(i => found.has(DT.lk.fs[i]))) for (const i of files) if (!found.has(DT.lk.fs[i])) found.set(DT.lk.fs[i], copy);
+    } else if (q && !q[5] && q[2]) {
+      // the file that makes the choice stands in the list, though its methods are not parts of the pattern
+      const sign = (DT.fg || []).find(g => g[0] == q[1] && q[2].includes(`${g[2]}:${g[3]}`));
+      if (sign && choiceOf(sign)?.role && !found.has(sign[2]))
+        found.set(sign[2], model.methods.find(m => m[2] == sign[2])?.[3]);
     }
     return found;
   }
@@ -1403,7 +1408,14 @@ function analyzer(root, DT, options) {
     typeAt = new Map(typesWithPaths.map(([name, path], i) => [name + "\n" + path, i]));
   }
   const choiceOf = sign =>
-    sign && { role: { pipes_and_filters: "chain", factory_method: "caller", strategy: "choice", specification: "choice" }[sign[0]], others: ["decorator", "proxy", "chain_of_responsibility"].includes(sign[0]), name: sign[1], place: sign[2], parts: sign[6] };
+    sign && {
+      // the chooser's role is the one in the pattern's own dictionary that is none of the parts
+      role: Object.keys(DT.pw?.[sign[0]] || {}).find(k => !["contract", "shared", "variant", "other"].includes(k)),
+      others: ["decorator", "proxy", "chain_of_responsibility"].includes(sign[0]),
+      name: sign[1],
+      place: sign[2],
+      parts: sign[6],
+    };
   // { path: role } of the files as they are: of a design pattern .lekalo14 describes, or of one the analyzer found
   function rolesToday(n, found) {
     const q = patternOfNode(n);
@@ -1425,6 +1437,12 @@ function analyzer(root, DT, options) {
     if (words)
       for (const row of rows || [])
         if (row.state != "new") for (const path of row.files || [row.from || row.path]) if (!roles.has(path)) roles.set(path, words[row.role]);
+    if (q && !q[5] && words && q[2]) {
+      // the choice file keeps its role even when no proposed files are drawn for it
+      const sign = (DT.fg || []).find(g => g[0] == q[1] && q[2].includes(`${g[2]}:${g[3]}`)),
+        choice = choiceOf(sign);
+      if (choice?.role && words[choice.role] && !roles.has(choice.place)) roles.set(choice.place, words[choice.role]);
+    }
     return roles;
   }
   function proposedFiles(n) {
