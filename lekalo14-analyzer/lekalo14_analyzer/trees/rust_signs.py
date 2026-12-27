@@ -225,7 +225,8 @@ def unwrapped(node):
             if inner is None or (text(inner) not in WRAPS and called(node) not in WRAPS):
                 return None
             args = node.child_by_field_name('arguments').named_children if node.child_by_field_name('arguments') else []
-            node = args[0] if args else None
+            # `Box::new(p)` keeps p in its brackets, `p.into()` keeps the object it goes on
+            node = args[0] if args else (called_on(node) if inner.type == 'field_expression' else None)
             continue
         return text(node) if node.type == 'identifier' else None
     return None
@@ -271,13 +272,19 @@ def given_names(function):
 
 
 def given_back(body):
-    """The expressions a block gives back: every `return`, and its last line when that line is an answer."""
+    """The expressions a block gives back: every `return`, and the last line when that line is an answer."""
     out = []
     for one in walk(body):
         if one.type == 'return_expression':
             out.append(one.child_by_field_name('value') or one)
     last = body.named_children[-1] if body.named_children else None
-    if last is not None and last.type not in ('let_declaration', 'expression_statement', 'empty_body'):
+    if last is None:
+        return out
+    if last.type == 'expression_statement':  # a line without a semicolon is the answer of the block
+        if last.named_children and last.end_byte == last.named_children[0].end_byte \
+                and last.named_children[0].type != 'return_expression':
+            out.append(last.named_children[0])
+    elif last.type not in ('let_declaration', 'empty_body'):
         out.append(last)
     return out
 

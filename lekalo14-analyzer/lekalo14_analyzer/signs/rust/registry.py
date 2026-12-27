@@ -83,7 +83,7 @@ class RegistrySign:
             maps = {one: two for one, two in maps.items() if two is not None}
             if not maps:
                 continue
-            writers, puts = self.puts(signs, blocks, maps)
+            writers, puts = self.puts(signs, blocks, maps, struct)
             if not puts:
                 continue
             calls = {signs.own(one): self.on_self(one) for one in functions_of(blocks)}
@@ -102,7 +102,7 @@ class RegistrySign:
                         row[2] += proofs
                         break
 
-    def puts(self, signs, blocks, maps):
+    def puts(self, signs, blocks, maps, struct):
         """{field: [methods writing it]} and {field: [proofs]} of the puts of a parameter under a name."""
         writers, proofs = {}, {}
         for function in functions_of(blocks):
@@ -121,10 +121,17 @@ class RegistrySign:
                 if word not in ('insert', 'insert_with') or len(args) < 2:
                     continue
                 key, value = args[0], args[1]
-                proof = self.proof(signs, maps[field][1], value, names, types)
+                proof = self.proof(signs, maps[field][1], value, names, types, struct)
                 if proof is not None and self.key_is_name(key, value, names, types):
                     proofs.setdefault(field, []).append(proof)
         return writers, proofs
+
+    def named(self, signs, holds, struct):
+        """The full name of a kept type, as this file reads it."""
+        if holds is None or not holds[1]:
+            return holds
+        full = signs.language.find(holds[1], struct.source, struct.space)
+        return holds[0], full or holds[1].split('.')[-1]
 
     def key_is_name(self, key, value, names, types):
         """The key is a name: a text parameter of the method, or a thing read from the kept object itself."""
@@ -149,19 +156,19 @@ class RegistrySign:
             return False
         return any(self.reads_value(two, value, names) for two in node.named_children)
 
-    def proof(self, signs, node, value, names, types):
+    def proof(self, signs, node, value, names, types, struct):
         """What the map keeps: the type of the parameter put in, or the type made in this method."""
-        declared = kept(node)
+        declared = self.named(signs, kept(node), struct)
         name = unwrapped(value)
         if name in names and types.get(name) is not None:
-            return kept(types[name]) or declared
+            return self.named(signs, kept(types[name]), struct) or declared
         if value.type == 'struct_expression':
             return 'concrete', text(value.child_by_field_name('name'))
         if value.type == 'call_expression':
             inner = value.child_by_field_name('function')
             word = text(inner).split('::')[0] if inner is not None and inner.type == 'scoped_identifier' else ''
             if word and word not in ('Box', 'Arc', 'Rc') and made_here(value):
-                return 'concrete', word
+                return self.named(signs, ('concrete', word), struct)
         return None
 
     def gives_back(self, signs, function, field, writers, calls):
@@ -226,9 +233,8 @@ class RegistrySign:
         for kind, word in proofs:
             if kind in ('dyn', 'fn'):
                 return True
-            full = next((one for one in records if one.split('.')[-1] == word), None)
-            if full is None:
+            if word not in records:
                 return True  # a type of a library: it works for itself
-            if records[full]['kind'] == 'interface' or signs.works(full):
+            if records[word]['kind'] == 'interface' or signs.works(word):
                 return True
         return False
