@@ -538,6 +538,48 @@ main:has(> .az) {
   display: grid;
   gap: 10px;
 }
+.az #run-how p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+}
+/* the command is in the clipboard: a green mark jumps out and draws itself */
+.az #run-how svg {
+  display: none;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--az-p);
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 23;
+}
+.az #run-how.copied svg {
+  display: block;
+  animation:
+    az-jump 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) both,
+    az-draw 0.35s ease-out both;
+}
+@keyframes az-jump {
+  from {
+    transform: scale(0);
+  }
+}
+@keyframes az-draw {
+  from {
+    stroke-dashoffset: 23;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .az #run-how.copied svg {
+    animation: none;
+  }
+}
 .az #run-how code {
   padding: 9px 12px;
   border-radius: 8px;

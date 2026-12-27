@@ -1,5 +1,10 @@
 """Tests for page.py: the language, the folders, the add-ons and the finished page."""
-from lekalo14_analyzer.page import _add_ons, _detect_language, _folders, page_add
+import json
+import re
+import sys
+from pathlib import Path
+
+from lekalo14_analyzer.page import _add_ons, _detect_language, _folders, _full_command, page_add
 
 
 def test_detect_language_takes_the_most_common_code_language():
@@ -32,6 +37,23 @@ def test_page_add_writes_the_analyzer_over_the_plain_map(tmp_path, plain_map):
     lines = page_add(page, root, language='py')
     assert lines == ['the analyzer read 1 Python file']
     assert 'Design Pattern Analyzer' in page.read_text(encoding='utf-8')
+    facts = re.search(r'<script id="logic-data"[^>]*>(.*?)</script>', page.read_text(encoding='utf-8'), re.S)[1]
+    assert json.loads(facts)['run'].startswith('cd ')
+
+
+def test_the_command_of_the_page_runs_from_any_folder(tmp_path, monkeypatch):
+    """It goes into the project first and names the lekalo14 that drew the map."""
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    inside, beside = tmp_path / 'my shop' / '.venv' / 'bin', tmp_path / 'tools' / 'bin'
+    for folder in (inside, beside):
+        folder.mkdir(parents=True)
+        (folder / 'lekalo14').write_text('')
+    monkeypatch.setattr(sys, 'executable', str(inside / 'python'))
+    assert _full_command(tmp_path / 'my shop') == "cd ~/'my shop' && .venv/bin/lekalo14 map --html"
+    monkeypatch.setattr(sys, 'executable', str(beside / 'python'))
+    assert _full_command(tmp_path / 'shop') == 'cd ~/shop && ~/tools/bin/lekalo14 map --html'
+    monkeypatch.setattr(sys, 'executable', '/none/bin/python')
+    assert _full_command(Path('/srv/shop')) == 'cd /srv/shop && lekalo14 map --html'
 
 
 def test_page_add_leaves_the_plain_map_when_the_language_is_unknown(tmp_path, plain_map):

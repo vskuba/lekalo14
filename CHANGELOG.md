@@ -9,8 +9,9 @@ A change that finds less is named first.
   Until now all its circles stayed striped and none bore the name.
 - A circle with a found pattern among other logic shows that pattern, its files now and proposed, and the way
   to the circle where it stands alone. It said "No pattern yet".
-- The button Assemble has an icon and stands at the height of the slider. After a click the page waits for the
-  command: when the map is written again, the page renews itself and a green mark blinks on the button.
+- The button Assemble has an icon and stands at the height of the slider. It copies the whole command, with the
+  way into the project, so it runs from any folder; a green mark says it is copied. Then the page waits for the
+  new map, renews itself when it is written, and a green mark blinks on the button.
 
 ## 1.4.4
 

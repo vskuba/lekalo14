@@ -282,7 +282,7 @@ function analyzer(root, DT, options) {
 <span>${analyzerText.assemble}</span>
 </button>
 <div id="run-how" role="status" hidden>
-<b></b>
+<p><b></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg></p>
 <code></code>
 <span>${location.protocol == "file:" ? analyzerText.assembleWait : analyzerText.assembleHow}</span>
 </div>
@@ -1279,6 +1279,7 @@ function analyzer(root, DT, options) {
     code.textContent = DT.run;
     element("assemble").onclick = async () => {
       if (!how.hidden) return open(false);
+      how.classList.remove("copied");
       open(true);
       waitForMap();
       let done = true;
@@ -1289,6 +1290,7 @@ function analyzer(root, DT, options) {
         getSelection().selectAllChildren(code);
         done = document.execCommand("copy");
       }
+      how.classList.toggle("copied", done);
       how.querySelector("b").textContent = done ? analyzerText.copied : analyzerText.copyIt;
     };
     document.addEventListener("click", e => !element("run").contains(e.target) && open(false));

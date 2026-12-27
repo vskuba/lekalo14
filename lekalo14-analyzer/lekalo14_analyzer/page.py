@@ -7,6 +7,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -91,7 +92,7 @@ def page_add(page, root, language=None):
         if stopped:
             return [stopped]
         staging = page.parent / (page.name + '.tmp-analyzer')
-        env = dict(os.environ, COMMAND='lekalo14 map --html')
+        env = dict(os.environ, COMMAND=_full_command(root))
         build = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.build',
                       str(page), str(staging), str(root), str(logic)], env=env)
         if build.returncode:
@@ -99,6 +100,30 @@ def page_add(page, root, language=None):
             return [_stopped(language, 'build', build)]
         os.replace(staging, page)
         return [f'the analyzer read {_read(reader, NAMES[language])}']
+
+
+def _full_command(root):
+    """The command that writes this map again from any folder: into the project, then its own lekalo14.
+
+    A lekalo14 that lives inside the project is named from there, the home folder is `~`.
+    """
+    root = Path(os.path.abspath(root))
+    program = Path(sys.executable).with_name('lekalo14')
+    if program.is_relative_to(root):
+        program = shlex.quote(str(program.relative_to(root)))
+    elif program.exists():
+        program = _shell_path(program)
+    else:
+        program = 'lekalo14'
+    return f'cd {_shell_path(root)} && {program} map --html'
+
+
+def _shell_path(path):
+    """The path for a terminal, `~` for the home folder and quotes only where they are needed."""
+    home = Path.home()
+    if path != home and path.is_relative_to(home):
+        return '~/' + shlex.quote(str(path.relative_to(home)))
+    return shlex.quote(str(path))
 
 
 def _items_and_logic(language, root, facts, items, logic, adds):
