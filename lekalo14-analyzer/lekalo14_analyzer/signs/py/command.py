@@ -4,8 +4,6 @@ import ast
 from ...sign_groups import add
 from ...signs_py import (abstract_decorated, is_abstract_method, method_parameters, nodes_of)
 
-RUN_NAMES = {'execute', 'run', 'handle', '__call__', 'apply'}
-
 
 def call_name(call):
     func = call.func
@@ -191,26 +189,18 @@ def abstract_methods(methods):
     return [one for one in methods if is_abstract_method(one) or abstract_decorated(one)]
 
 
-def parent_run(parent_methods):
-    """The single run method of a parent, abstract or called by the parent itself."""
-    abstract = abstract_methods(parent_methods)
-    if len(abstract) == 1:
-        name = abstract[0].name
-        if name in RUN_NAMES or not name.startswith('_'):
-            return name
-        return None
-    for one in abstract:
-        if one.name in RUN_NAMES or one.name == 'apply':
-            return one.name
+def run_names(parent_methods):
+    """The run method a parent lets its children fill in: one public abstract method, or a hook it calls on self."""
+    own = {one.name for one in parent_methods}
+    abstract = [one.name for one in abstract_methods(parent_methods) if not one.name.startswith('_')]
+    names = abstract if len(abstract) == 1 else []
     for method in parent_methods:
-        if method.name in RUN_NAMES:
-            return method.name
         for one in nodes_of(method.body):
             if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute) \
                     and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' \
-                    and one.func.attr in RUN_NAMES:
-                return one.func.attr
-    return None
+                    and one.func.attr not in own and not one.func.attr.startswith('_'):
+                names.append(one.func.attr)
+    return list(dict.fromkeys(names))
 
 
 def stores_command(node):
@@ -314,25 +304,23 @@ class Sign:
             if parent not in types.all:
                 continue
             parent_node, _, parent_methods, parent_own, parent_fields = self.classes[parent]
-            run = parent_run(parent_methods)
-            if not run:
-                continue
-            children = []
-            for child in types.below(parent):
-                if child == parent or child not in self.classes:
+            for run in run_names(parent_methods):
+                children = []
+                for child in types.below(parent):
+                    if child == parent or child not in self.classes:
+                        continue
+                    child_node, _, child_methods, child_own, child_fields = self.classes[child]
+                    if any(is_abstract_method(one) or abstract_decorated(one) for one in child_methods):
+                        continue
+                    if not any(one.name == run for one in child_methods):
+                        continue
+                    inherited = any(one in self.classes and self.classes[one][3] for one in types.above(child))
+                    if not (child_own or parent_own or inherited):
+                        continue
+                    children.append(child)
+                if len(children) < 2:
                     continue
-                child_node, _, child_methods, child_own, child_fields = self.classes[child]
-                if any(is_abstract_method(one) or abstract_decorated(one) for one in child_methods):
-                    continue
-                if not any(one.name == run for one in child_methods):
-                    continue
-                inherited = any(one in self.classes and self.classes[one][3] for one in types.above(child))
-                if not (child_own or parent_own or inherited):
-                    continue
-                children.append(child)
-            if len(children) < 2:
-                continue
-            families.append((parent, run, children))
+                families.append((parent, run, children))
 
         for parent, run, children in families:
             concrete = set(children)

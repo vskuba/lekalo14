@@ -327,7 +327,8 @@ def test_adapter_not_second_foreign_or_plain_things(tmp_path):
         ''',
     }
     assert adapters(tmp_path, files) == [
-        ('adapter', 'app.adapters.Port', ['app.adapters.WithProjectObject'])]
+        ('adapter', 'app.adapters.Port',
+         ['app.adapters.WithContainer', 'app.adapters.WithProjectObject'])]
 
 
 def test_adapter_half_of_written_interface_methods(tmp_path):
@@ -552,4 +553,23 @@ def test_adapter_project_encoder_and_plain_stream_are_not_foreign(tmp_path):
                     return self.file.write(value)
         ''',
     }
+    assert adapters(tmp_path, files) == []
+
+
+def test_adapter_a_kept_weak_map_is_a_collection_not_a_worker(tmp_path):
+    files = {'app/adapters.py': LIB + '''
+    import weakref
+
+    class Port:
+        def draw(self, data):
+            raise NotImplementedError
+
+    class Holder(Port):
+        def __init__(self):
+            self._cache = weakref.WeakKeyDictionary()
+
+        def draw(self, data):
+            cache = self._cache.setdefault(data, {})
+            return cache
+    '''}
     assert adapters(tmp_path, files) == []

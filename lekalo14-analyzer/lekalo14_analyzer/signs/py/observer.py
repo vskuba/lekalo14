@@ -6,12 +6,6 @@ from ...signs_py import (annotation_info, function_type, last_name, method_param
                          own_nodes, own_property, parsed_annotation, plain_data)
 
 
-PLAIN_NAMES = {'int', 'float', 'str', 'bool', 'bytes', 'bytearray', 'complex', 'None', 'NoneType', 'object',
-               'Any', 'TypeVar', 'list', 'dict', 'set', 'tuple', 'frozenset', 'Sequence', 'Mapping', 'Iterable',
-               'Collection', 'Decimal', 'UUID', 'Path', 'date', 'datetime', 'time', 'timedelta', 'Pattern', 'Match',
-               'Callable', 'FunctionType', 'MethodType'}
-
-
 def list_head(node):
     return last_name(node) in ('list', 'List', 'tuple', 'Tuple', 'set', 'Set', 'Sequence', 'Iterable', 'Collection',
                                'MutableSequence', 'Deque', 'deque')
@@ -73,10 +67,9 @@ def annotation_item(node, resolver, inside_map=False):
     base, item, _ = annotation_info(node, resolver)
     if item or base:
         return item or base
-    if isinstance(node, ast.Name) and node.id in PLAIN_NAMES:
-        return 'builtins.' + node.id
-    if isinstance(node, ast.Attribute) and last_name(node) in PLAIN_NAMES:
-        return last_name(node)
+    name = last_name(node) if isinstance(node, (ast.Name, ast.Attribute)) else None
+    if name and (plain_data(name) or function_type(name) or list_head(node) or map_head(node)):
+        return 'builtins.' + name
     return None
 
 
@@ -126,6 +119,19 @@ def loop_field(node, fields):
     if prop in fields:
         return prop, 'list'
     return None, None
+
+
+def container_fields(node):
+    """The fields the class's own indexing and iteration hand out: its elements, not its listeners."""
+    found = set()
+    for child in node.body:
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name in (
+                '__iter__', '__getitem__', '__len__', '__contains__', '__next__'):
+            for one in own_nodes(child):
+                prop = own_property(one)
+                if prop:
+                    found.add(prop)
+    return found
 
 
 def stops_early(body):
@@ -264,7 +270,8 @@ class Sign:
                                         puts.append((prop, value.id, False, one.lineno, method))
             if not puts:
                 continue
-            for field, _, _, _, _ in puts:
+            put_fields = {field for field, _, _, _, _ in puts}
+            for field in put_fields:
                 fields.add(field)
             map_fields = {field for field, _, is_map, _, _ in puts if is_map}
             annotations = {}
@@ -315,6 +322,7 @@ class Sign:
                     item_types.setdefault(field, kept)
                 elif candidates:
                     plain_fields.add(field)
+            elements = container_fields(node)
             self_called_adds = set()
             for method, nodes in zip(methods, method_nodes):
                 for one in nodes:
@@ -325,8 +333,10 @@ class Sign:
             for method, nodes in zip(methods, method_nodes):
                 for loop in (one for one in nodes if isinstance(one, (ast.For, ast.AsyncFor))):
                     field, form = loop_field(loop.iter, fields)
-                    if field is None:
+                    if field is None or field not in put_fields:
                         continue
+                    if field in elements:
+                        continue  # the class hands this list out as its own elements; a collection is not a subject
                     if field_cleared_before(nodes, field, loop.lineno) and any(
                             add_method.name in self_called_adds for f, _, _, _, add_method in puts if f == field):
                         continue
@@ -362,15 +372,16 @@ class Sign:
                         if stops_early(body):
                             continue
                         for call, method_name in calls_of(body, name):
+                            if not call.args and not call.keywords:
+                                continue  # a bare call tells nobody anything: that is a worker, not a notification
                             self.found.append((full, rel, call.lineno, item_type, method_name, method.name))
 
     def join(self, records, types):
         for full, rel, line, item_type, called, owner in self.found:
             if full not in types.all:
                 continue
-            if called is not None and called == owner and (
-                    item_type is None or item_type == full or item_type in types.above(full)):
-                continue  # a Composite walks children of its own type and calls its own method
+            if called is not None and called == owner:
+                continue  # forwarding its own method to a list is a composite or a chain, not an observer
             parts = {full}
             if item_type in types.all:
                 heirs = types.below(item_type)

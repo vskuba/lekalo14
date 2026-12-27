@@ -316,3 +316,88 @@ def test_template_method_parent_with_another_step_stays(tmp_path):
         ('template_method', 'shop.Handler::get',
          ['shop.FirstHandler', 'shop.Handler', 'shop.SecondHandler']),
     ]
+
+
+def test_template_method_making_objects_is_no_step_whatever_its_name(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Product:
+            pass
+
+        class Maker(ABC):
+            @abstractmethod
+            def fetch(self):
+                raise NotImplementedError
+
+            def run(self):
+                return self.fetch()
+
+        class FirstMaker(Maker):
+            def fetch(self):
+                self.kind = 'first'
+                return Product()
+
+        class SecondMaker(Maker):
+            def fetch(self):
+                self.kind = 'second'
+                return Product()
+    '''
+    assert templates(tmp_path, source) == []
+
+
+def test_template_method_step_named_like_a_factory_returns_data(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Handler(ABC):
+            @abstractmethod
+            def create_step(self):
+                raise NotImplementedError
+
+            def run(self):
+                return self.create_step()
+
+        class FirstHandler(Handler):
+            def create_step(self):
+                return self.kind()
+
+        class SecondHandler(Handler):
+            def create_step(self):
+                return self.kind()
+    '''
+    assert templates(tmp_path, source) == [
+        ('template_method', 'shop.Handler::run', ['shop.FirstHandler', 'shop.Handler', 'shop.SecondHandler']),
+    ]
+
+
+def test_template_method_a_step_calling_a_maker_of_one_kind_is_factory_work(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Product:
+            pass
+
+        class Maker(ABC):
+            @abstractmethod
+            def create(self):
+                raise NotImplementedError
+
+            def run(self):
+                return self.create()
+
+        class FirstMaker(Maker):
+            def create(self):
+                return self.fetch()
+
+            def fetch(self):
+                return Product()
+
+        class SecondMaker(Maker):
+            def create(self):
+                return self.fetch()
+
+            def fetch(self):
+                return Product()
+    '''
+    assert templates(tmp_path, source) == []

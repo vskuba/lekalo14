@@ -1,4 +1,4 @@
-"""Registry: a class or a module keeps objects under a key; one method puts a parameter in, another gives it back."""
+"""Registry: a class or a module keeps objects under a key; one method puts a handed object in, another gives it back."""
 import ast
 
 from ...sign_groups import add
@@ -6,8 +6,6 @@ from ...signs_py import (annotation_info, function_type, last_name, method_param
                          own_property, parsed_annotation, plain_data)
 
 MAP_HEADS = ('dict', 'Dict', 'Mapping', 'MutableMapping', 'DefaultDict', 'OrderedDict', 'ChainMap', 'defaultdict')
-CONVERSIONS = {'str', 'int', 'bytes', 'bytearray', 'bytes_to_str', 'to_unicode', 'to_native_str', 'force_str',
-               'ensure_bytes', 'ensure_str', 'encode', 'decode', 'lower', 'upper', 'strip'}
 
 
 def map_head(node):
@@ -120,23 +118,19 @@ def module_nodes(body):
         stack.extend(reversed(list(ast.iter_child_nodes(node))))
 
 
-def plain_conversion(call, resolver):
-    func = call.func
-    name = None
-    if isinstance(func, ast.Name):
-        name = func.id
-    elif isinstance(func, ast.Attribute):
-        name = func.attr
-        resolved = resolver.resolve_dotted(func)
-        if resolved and resolved.rsplit('.', 1)[-1] in CONVERSIONS:
-            return True
-    if name in CONVERSIONS:
-        return True
-    return False
+def one_source(node, sources):
+    """Names of parameters or locals the expression is built of; None when two of them are mixed."""
+    found = set()
+    for one in ast.walk(node):
+        if isinstance(one, ast.Name) and one.id in sources:
+            found.add(one.id)
+    if len(found) != 1:
+        return None
+    return found.pop()
 
 
 def key_ok(node, params, locals_map, resolver, seen=frozenset()):
-    """A key is a parameter, or read from the kept object, through one local name or one plain conversion call."""
+    """A key is a parameter, or read from the kept object; a call may pass one source through, never join several."""
     if node is None:
         return False
     if isinstance(node, ast.Name):
@@ -150,10 +144,13 @@ def key_ok(node, params, locals_map, resolver, seen=frozenset()):
     if isinstance(node, ast.Call):
         func = node.func
         if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in params:
-            return True
-        if plain_conversion(node, resolver):
-            return any(key_ok(one, params, locals_map, resolver, seen) for one in node.args)
-        return False
+            return True  # read off the kept object, e.g. key.get_id()
+        sources = set(params) | set(locals_map)
+        inner = one_source(node, sources)
+        if inner is None:
+            return False
+        probe = ast.Name(id=inner, lineno=node.lineno, col_offset=node.col_offset)
+        return key_ok(probe, params, locals_map, resolver, seen | {inner})
     if isinstance(node, ast.BoolOp):
         return any(key_ok(one, params, locals_map, resolver, seen) for one in node.values)
     if isinstance(node, ast.BinOp):
@@ -198,24 +195,14 @@ def reads_attribute(nodes, name):
     return False
 
 
-def call_class(node, params, locals_map, resolver, class_names, seen=frozenset()):
-    """Whether a value expression calls a class or a class given as a parameter."""
-    if not isinstance(node, ast.Call):
-        return False
-    func = node.func
-    if isinstance(func, ast.Name):
-        if func.id in params:
-            return True
-        if func.id in locals_map and func.id not in seen:
-            if any(call_class(value, params, locals_map, resolver, class_names, seen | {func.id})
-                   for value in locals_map[func.id]):
-                return True
-        resolved = resolver.resolve_name(func.id)
-        return bool(resolved and (resolved in class_names or last_name(func)[:1].isupper()))
-    if isinstance(func, ast.Attribute):
-        resolved = resolver.resolve_dotted(func)
-        return bool((resolved and resolved in class_names) or last_name(func)[:1].isupper())
-    return False
+def indexing_protocol(method):
+    """The language's own container protocol: __getitem__, __setitem__ and their kin."""
+    return method.name.startswith('__') and method.name.endswith('__')
+
+
+def embeds_self(node):
+    """Whether a created entry is handed the maker: self (or cls) goes inside it — a node of its own tree."""
+    return any(isinstance(one, ast.Name) and one.id in ('self', 'cls') for one in ast.walk(node))
 
 
 def return_gives(value, field, params, locals_map, resolver):
@@ -249,13 +236,26 @@ class Sign:
     """The Registry sign of Python."""
 
     def __init__(self):
-        self.found = []  # (name, file, line, parts)
+        self.found = []  # (name, file, line, parts, structural, type names)
         self.type_params = set()
+        self.classes_all = set()
+        self.modules_all = set()
 
     def read(self, reader, tree, module, rel, resolver):
+        self.modules_all.add(module)
+        self.classes_all.update(full for _, full in reader.classes)
         self.type_params = self.find_type_params(tree, module, resolver)
         self.read_classes(reader, tree, module, rel, resolver)
         self.read_module(tree, module, rel, resolver)
+
+    def name_shown(self, name):
+        """A type that resolves into a module of the project but names no class there is a hidden alias, no proof."""
+        if not name:
+            return False
+        if name in self.classes_all:
+            return True
+        head = name.rsplit('.', 1)[0]
+        return head not in self.modules_all
 
     def find_type_params(self, tree, module, resolver):
         found = set()
@@ -316,36 +316,57 @@ class Sign:
         return candidates
 
     def value_ok(self, node, params, locals_map, method_nodes, method_annotation, field_candidates,
-                 resolver, class_names, seen=frozenset()):
-        """Whether a value expression proves an object or a function is kept."""
+                 resolver, class_names, seen=frozenset(), declared=()):
+        """What proves the kept thing an object: (True from a hand, the type names that vouch for it)."""
         if isinstance(node, ast.Name):
             name = node.id
             if name in params:
-                if self.annotation_value(method_annotation.get(name), resolver):
-                    return True
-                if any(self.object_type(one) for one in field_candidates):
-                    return True
+                structural = False
+                names = set()
+                found = self.annotation_value(method_annotation.get(name), resolver)
+                if found:
+                    names.add(found)
+                for candidate in field_candidates:
+                    if self.object_type(candidate):
+                        names.add(candidate)
                 if reads_attribute(method_nodes, name):
-                    return True
+                    structural = True
                 if checks_isinstance(method_nodes, name, resolver, class_names):
-                    return True
-                return False
+                    structural = True
+                return structural, names
             if name in locals_map and name not in seen:
-                return any(self.value_ok(value, params, locals_map, method_nodes, method_annotation,
-                                         field_candidates, resolver, class_names, seen | {name})
-                           for value in locals_map[name])
-            return False
+                merge = (False, set())
+                for value in locals_map[name]:
+                    inner = self.value_ok(value, params, locals_map, method_nodes, method_annotation,
+                                         field_candidates, resolver, class_names, seen | {name}, declared)
+                    merge = (merge[0] or inner[0], merge[1] | inner[1])
+                return merge
+            return False, set()
         if isinstance(node, ast.Call):
-            return call_class(node, params, locals_map, resolver, class_names)
+            func = node.func
+            if isinstance(func, ast.Name) and func.id in params \
+                    or isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in params:
+                return True, set()  # a factory handed in as a parameter gives an object from outside
+            if embeds_self(node):
+                return False, set()  # the entry is made a part of the maker itself, nothing is kept from outside
+            # the class builds the entry itself: only a map that says its kind by annotation keeps objects here
+            return False, {one for one in declared if self.object_type(one)}
         if isinstance(node, ast.IfExp):
-            return (self.value_ok(node.body, params, locals_map, method_nodes, method_annotation,
-                                  field_candidates, resolver, class_names, seen)
-                    or self.value_ok(node.orelse, params, locals_map, method_nodes, method_annotation,
-                                     field_candidates, resolver, class_names, seen))
+            left = self.value_ok(node.body, params, locals_map, method_nodes, method_annotation,
+                                 field_candidates, resolver, class_names, seen, declared)
+            right = self.value_ok(node.orelse, params, locals_map, method_nodes, method_annotation,
+                                  field_candidates, resolver, class_names, seen, declared)
+            return left[0] or right[0], left[1] | right[1]
         if isinstance(node, ast.BoolOp):
-            return any(self.value_ok(one, params, locals_map, method_nodes, method_annotation,
-                                     field_candidates, resolver, class_names, seen) for one in node.values)
-        return False
+            structural = False
+            names = set()
+            for one in node.values:
+                inner = self.value_ok(one, params, locals_map, method_nodes, method_annotation,
+                                      field_candidates, resolver, class_names, seen, declared)
+                structural = structural or inner[0]
+                names = names | inner[1]
+            return structural, names
+        return False, set()
 
     def read_classes(self, reader, tree, module, rel, resolver):
         class_names = {full for _, full in reader.classes}
@@ -424,7 +445,7 @@ class Sign:
                                         map_fields.add(field)
                                         touched.add(field)
                                     key, value = target.slice, one.value
-                                    if key_ok(key, params, locals_map, resolver):
+                                    if key_ok(key, params, locals_map, resolver) and not indexing_protocol(method):
                                         puts.append((field, key, value, method, one.lineno))
                             elif isinstance(target, ast.Attribute) and own_property(target):
                                 touched.add(own_property(target))
@@ -454,13 +475,13 @@ class Sign:
                                 map_fields.add(prop)
                             if one.func.attr == 'setdefault' and len(one.args) >= 2:
                                 key, value = one.args[0], one.args[1]
-                                if key_ok(key, params, locals_map, resolver):
+                                if key_ok(key, params, locals_map, resolver) and not indexing_protocol(method):
                                     puts.append((prop, key, value, method, one.lineno))
                             if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
                                 touched.add(prop)
                         elif map_class and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' \
                                 and one.func.attr == 'setdefault' and len(one.args) >= 2:
-                            if key_ok(one.args[0], params, locals_map, resolver):
+                            if key_ok(one.args[0], params, locals_map, resolver) and not indexing_protocol(method):
                                 puts.append((None, one.args[0], one.args[1], method, one.lineno))
                     elif isinstance(one, ast.Return) and one.value is not None:
                         for field in (map_fields | {None} if map_class else map_fields):
@@ -483,18 +504,25 @@ class Sign:
                 locals_map = local_assignments(put_method)
                 method_nodes = list(nodes_of(put_method.body))
                 candidates = self.field_candidates(field, reader, full, field_notes, resolver) if field is not None else []
+                declared = []
+                if field is not None:
+                    for note in field_notes.get(field, []):
+                        found = map_value_annotation(note, resolver)
+                        if found:
+                            declared.append(found)
                 if field is not None:
                     # the value annotation of the map itself may prove the kept thing
                     info = reader.class_fields.get(full, {}).get(field)
                     if info and info[2] and info[1] and field not in bad_fields:
                         candidates.append(info[1])
-                if not self.value_ok(value, params, locals_map, method_nodes, param_notes, candidates,
-                                     resolver, class_names):
+                structural, names = self.value_ok(value, params, locals_map, method_nodes, param_notes,
+                                                  candidates, resolver, class_names, declared=declared)
+                if not (structural or names):
                     continue
                 for give_field, give_method, line in gives:
                     if give_field != field or give_method is put_method:
                         continue
-                    self.found.append((full, rel, line, {full}))
+                    self.found.append((full, rel, line, {full}, structural, names))
 
     def read_module(self, tree, module, rel, resolver):
         dicts = set()
@@ -609,13 +637,14 @@ class Sign:
                     candidates.append(found)
             params = set(param_annotations(function))
             method_nodes = list(nodes_of(function.body))
-            if not self.value_ok(value, params, locals_map, method_nodes, annotations, candidates,
-                                 resolver, set()):
+            structural, names = self.value_ok(value, params, locals_map, method_nodes, annotations, candidates,
+                                              resolver, set(), declared=candidates)
+            if not (structural or names):
                 if decorator or put_func.name in decorator_names:
-                    candidates.append('types.FunctionType')
+                    names = {'types.FunctionType'}
                 else:
                     continue
-            if self.type_candidates(candidates) is None:
+            if not any(self.type_candidates([one]) for one in sorted(names)):
                 continue
             for give_dict, give_key, give_func, line in gives:
                 if give_dict != dict_name or give_func is put_func:
@@ -623,13 +652,18 @@ class Sign:
                 parts = {module + '.' + put_func.name if module else put_func.name,
                          module + '.' + give_func.name if module else give_func.name}
                 name = module + '.' + dict_name if module else dict_name
-                self.found.append((name, rel, line, parts))
+                handed = structural or decorator or put_func.name in decorator_names
+                self.found.append((name, rel, line, parts, handed, names))
 
     def join(self, records, types):
+        self.modules_all.update(one['name'] for one in records if one['kind'] == 'module')
+        self.classes_all.update(types.all)
         seen = set()
-        for name, rel, line, parts in self.found:
+        for name, rel, line, parts, structural, names in self.found:
             if name in seen:
                 continue
+            if not structural and not any(self.name_shown(one) for one in names):
+                continue  # a name that hides a plain alias in the project is no proof of an object
             seen.add(name)
             home = types.all.get(name)
             if home is None:
