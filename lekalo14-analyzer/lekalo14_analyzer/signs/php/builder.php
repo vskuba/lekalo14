@@ -16,38 +16,53 @@ class BuilderSign
             $name = $class->namespacedName->toString();
             $methods = $class->getMethods();
             $fluent = [];
+            $immutable = [];
             foreach ($methods as $method) {
                 $methodName = $method->name->toString();
                 if ($method->isStatic() || str_starts_with($methodName, '__')) {
                     continue;
                 }
                 $stmts = $method->stmts ?? [];
-                $last = $stmts[count($stmts) - 1] ?? null;
-                if (!$last instanceof Node\Stmt\Return_ || $signs->variable($last->expr) !== 'this') {
+                $returns = $finder->findInstanceOf($stmts, Node\Stmt\Return_::class);
+                if (!$returns) {
                     continue;
                 }
                 $allThis = true;
-                foreach ($finder->findInstanceOf($stmts, Node\Stmt\Return_::class) as $return) {
+                foreach ($returns as $return) {
                     if ($signs->variable($return->expr) !== 'this') {
                         $allThis = false;
                         break;
                     }
                 }
-                if (!$allThis) {
+                if ($allThis) {
+                    $set = $this->setFields($method, $signs);
+                    if ($set) {
+                        $fluent[$methodName] = $set;
+                    }
                     continue;
                 }
-                $set = $this->setFields($method, $signs);
-                if ($set) {
-                    $fluent[$methodName] = $set;
+                $cloneSet = $this->cloneSet($method, $signs);
+                if ($cloneSet) {
+                    $fluent[$methodName] = $cloneSet;
+                    continue;
+                }
+                if ($this->returnsNewSelfWithParam($method, $name, $signs)) {
+                    $immutable[$methodName] = true;
                 }
             }
-            if (count($fluent) < 3) {
+            if (count($fluent) < 3 && count($immutable) < 3) {
                 continue;
             }
             $fluentFields = [];
             foreach ($fluent as $set) {
                 foreach ($set as $field) {
                     $fluentFields[$field] = true;
+                }
+            }
+            if (count($fluent) < 3) {
+                // an unchangeable builder hands each new value through its constructor
+                foreach ($class->getProperties() as $property) {
+                    $fluentFields[$property->props[0]->name->toString()] = true;
                 }
             }
             foreach ($methods as $method) {
@@ -184,6 +199,77 @@ class BuilderSign
             }
         }
         return null;
+    }
+
+    /** A method that only gives back a changed clone of itself, setting fields on the clone. */
+    private function cloneSet(Node\Stmt\ClassMethod $method, PhpSigns $signs): ?array
+    {
+        $finder = $signs->finder();
+        $clones = [];
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
+            if ($assign->expr instanceof Node\Expr\Clone_ && $signs->variable($assign->expr->expr) === 'this') {
+                $name = $signs->variable($assign->var);
+                if ($name !== null) {
+                    $clones[$name] = true;
+                }
+            }
+        }
+        if (!$clones) {
+            return null;
+        }
+        $returns = $finder->findInstanceOf($method->stmts ?? [], Node\Stmt\Return_::class);
+        if (!$returns) {
+            return null;
+        }
+        foreach ($returns as $return) {
+            $name = $signs->variable($return->expr);
+            if ($name === null || !isset($clones[$name])) {
+                return null;
+            }
+        }
+        $set = [];
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
+            if ($assign->var instanceof Node\Expr\PropertyFetch && $assign->var->name instanceof Node\Identifier
+                && $signs->variable($assign->var->var) !== null
+                && isset($clones[$signs->variable($assign->var->var)])) {
+                $set[$assign->var->name->toString()] = true;
+            }
+        }
+        return $set ? array_keys($set) : null;
+    }
+
+    /** A method that only gives back a new copy of its own class, carrying a parameter. */
+    private function returnsNewSelfWithParam(Node\Stmt\ClassMethod $method, string $owner, PhpSigns $signs): bool
+    {
+        $returns = $signs->finder()->findInstanceOf($method->stmts ?? [], Node\Stmt\Return_::class);
+        if (!$returns || !$method->params) {
+            return false;
+        }
+        $params = [];
+        foreach ($method->params as $param) {
+            $name = $signs->variable($param->var);
+            if ($name !== null) {
+                $params[$name] = true;
+            }
+        }
+        $carries = false;
+        foreach ($returns as $return) {
+            $expr = $return->expr;
+            if (!$expr instanceof Node\Expr\New_ || !$expr->class instanceof Node\Name) {
+                return false;
+            }
+            $raw = strtolower(ltrim($expr->class->toString(), '\\'));
+            if (!in_array($raw, ['self', 'static', $owner, strtolower($owner)], true)) {
+                return false;
+            }
+            foreach ($signs->finder()->findInstanceOf($expr, Node\Expr\Variable::class) as $var) {
+                $name = $signs->variable($var);
+                if ($name !== null && isset($params[$name])) {
+                    $carries = true;
+                }
+            }
+        }
+        return $carries;
     }
 
     private function isAnother(Node\Expr\New_ $new, string $owner): bool

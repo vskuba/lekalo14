@@ -189,3 +189,25 @@ class First extends Task { protected function step(): void { echo 'first'; } }
 class Second extends Task { protected function step(): void { echo 'second'; } }
 '''
     assert found(tmp_path / 'uncalled', {'task.php': uncalled}) == []
+
+
+def test_one_find_per_parent_for_the_method_calling_the_most_steps(tmp_path):
+    """A parent with two calling methods gives one find, for the method calling the most steps."""
+    text = '''<?php
+namespace App;
+abstract class Task {
+    public function small(): void { $this->stepOne(); }
+    public function big(): void { $this->stepOne(); $this->stepTwo(); }
+    abstract protected function stepOne(): void;
+    abstract protected function stepTwo(): void;
+}
+class First extends Task {
+    protected function stepOne(): void { echo 'one'; }
+    protected function stepTwo(): void { echo 'two'; }
+}
+class Second extends Task {
+    protected function stepOne(): void { echo 'one'; }
+    protected function stepTwo(): void { echo 'two'; }
+}
+'''
+    assert found(tmp_path, {'task.php': text}) == [('App.Task::big', ['First', 'Second', 'Task'], 5)]

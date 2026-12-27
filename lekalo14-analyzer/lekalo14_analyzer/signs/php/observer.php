@@ -33,8 +33,8 @@ class ObserverSign
             }
             $puts = [];
             foreach ($methods as $method) {
-                if (!$method->params) {
-                    continue;
+                if (!$method->params || strtolower($method->name->toString()) === '__construct') {
+                    continue; // subscribers given once by the constructor are not added by a method
                 }
                 $methodName = $method->name->toString();
                 $types = $paramTypes[$methodName];
@@ -74,16 +74,42 @@ class ObserverSign
             if (!$puts) {
                 continue;
             }
+            // A kept field that some method reads (a used answer or a property) is read, not notified.
+            $readFields = [];
             foreach ($methods as $method) {
                 $copies = $this->fieldCopies($method, $signs);
                 foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Stmt\Foreach_::class) as $loop) {
                     $field = $this->loopField($loop->expr, $signs, $copies);
-                    if ($field === null || !isset($puts[$field])) {
+                    if ($field !== null && isset($puts[$field])) {
+                        $part = $signs->variable($loop->valueVar);
+                        if ($part !== null && !$this->onlyNotifies($loop, $part, $signs)) {
+                            $readFields[$field] = true;
+                        }
+                    }
+                }
+                $direct = [];
+                $this->scanNodes($method->stmts ?? [], function (Node $node) use (&$direct): void {
+                    if ($node instanceof Node\Stmt\Expression) {
+                        $direct[spl_object_id($node->expr)] = true;
+                    }
+                });
+                foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\MethodCall::class) as $call) {
+                    $field = $this->fieldOfReceiver($call, $signs);
+                    if ($field !== null && isset($puts[$field]) && !isset($direct[spl_object_id($call)])) {
+                        $readFields[$field] = true;
+                    }
+                }
+            }
+            foreach ($methods as $method) {
+                $copies = $this->fieldCopies($method, $signs);
+                foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Stmt\Foreach_::class) as $loop) {
+                    $field = $this->loopField($loop->expr, $signs, $copies);
+                    if ($field === null || !isset($puts[$field]) || isset($readFields[$field])) {
                         continue;
                     }
                     $part = $signs->variable($loop->valueVar);
-                    if ($part === null) {
-                        continue;
+                    if ($part === null || $this->builtForLoop($method, $loop, $part, $signs)) {
+                        continue; // an object built here and handed on is a build, not a notice
                     }
                     $found = $this->observerCall($loop->stmts, $part, $signs);
                     if ($found === null) {
@@ -139,6 +165,92 @@ class ObserverSign
             $records[$byName[$owner]]['groups'][] = ['kind' => 'observer', 'name' => strtr($owner, '\\', '.'),
                 'file' => $file, 'line' => $line, 'parts' => $parts];
         }
+    }
+
+    /** A loop over a kept field that only calls each one as a statement of its own. */
+    private function onlyNotifies(Node\Stmt\Foreach_ $loop, string $part, PhpSigns $signs): bool
+    {
+        $receivers = $uses = $direct = $calls = [];
+        $this->scanNodes($loop->stmts, function (Node $node) use ($part, $signs, &$receivers, &$uses, &$direct, &$calls): void {
+            if ($node instanceof Node\Stmt\Expression) {
+                $direct[spl_object_id($node->expr)] = true;
+            }
+            if (($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall)
+                && $signs->variable($node->var) === $part) {
+                $receivers[spl_object_id($node->var)] = true;
+                $calls[spl_object_id($node)] = true;
+            } elseif ($node instanceof Node\Expr\FuncCall && $signs->variable($node->name ?? null) === $part) {
+                $receivers[spl_object_id($node->name)] = true;
+                $calls[spl_object_id($node)] = true;
+            }
+            if ($node instanceof Node\Expr\Variable && $signs->variable($node) === $part) {
+                $uses[spl_object_id($node)] = true;
+            }
+        });
+        foreach (array_keys($calls) as $id) {
+            if (!isset($direct[$id])) {
+                return false; // the answer is used, not thrown away
+            }
+        }
+        return count($uses) === count($receivers);
+    }
+
+    /** The own field a call goes on, when it goes on a kept field directly. */
+    private function fieldOfReceiver(Node\Expr\MethodCall $call, PhpSigns $signs): ?string
+    {
+        if ($call->var instanceof Node\Expr\PropertyFetch && $signs->variable($call->var->var) === 'this'
+            && $call->var->name instanceof Node\Identifier) {
+            return $call->var->name->toString();
+        }
+        return null;
+    }
+
+    /** A local made in the method, handed to the kept ones in the loop and used after it. */
+    private function builtForLoop(Node\Stmt\ClassMethod $method, Node\Stmt\Foreach_ $loop, string $part,
+        PhpSigns $signs): bool
+    {
+        $made = [];
+        $this->scanNodes($method->stmts ?? [], function (Node $node) use ($signs, $loop, &$made): void {
+            if ($node instanceof Node\Expr\Assign && $node->expr instanceof Node\Expr\New_
+                && $node->getStartLine() < $loop->getStartLine()) {
+                $name = $signs->variable($node->var);
+                if ($name !== null) {
+                    $made[$name] = true;
+                }
+            }
+        });
+        if (!$made) {
+            return false;
+        }
+        $handed = [];
+        $this->scanNodes($loop->stmts, function (Node $node) use ($part, $signs, $made, &$handed): void {
+            $isPart = ($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall)
+                && $signs->variable($node->var) === $part;
+            $isPart = $isPart || ($node instanceof Node\Expr\FuncCall && $signs->variable($node->name ?? null) === $part);
+            if (!$isPart) {
+                return;
+            }
+            foreach ($node->args as $arg) {
+                $name = $signs->variable($arg->value);
+                if ($name !== null && isset($made[$name])) {
+                    $handed[$name] = true;
+                }
+            }
+        });
+        if (!$handed) {
+            return false;
+        }
+        $used = false;
+        $this->scanNodes($method->stmts ?? [], function (Node $node) use ($signs, $loop, $handed, &$used): void {
+            if ($used || !$node instanceof Node\Expr\Variable || $node->getStartLine() <= $loop->getEndLine()) {
+                return;
+            }
+            $name = $signs->variable($node);
+            if ($name !== null && isset($handed[$name])) {
+                $used = true;
+            }
+        });
+        return $used;
     }
 
     /** The classes that implement a type of this project. */

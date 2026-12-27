@@ -186,7 +186,8 @@ class SideEffect implements Notifier {
     public function send($x) { $this->client->send($x); }
 }
 '''
-    assert found(tmp_path / 'bare', {'notifier.php': bare}) == []
+    # a method that returns nothing hands its work over by the bare call
+    assert found(tmp_path / 'bare', {'notifier.php': bare}) == [('App.Notifier', ['SideEffect'], 8)]
 
 
 def test_a_foreign_class_not_imported_is_not_adapter(tmp_path):
@@ -216,3 +217,19 @@ class Plain {
 }
 '''
     assert found(tmp_path, {'plain.php': text}) == []
+
+
+def test_a_wrapper_of_an_interface_it_implements_is_not_adapter(tmp_path):
+    """A kept object of an interface the class itself implements is a decorator, not a foreign object."""
+    text = '''<?php
+namespace App;
+use Library\\Translator;
+interface Translator { public function trans($message); }
+interface Bag extends Translator { public function trans($message); }
+class Wrapper implements Bag {
+    private Translator $translator;
+    public function __construct(Translator $translator) { $this->translator = $translator; }
+    public function trans($message) { return $this->translator->trans($message); }
+}
+'''
+    assert found(tmp_path, {'wrapper.php': text}) == []

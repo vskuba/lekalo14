@@ -165,3 +165,54 @@ class Deferred {
 }
 '''
     assert found(tmp_path, {'jobs.php': text}) == []
+
+
+def test_kept_objects_that_are_read_are_not_observers(tmp_path):
+    """A collector that reads its kept clients is not a subject notifying them."""
+    text = '''<?php
+namespace App;
+class Client { public function getCalls(): array { return []; } public function clearCalls(): void {} }
+class Collector {
+    /** @var Client[] */
+    private array $clients = [];
+    public function add(Client $client): void { $this->clients[] = $client; }
+    public function reset(): void { foreach ($this->clients as $client) { $client->clearCalls(); } }
+    public function collect(): void {
+        foreach ($this->clients as $client) { $this->data[] = $client->getCalls(); }
+    }
+}
+'''
+    assert found(tmp_path, {'collector.php': text}) == []
+
+
+def test_subscribers_given_only_by_the_constructor_are_not_observers(tmp_path):
+    """Extensions that only the constructor puts in are not added by a method."""
+    text = '''<?php
+namespace App;
+interface Extension { public function build($builder); }
+class Wrapper {
+    /** @var Extension[] */
+    private array $extensions = [];
+    public function __construct(array $extensions) { foreach ($extensions as $extension) { $this->extensions[] = $extension; } }
+    public function build($builder): void { foreach ($this->extensions as $extension) { $extension->build($builder); } }
+}
+'''
+    assert found(tmp_path, {'wrapper.php': text}) == []
+
+
+def test_an_object_built_and_handed_on_is_not_a_notice(tmp_path):
+    """Closures that fill a new object made in the method build, they are not notified."""
+    text = '''<?php
+namespace App;
+class Builder {
+    /** @var callable[] */
+    private array $handlers = [];
+    public function add(callable $handler): void { $this->handlers[] = $handler; }
+    public function resolve($value) {
+        $resolver = new self();
+        foreach ($this->handlers as $handler) { $handler($resolver); }
+        return $resolver->resolve($value);
+    }
+}
+'''
+    assert found(tmp_path, {'builder.php': text}) == []

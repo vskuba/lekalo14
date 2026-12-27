@@ -52,7 +52,8 @@ class AdapterSign
                 if ($method->isStatic() || in_array($method->name->toString(), ['__construct', '__destruct'], true)) {
                     continue;
                 }
-                $methods[$method->name->toString()] = ['used' => $this->usedCalls($method, $signs, $objectFields)];
+                $methods[$method->name->toString()] = $this->methodFacts($method, $signs, $names, $space,
+                    $objectFields);
             }
             $ext = $class->extends instanceof Node\Name ? [$class->extends->toString()] : [];
             $impl = [];
@@ -99,24 +100,27 @@ class AdapterSign
                     $parents[$parent] = true;
                 }
             }
+            if ($this->isOwnParent($kept['type'], $fact, $records, $byName)) {
+                continue; // the kept object is of an interface or parent the class itself has
+            }
             foreach (array_keys($parents) as $parent) {
                 $contract = $this->contract($parent, $records, $byName);
-                if (!$contract) {
+                $written = array_values(array_intersect($contract, array_keys($fact['methods'])));
+                if (!$written) {
                     continue;
                 }
-                $delegated = [];
-                foreach ($contract as $method) {
-                    $used = $fact['methods'][$method]['used'][$adaptee] ?? null;
-                    if ($used !== null) {
-                        $delegated[$method] = $used;
+                $hands = [];
+                foreach ($written as $method) {
+                    $line = $this->handOverLine($fact['methods'][$method], $adaptee);
+                    if ($line !== null) {
+                        $hands[$method] = $line;
                     }
                 }
-                $needed = count($contract) === 1 ? 1 : 2;
-                if (count($delegated) < $needed) {
-                    continue;
+                if (!$hands || 2 * count($hands) <= count($written)) {
+                    continue; // at least one, and more than half of the written contract hands over
                 }
                 $this->adapters[$parent][] = ['name' => $name, 'file' => $fact['file'],
-                    'line' => min($delegated)];
+                    'line' => min($hands)];
             }
         }
         foreach ($this->adapters as $parent => $list) {
@@ -164,51 +168,208 @@ class AdapterSign
         return array_keys($methods);
     }
 
-    /** The first used call on each kept object field in a method. */
-    private function usedCalls(Node\Stmt\ClassMethod $method, PhpSigns $signs, array $fields): array
+    /** A method's facts for the adapter check: parameters, kept-field calls and answers. */
+    private function methodFacts(Node\Stmt\ClassMethod $method, PhpSigns $signs, array $names, string $space,
+        array $fields): array
     {
+        $params = array_keys($signs->parameterTypes($method, $names, $space));
+        $paramSet = array_flip($params);
+        $fact = ['params' => $params, 'calls' => [], 'returns' => [], 'locals' => [], 'assigns' => []];
         if (!$fields) {
-            return [];
+            return $fact;
         }
         $fieldSet = array_flip($fields);
-        $aliases = [];
-        $this->scanNodes($method->stmts ?? [], function (Node $node) use ($signs, $fieldSet, &$aliases): void {
+        $aliases = $locals = [];
+        $this->scanNodes($method->stmts ?? [], function (Node $node) use ($signs, $fieldSet, $paramSet, &$aliases, &$locals): void {
+            if (!$node instanceof Node\Expr\Assign) {
+                return;
+            }
+            $var = $signs->variable($node->var);
+            if ($var === null) {
+                return;
+            }
+            $field = $signs->propertyIn($node->expr);
+            if ($field !== null && isset($fieldSet[$field])) {
+                $aliases[$var] = $field;
+            } else {
+                unset($aliases[$var]);
+            }
+            $param = $this->paramOf($node->expr, $paramSet, $signs, $locals);
+            if ($param !== null) {
+                $locals[$var] = $param;
+            } else {
+                unset($locals[$var]);
+            }
+        });
+        $fact['locals'] = $locals;
+        $this->scanNodes($method->stmts ?? [], function (Node $node) use ($signs, $fieldSet, $aliases, &$fact): void {
+            if ($node instanceof Node\Stmt\Return_) {
+                if ($node->expr !== null) {
+                    $fact['returns'][] = $node;
+                }
+                return;
+            }
             if ($node instanceof Node\Expr\Assign) {
                 $var = $signs->variable($node->var);
                 if ($var !== null) {
-                    $field = $signs->propertyIn($node->expr);
-                    if ($field !== null && isset($fieldSet[$field])) {
-                        $aliases[$var] = $field;
-                    } else {
-                        unset($aliases[$var]);
-                    }
+                    $fact['assigns'][$var] = $node->expr;
                 }
+                return;
             }
-        });
-        $calls = $direct = [];
-        $this->scanNodes($method->stmts ?? [], function (Node $node) use ($signs, $fieldSet, $aliases, &$calls, &$direct): void {
-            if ($node instanceof Node\Stmt\Expression) {
-                $field = $this->callField($node->expr, $signs, $fieldSet, $aliases);
-                if ($field !== null) {
-                    $direct[spl_object_id($node->expr)] = true;
-                }
-            } elseif ($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall) {
+            if ($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall) {
                 $field = $this->callField($node, $signs, $fieldSet, $aliases);
                 if ($field !== null) {
-                    $calls[] = [$node, $field];
+                    $fact['calls'][] = ['field' => $field, 'line' => $node->getStartLine(), 'node' => $node];
                 }
             }
         });
-        $used = [];
-        foreach ($calls as [$call, $field]) {
-            if (!isset($direct[spl_object_id($call)])) {
-                $line = $call->getStartLine();
-                if (!isset($used[$field]) || $line < $used[$field]) {
-                    $used[$field] = $line;
+        return $fact;
+    }
+
+    /** The parameter a value comes from, through one plain conversion or local name, or null. */
+    private function paramOf(Node $expr, array $paramSet, PhpSigns $signs, array $locals): ?string
+    {
+        if ($expr instanceof Node\Expr\Variable) {
+            $name = $signs->variable($expr);
+            if ($name !== null && isset($paramSet[$name])) {
+                return $name;
+            }
+            return $name !== null ? ($locals[$name] ?? null) : null;
+        }
+        if ($expr instanceof Node\Expr\Cast) {
+            return $this->paramOf($expr->expr, $paramSet, $signs, $locals);
+        }
+        if ($expr instanceof Node\Expr\FuncCall && count($expr->args) === 1) {
+            return isset($expr->args[0]->value) ? $this->paramOf($expr->args[0]->value, $paramSet, $signs, $locals) : null;
+        }
+        if ($expr instanceof Node\Expr\Array_) {
+            foreach ($expr->items as $item) {
+                if ($item !== null && ($param = $this->paramOf($item->value, $paramSet, $signs, $locals)) !== null) {
+                    return $param;
                 }
             }
         }
-        return $used;
+        if ($expr instanceof Node\Expr\BinaryOp) {
+            return $this->paramOf($expr->left, $paramSet, $signs, $locals)
+                ?? $this->paramOf($expr->right, $paramSet, $signs, $locals);
+        }
+        return null;
+    }
+
+    /** The line of the first call on the kept field that hands the method's work over, or null. */
+    private function handOverLine(array $fact, string $field): ?int
+    {
+        $paramSet = array_flip($fact['params']);
+        foreach ($fact['calls'] as $call) {
+            if ($call['field'] !== $field) {
+                continue;
+            }
+            $passed = !$fact['params'] || $this->callTakesParam($call['node'], $paramSet, $fact['locals']);
+            if ($passed && $this->answerReturned($fact, $call['node'])) {
+                return $call['line'];
+            }
+        }
+        return null;
+    }
+
+    private function callTakesParam(Node\Expr\MethodCall|Node\Expr\NullsafeMethodCall $call, array $paramSet,
+        array $locals): bool
+    {
+        foreach ($call->args as $arg) {
+            if (isset($arg->value) && $this->valueTakesParam($arg->value, $paramSet, $locals)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a value is a parameter, through one conversion, an array or a local name. */
+    private function valueTakesParam(Node $expr, array $paramSet, array $locals): bool
+    {
+        if ($expr instanceof Node\Expr\Variable) {
+            $name = $expr->name;
+            return isset($paramSet[$name]) || isset($locals[$name]);
+        }
+        if ($expr instanceof Node\Expr\Cast) {
+            return $this->valueTakesParam($expr->expr, $paramSet, $locals);
+        }
+        if ($expr instanceof Node\Expr\FuncCall && count($expr->args) === 1) {
+            return isset($expr->args[0]->value) && $this->valueTakesParam($expr->args[0]->value, $paramSet, $locals);
+        }
+        if ($expr instanceof Node\Expr\Array_) {
+            foreach ($expr->items as $item) {
+                if ($item !== null && $this->valueTakesParam($item->value, $paramSet, $locals)) {
+                    return true;
+                }
+            }
+        }
+        if ($expr instanceof Node\Expr\BinaryOp) {
+            return $this->valueTakesParam($expr->left, $paramSet, $locals)
+                || $this->valueTakesParam($expr->right, $paramSet, $locals);
+        }
+        return false;
+    }
+
+    /** Whether a call's answer is returned, also converted, or the method returns nothing. */
+    private function answerReturned(array $fact, Node $call): bool
+    {
+        if (!$fact['returns']) {
+            return true; // a void method gives nothing back
+        }
+        $finder = new \PhpParser\NodeFinder();
+        foreach ($fact['returns'] as $return) {
+            if ($return->expr === null) {
+                continue;
+            }
+            foreach (array_merge($finder->findInstanceOf($return->expr, Node\Expr\MethodCall::class),
+                $finder->findInstanceOf($return->expr, Node\Expr\NullsafeMethodCall::class)) as $one) {
+                if ($one === $call) {
+                    return true;
+                }
+            }
+            if ($this->localAnswer($return->expr, $fact['assigns'], $call)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a returned value is a local holding the call, also through one conversion. */
+    private function localAnswer(Node $expr, array $assigns, Node $call): bool
+    {
+        if ($expr instanceof Node\Expr\Variable) {
+            return ($assigns[$expr->name] ?? null) === $call;
+        }
+        if ($expr instanceof Node\Expr\Cast) {
+            return $this->localAnswer($expr->expr, $assigns, $call);
+        }
+        if ($expr instanceof Node\Expr\FuncCall && count($expr->args) === 1) {
+            return isset($expr->args[0]->value) && $this->localAnswer($expr->args[0]->value, $assigns, $call);
+        }
+        return false;
+    }
+
+    /** Whether the kept type is an interface or a parent the class itself has. */
+    private function isOwnParent(string $type, array $fact, array $records, array $byName): bool
+    {
+        $want = strtolower(ltrim($type, '\\'));
+        $queue = [...$fact['ext'], ...$fact['impl']];
+        $seen = [];
+        while ($queue) {
+            $name = array_pop($queue);
+            if (isset($seen[strtolower($name)])) {
+                continue;
+            }
+            $seen[strtolower($name)] = true;
+            if (strtolower(ltrim($name, '\\')) === $want) {
+                return true;
+            }
+            if (isset($byName[$name])) {
+                $queue = [...$queue, ...($records[$byName[$name]]['ext'] ?? []),
+                    ...($records[$byName[$name]]['impl'] ?? [])];
+            }
+        }
+        return false;
     }
 
     private function callField(Node $call, PhpSigns $signs, array $fieldSet, array $aliases): ?string

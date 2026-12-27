@@ -150,7 +150,8 @@ class Cache {
     public function get(string $id) { return $this->items[$id] ?? null; }
 }
 '''
-    assert found(tmp_path / 'literal', {'cache.php': noPut}) == []
+    # a value made by the putting method is an object too, so this one is a registry
+    assert found(tmp_path / 'literal', {'cache.php': noPut}) == [('App.Cache', ['Cache'], 8)]
     lists = '''<?php
 namespace App;
 class Item {}
@@ -187,3 +188,94 @@ class Store {
 }
 '''
     assert found(tmp_path, {'store.php': text}) == []
+
+
+def test_an_int_key_is_a_position_not_a_name(tmp_path):
+    """A list given back by an int offset is a list, not a registry."""
+    text = '''<?php
+namespace App;
+class Item { public function work(): void {} }
+class Store {
+    /** @var array<int, Item> */
+    private array $items = [];
+    public function set(int $offset, Item $item): void { $this->items[$offset] = $item; }
+    public function get(int $offset): Item { return $this->items[$offset]; }
+}
+'''
+    assert found(tmp_path, {'store.php': text}) == []
+
+
+def test_an_object_key_is_no_name(tmp_path):
+    """A fact about a widget, keyed by the widget itself, is no name registry."""
+    text = '''<?php
+namespace App;
+class Widget {}
+class Rect { public function work(): void {} }
+class Tracker {
+    /** @var array<Widget, Rect> */
+    private array $positions = [];
+    public function set(Widget $widget, Rect $rect): void { $this->positions[$widget] = $rect; }
+    public function get(Widget $widget): ?Rect { return $this->positions[$widget] ?? null; }
+}
+'''
+    assert found(tmp_path, {'tracker.php': text}) == []
+
+
+def test_a_value_that_only_holds_values_is_not_kept(tmp_path):
+    """A class with only properties and no method of its own is plain data."""
+    text = '''<?php
+namespace App;
+class Point { public float $x; public float $y; }
+class Store {
+    /** @var array<string, Point> */
+    private array $points = [];
+    public function put(string $id, Point $point): void { $this->points[$id] = $point; }
+    public function get(string $id): Point { return $this->points[$id]; }
+}
+'''
+    assert found(tmp_path, {'store.php': text}) == []
+
+
+def test_a_key_read_from_the_kept_thing_is_registry(tmp_path):
+    """The key may be read from the kept object itself, through a local name."""
+    text = '''<?php
+namespace App;
+class Thing { public function getId(): string { return ''; } }
+class Store {
+    /** @var array<string, Thing> */
+    private array $things = [];
+    public function put(Thing $thing): void { $id = $thing->getId(); $this->things[$id] = $thing; }
+    public function get(string $id): ?Thing { return $this->things[$id] ?? null; }
+}
+'''
+    assert found(tmp_path, {'store.php': text}) == [('App.Store', ['Store'], 8)]
+
+
+def test_a_value_proved_by_reading_it_is_registry(tmp_path):
+    """An untyped value is proved by reading it in the putting method."""
+    text = '''<?php
+namespace App;
+class Action { public function run(): void {} }
+class Store {
+    /** @var array<string, Action> */
+    private array $actions = [];
+    public function put($action): void { $name = $action->getName(); $this->actions[$name] = $action; }
+    public function get(string $name): ?Action { return $this->actions[$name] ?? null; }
+}
+'''
+    assert found(tmp_path, {'store.php': text}) == [('App.Store', ['Store'], 8)]
+
+
+def test_a_value_made_in_the_put_is_registry(tmp_path):
+    """A value made by calling a class is an object, whatever the key says."""
+    text = '''<?php
+namespace App;
+class Handler { public function __construct(public string $name) {} public function run(): void {} }
+class Store {
+    /** @var array<string, Handler> */
+    private array $handlers = [];
+    public function register(string $name): void { $this->handlers[$name] = new Handler($name); }
+    public function get(string $name): ?Handler { return $this->handlers[$name] ?? null; }
+}
+'''
+    assert found(tmp_path, {'store.php': text}) == [('App.Store', ['Store'], 8)]

@@ -57,9 +57,8 @@ class TemplateMethodSign
                     }
                     $step = $call->name->toString();
                     if (isset($abstract[$step])) {
-                        $this->templates[$name][$method->name->toString()] = ['line' => $call->getStartLine(),
+                        $this->templates[$name][$method->name->toString()][] = ['line' => $call->getStartLine(),
                             'step' => $step];
-                        break;
                     }
                 }
             }
@@ -76,6 +75,22 @@ class TemplateMethodSign
         foreach ($this->templates as $parent => $methods) {
             if (!isset($byName[$parent])) {
                 continue;
+            }
+            // one find for a parent: the method calling the most abstract steps, then the first in the file
+            $best = null;
+            foreach ($methods as $method => $calls) {
+                if ($best === null || count($calls) > count($best[1]) || (count($calls) === count($best[1])
+                    && $calls[0]['line'] < $best[1][0]['line'])) {
+                    $best = [$method, $calls];
+                }
+            }
+            if ($best !== null) {
+                [$method, $calls] = $best;
+                $one = $calls[0];
+                $step = $one['step'];
+                $methods = [$method => $one];
+            } else {
+                $methods = [];
             }
             foreach ($methods as $method => $one) {
                 $step = $one['step'];

@@ -7,6 +7,8 @@ class RegistrySign
 {
     /** [owner, file, line, proofs, imports] */
     private array $found = [];
+    /** class => ['methods' => non-ctor methods, 'props' => properties] */
+    private array $shapes = [];
 
     public function read(PhpSigns $signs, array $ast, string $file): void
     {
@@ -16,6 +18,9 @@ class RegistrySign
         foreach ($classes as $class) {
             $name = $class->namespacedName->toString();
             $space = $class->namespacedName->slice(0, -1)?->toString() ?? '';
+            $this->shapes[$name] = ['methods' => count(array_filter($class->getMethods(),
+                    fn ($one) => !in_array($one->name->toString(), ['__construct', '__destruct'], true))),
+                'props' => count($class->getProperties())];
             $maps = [];
             foreach ($signs->fieldsOf($name) as $field => [$base, $item, $coll]) {
                 if ($coll) {
@@ -55,24 +60,37 @@ class RegistrySign
                     if ($field === null || !isset($maps[$field])) {
                         continue;
                     }
-                    $keyName = $signs->variable($assign->var->dim);
-                    $valueName = $signs->variable($assign->expr);
-                    if ($keyName === null || $valueName === null || $keyName === $valueName
-                        || !array_key_exists($keyName, $types[$methodName])
-                        || !array_key_exists($valueName, $types[$methodName])) {
+                    $expr = $assign->expr;
+                    $valueName = $signs->variable($expr);
+                    $valueIsParam = $valueName !== null && array_key_exists($valueName, $types[$methodName]);
+                    $made = $expr instanceof Node\Expr\New_ || $expr instanceof Node\Expr\FuncCall
+                        || $expr instanceof Node\Expr\StaticCall || $expr instanceof Node\Expr\MethodCall;
+                    if (!$valueIsParam && !$made) {
                         continue;
                     }
-                    if (!$this->objectOrFunction($types[$methodName][$valueName])
-                        && !$this->objectOrFunction($maps[$field])) {
+                    if ($assign->var->dim === null
+                        || !$this->keyIsName($assign->var->dim, $valueName, $types[$methodName], $method, $signs)) {
+                        continue;
+                    }
+                    $proof = null;
+                    if ($valueIsParam) {
+                        if ($this->objectOrFunction($types[$methodName][$valueName])) {
+                            $proof = $this->proofName($types[$methodName][$valueName], $name);
+                        } elseif ($this->touchesValue($method, $valueName, $signs)
+                            || $this->instanceofType($method, $valueName, $signs) !== null) {
+                            $proof = $this->instanceofType($method, $valueName, $signs)
+                                ?? ($this->objectOrFunction($maps[$field]) ? $maps[$field] : null);
+                        }
+                    } elseif ($expr instanceof Node\Expr\New_ && $expr->class instanceof Node\Name) {
+                        // the parser already resolved the class name to its full name
+                        $proof = ltrim($expr->class->toString(), '\\');
+                    }
+                    $proof ??= $this->objectOrFunction($maps[$field]) ? $maps[$field] : null;
+                    if ($proof === null) {
                         continue;
                     }
                     $puts[$field][] = $methodName;
-                    if ($this->objectOrFunction($types[$methodName][$valueName])) {
-                        $proofs[$field][] = $this->proofName($types[$methodName][$valueName], $name);
-                    }
-                    if ($this->objectOrFunction($maps[$field])) {
-                        $proofs[$field][] = $this->proofName($maps[$field], $name);
-                    }
+                    $proofs[$field][] = $this->proofName($proof, $name);
                 }
             }
             if (!$puts) {
@@ -117,7 +135,7 @@ class RegistrySign
             $byName[$one['name']] = $i;
         }
         foreach ($this->found as $owner => [$file, $line, $proofs, $imports]) {
-            if (!$this->realProof($proofs, $imports, $byName)) {
+            if (!$this->realProof($proofs, $imports, $byName, $records)) {
                 continue;
             }
             if (isset($byName[$owner])) {
@@ -134,6 +152,88 @@ class RegistrySign
             return null;
         }
         return $signs->propertyIn($var->var);
+    }
+
+    /** A key is a name: a string or untyped parameter, or something read from the kept thing. */
+    private function keyIsName(Node $dim, ?string $valueName, array $types, Node\Stmt\ClassMethod $method,
+        PhpSigns $signs): bool
+    {
+        if ($dim instanceof Node\Expr\Variable) {
+            $name = $signs->variable($dim);
+            if ($name !== null && array_key_exists($name, $types)) {
+                return $this->stringOrUntyped($types[$name]);
+            }
+            if ($name !== null) {
+                foreach ($signs->finder()->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
+                    if ($signs->variable($assign->var) === $name
+                        && $this->nameSource($assign->expr, $valueName, $types, $signs)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        return $this->nameSource($dim, $valueName, $types, $signs);
+    }
+
+    /** A name source: a string or untyped parameter, a read of the kept thing, or one plain conversion of those. */
+    private function nameSource(Node $expr, ?string $valueName, array $types, PhpSigns $signs): bool
+    {
+        if ($expr instanceof Node\Expr\Variable) {
+            $name = $signs->variable($expr);
+            return $name !== null && array_key_exists($name, $types) && $this->stringOrUntyped($types[$name]);
+        }
+        if ($valueName !== null && (($expr instanceof Node\Expr\PropertyFetch || $expr instanceof Node\Expr\MethodCall)
+            && $signs->variable($expr->var) === $valueName)) {
+            return true;
+        }
+        if ($expr instanceof Node\Expr\Cast) {
+            return $this->nameSource($expr->expr, $valueName, $types, $signs);
+        }
+        if ($expr instanceof Node\Expr\FuncCall && count($expr->args) === 1) {
+            return $this->nameSource($expr->args[0]->value, $valueName, $types, $signs);
+        }
+        if ($expr instanceof Node\Expr\BinaryOp) {
+            return $this->nameSource($expr->left, $valueName, $types, $signs)
+                || $this->nameSource($expr->right, $valueName, $types, $signs);
+        }
+        return false;
+    }
+
+    private function stringOrUntyped(?string $type): bool
+    {
+        if ($type === null || $type === '') {
+            return true;
+        }
+        return strtolower(substr(strrchr('\\'.$type, '\\'), 1)) === 'string';
+    }
+
+    /** Whether the putting method reads an attribute of or calls a method of the kept thing. */
+    private function touchesValue(Node\Stmt\ClassMethod $method, string $valueName, PhpSigns $signs): bool
+    {
+        $finder = $signs->finder();
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\PropertyFetch::class) as $fetch) {
+            if ($signs->variable($fetch->var) === $valueName) {
+                return true;
+            }
+        }
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\MethodCall::class) as $call) {
+            if ($signs->variable($call->var) === $valueName) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The class named in an instanceof check of the kept thing, or null. */
+    private function instanceofType(Node\Stmt\ClassMethod $method, string $valueName, PhpSigns $signs): ?string
+    {
+        foreach ($signs->finder()->findInstanceOf($method->stmts ?? [], Node\Expr\Instanceof_::class) as $one) {
+            if ($signs->variable($one->expr) === $valueName && $one->class instanceof Node\Name) {
+                return $one->class->toString();
+            }
+        }
+        return null;
     }
 
     /** The own field an assignment writes, including a list inside it. */
@@ -201,7 +301,7 @@ class RegistrySign
     }
 
     /** A proof is a class of this project, an imported class or a function type, not a template name. */
-    private function realProof(array $proofs, array $imports, array $byName): bool
+    private function realProof(array $proofs, array $imports, array $byName, array $records): bool
     {
         foreach ($proofs as $type) {
             $low = strtolower(ltrim($type, '\\'));
@@ -209,8 +309,25 @@ class RegistrySign
             if (in_array($short, ['callable', 'closure'], true)) {
                 return true;
             }
-            if (isset($byName[$type]) || isset($byName[ltrim($type, '\\')])
-                || in_array($low, $imports, true)) {
+            if (isset($byName[$type]) || isset($byName[ltrim($type, '\\')])) {
+                // a kept class must have work of its own, not only hold values
+                $index = $byName[$type] ?? $byName[ltrim($type, '\\')];
+                if (($records[$index]['kind'] ?? null) === 'interface') {
+                    return true;
+                }
+                $shape = $this->shapes[$type] ?? $this->shapes[ltrim($type, '\\')] ?? null;
+                if ($shape !== null) {
+                    // a class with work of its own, or a bare identity class; not one that only holds values
+                    return $shape['methods'] > 0 || $shape['props'] === 0;
+                }
+                foreach (array_keys($records[$index]['methods'] ?? []) as $methodName) {
+                    if (!in_array($methodName, ['__construct', '__destruct'], true)) {
+                        return true;
+                    }
+                }
+                continue;
+            }
+            if (in_array($low, $imports, true)) {
                 return true;
             }
         }

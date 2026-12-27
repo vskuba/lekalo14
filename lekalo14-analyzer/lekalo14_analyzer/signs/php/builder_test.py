@@ -195,3 +195,36 @@ class Builder {
 }
 '''
     assert found(tmp_path, {'builder.php': text}) == []
+
+
+def test_an_unchangeable_builder_is_builder(tmp_path):
+    """Methods that give back a new copy of the builder carry the value; build makes the product."""
+    text = '''<?php
+namespace App;
+class Product { public function __construct(public $a, public $b, public $c) {} }
+class Builder {
+    private $a; private $b; private $c;
+    public function withA($a): self { return new self($a, $this->b, $this->c); }
+    public function withB($b): self { return new self($this->a, $b, $this->c); }
+    public function withC($c): self { return new self($this->a, $this->b, $c); }
+    public function __construct($a = null, $b = null, $c = null) { $this->a = $a; $this->b = $b; $this->c = $c; }
+    public function build(): Product { return new Product($this->a, $this->b, $this->c); }
+}
+'''
+    assert found(tmp_path, {'builder.php': text}) == [('App.Builder', ['Builder'], 10)]
+
+
+def test_a_clone_builder_is_builder(tmp_path):
+    """Methods that set fields on a clone and give the clone back are fluent."""
+    text = '''<?php
+namespace App;
+class Product { public function __construct(public $a, public $b, public $c) {} }
+class Builder {
+    private $a; private $b; private $c;
+    public function withA($a): self { $copy = clone $this; $copy->a = $a; return $copy; }
+    public function withB($b): self { $copy = clone $this; $copy->b = $b; return $copy; }
+    public function withC($c): self { $copy = clone $this; $copy->c = $c; return $copy; }
+    public function build(): Product { return new Product($this->a, $this->b, $this->c); }
+}
+'''
+    assert found(tmp_path, {'builder.php': text}) == [('App.Builder', ['Builder'], 9)]
