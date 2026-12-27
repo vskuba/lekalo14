@@ -1,0 +1,98 @@
+"use strict";
+// Null Object: a class writes all abstract methods of a contract, each empty or
+// giving a neutral value; a sibling writes the same methods with work.
+const { lineOf, isCall, isMember, walk, keyName } = require("../../js/signs_js.js");
+
+class NullObjectSign {
+  constructor() {
+    this.classes = new Map(); // full => {file, parents, methods: Map name => {neutral, line}}
+  }
+
+  read(signs, file) {
+    for (const info of signs.classes.values()) {
+      if (info.file !== file) continue;
+      const methods = new Map();
+      for (const entry of info.methods.values()) {
+        if (entry.static || !entry.node || !entry.node.body || entry.node.body.type !== "BlockStatement") continue;
+        const neutral = this.neutral(entry.node, signs, file);
+        if (neutral !== null) methods.set(entry.name, { neutral, line: lineOf(entry.node) });
+      }
+      this.classes.set(info.full, {
+        file, parents: [...(info.ext || []), ...(info.impl || [])], methods,
+      });
+    }
+  }
+
+  join(signs) {
+    for (const [full, fact] of this.classes) {
+      if (!fact.methods.size || /[/\\](tests?|specs?)[/\\]/i.test(fact.file) || /\.(spec|test)\.(ts|js|mjs|cjs)$/i.test(fact.file)) continue;
+      for (const parent of fact.parents) {
+        const kind = signs.contractKind(parent);
+        if (kind !== "interface" && kind !== "abstract") continue;
+        const abstract = signs.abstractMethods(parent);
+        if (!abstract.size || !this.allNeutral(fact, abstract)) continue;
+        if (this.inheritsWork(signs, full, parent)) continue;
+        const sibling = [...this.classes.entries()].some(([other, otherFact]) =>
+            other !== full && otherFact.parents.includes(parent) && this.workFor(otherFact, abstract));
+        if (!sibling) continue;
+        const ownerRecord = signs.byName.get(full);
+        if (ownerRecord) signs.addGroup(ownerRecord, "null_object", parent, fact.file, Math.min(...[...fact.methods.values()].filter(m => m.neutral).map(m => m.line)), [parent, full]);
+      }
+    }
+  }
+
+  /** Every abstract method is written, and every written method is neutral. */
+  allNeutral(fact, abstract) {
+    for (const name of abstract) if (!fact.methods.has(name) || !fact.methods.get(name).neutral) return false;
+    for (const [, one] of fact.methods) if (!one.neutral) return false;
+    return true;
+  }
+
+  /** A sibling writes the same abstract methods with work (not neutral). */
+  workFor(other, abstract) {
+    return [...abstract].some(name => other.methods.has(name) && !other.methods.get(name).neutral);
+  }
+
+  /** Whether the parent or an ancestor has a ready method doing something. */
+  inheritsWork(signs, full, parent) {
+    const seen = new Set();
+    const queue = [...signs.above(full), parent];
+    while (queue.length) {
+      const name = queue.shift();
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const info = signs.classes.get(name);
+      if (!info) continue;
+      for (const entry of info.methods.values()) {
+        if (entry.static || !entry.node || !entry.node.body) continue;
+        if (signs.isAbstractEntry(entry)) continue;
+        const neutral = this.neutral(entry.node, signs, name);
+        if (neutral === false) return true;
+      }
+      queue.push(...(info.ext || []), ...(info.impl || []));
+    }
+    return false;
+  }
+
+  /**
+   * true when the method is neutral (empty, or a single neutral return), false when it
+   * does work, null when it cannot be told (nested blocks, more than one statement).
+   */
+  neutral(node, signs, file) {
+    const body = node.body;
+    if (!body || body.type !== "BlockStatement") return null;
+    if (!body.body.length) return true;
+    if (body.body.length !== 1 || body.body[0].type !== "ReturnStatement") return null;
+    const arg = body.body[0].argument;
+    if (!arg) return true; // bare return
+    if (arg.type === "ThisExpression") return true;
+    if (arg.type === "NullLiteral" || arg.type === "BooleanLiteral" && !arg.value ||
+        arg.type === "NumericLiteral" && arg.value === 0 || arg.type === "StringLiteral" && arg.value === "" ||
+        arg.type === "ArrayExpression" && !arg.elements.length || arg.type === "ObjectExpression" && !arg.properties.length)
+      return true;
+    if (arg.type === "Identifier" && arg.name === "undefined") return true;
+    return false;
+  }
+}
+
+module.exports = NullObjectSign;
