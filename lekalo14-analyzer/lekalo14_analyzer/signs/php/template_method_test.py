@@ -27,6 +27,47 @@ def found(tmp_path, files, kind='template_method'):
             for one in json.loads(out.read_text()) for g in one.get('groups', ()) if g['kind'] == kind]
 
 
+def test_getters_over_fields_are_not_a_template_method(tmp_path):
+    """A computed property over getters only reads a field or puts values together: no work in the children."""
+    text = '''<?php
+namespace App;
+abstract class Shape {
+    public function isFirstClassCallable(): bool {
+        $args = $this->getArgs();
+        return count($args) === 1 && $args[0] instanceof Marker;
+    }
+    abstract protected function getArgs(): array;
+}
+class First extends Shape { protected function getArgs(): array { return $this->args; } }
+class Second extends Shape { protected function getArgs(): array { return [$this->first, $this->second]; } }
+'''
+    assert found(tmp_path, {'shape.php': text}) == []
+
+
+def test_one_step_reads_while_another_step_works_in_two_children(tmp_path):
+    """A template method needs at least one step with real work in two or more children."""
+    text = '''<?php
+namespace App;
+abstract class Task {
+    public function run(): void {
+        $this->name();
+        $this->step();
+    }
+    abstract protected function name(): string;
+    abstract protected function step(): void;
+}
+class First extends Task {
+    protected function name(): string { return $this->name; }
+    protected function step(): void { echo 'first'; }
+}
+class Second extends Task {
+    protected function name(): string { return $this->name; }
+    protected function step(): void { echo 'second'; }
+}
+'''
+    assert found(tmp_path, {'task.php': text}) == [('App.Task::run', ['First', 'Second', 'Task'], 5)]
+
+
 def test_a_parent_calls_its_abstract_step_in_two_children(tmp_path):
     """The first call to an abstract step is the line; the parent and its children are the parts."""
     text = '''<?php
@@ -64,6 +105,20 @@ class Second extends BaseTask {}
 '''
     assert found(tmp_path, {'task.php': text}) == [
         ('App.Task::run', ['First', 'Second', 'Task'], 4)]
+
+
+def test_one_working_child_is_not_a_template_method(tmp_path):
+    """One child doing work and another only reading a field is not enough."""
+    text = '''<?php
+namespace App;
+abstract class Task {
+    public function run(): void { $this->value(); }
+    abstract protected function value(): string;
+}
+class First extends Task { protected function value(): string { return $this->name; } }
+class Second extends Task { protected function value(): string { return strtoupper($this->name); } }
+'''
+    assert found(tmp_path, {'task.php': text}) == []
 
 
 def test_a_step_that_only_creates_is_factory_method(tmp_path):

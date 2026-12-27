@@ -36,6 +36,8 @@ class TemplateMethodSign
                     $body = 'factory';
                 } elseif ($this->onlyLiteral($method)) {
                     $body = 'literal';
+                } elseif ($this->onlyReads($method)) {
+                    $body = 'read';
                 }
                 $methods[$methodName] = ['abstract' => false, 'body' => $body];
             }
@@ -84,18 +86,18 @@ class TemplateMethodSign
                     $best = [$method, $calls];
                 }
             }
-            if ($best !== null) {
-                [$method, $calls] = $best;
-                $one = $calls[0];
-                $step = $one['step'];
-                $methods = [$method => $one];
-            } else {
-                $methods = [];
+            if ($best === null) {
+                continue;
             }
-            foreach ($methods as $method => $one) {
-                $step = $one['step'];
-                $parts = [];
-                $bodies = [];
+            [$method, $calls] = $best;
+            $steps = [];
+            foreach ($calls as $call) {
+                $steps[$call['step']] = true;
+            }
+            $parts = [];
+            $working = 0;
+            foreach (array_keys($steps) as $step) {
+                $stepBodies = [];
                 for ($queue = [$parent], $seen = [$parent => true]; $queue;) {
                     $name = array_pop($queue);
                     foreach ($children[$name] ?? [] as $child) {
@@ -109,32 +111,28 @@ class TemplateMethodSign
                         }
                         $body = $this->implementation($child, $parent, $step, $records, $byName);
                         if ($body !== null) {
-                            $parts[] = $child;
-                            $bodies[] = $body;
+                            $parts[$child] = true;
+                            $stepBodies[] = $body;
                         }
                     }
                 }
-                if (count($parts) < 2) {
-                    continue;
+                if (count(array_filter($stepBodies, fn (string $body) => $body === 'other')) >= 2) {
+                    $working++;
                 }
-                $nonEmpty = array_values(array_filter($bodies, fn (string $body) => $body !== 'empty'));
-                if (!$nonEmpty) {
-                    continue; // no child does any work in the step
-                }
-                if (count(array_filter($nonEmpty, fn (string $body) => in_array($body, ['new', 'factory'], true)))
-                    === count($nonEmpty)) {
-                    continue; // the step only gives back a new object: factory method
-                }
-                if (count(array_filter($nonEmpty, fn (string $body) => $body === 'literal')) === count($nonEmpty)) {
-                    continue; // the step only gives back a constant
-                }
-                $parts[] = $parent;
-                $parts = array_values(array_unique($parts));
-                sort($parts);
-                $records[$byName[$parent]]['groups'][] = ['kind' => 'template_method',
-                    'name' => strtr($parent, '\\', '.').'::'.$method, 'file' => $records[$byName[$parent]]['file'],
-                    'line' => $one['line'], 'parts' => $parts];
             }
+            if ($working === 0) {
+                continue; // every step only reads, creates, or gives constants: no work in two children
+            }
+            $parts = array_values(array_keys($parts));
+            if (count($parts) < 2) {
+                continue;
+            }
+            $parts[] = $parent;
+            $parts = array_values(array_unique($parts));
+            sort($parts);
+            $records[$byName[$parent]]['groups'][] = ['kind' => 'template_method',
+                'name' => strtr($parent, '\\', '.').'::'.$method, 'file' => $records[$byName[$parent]]['file'],
+                'line' => $calls[0]['line'], 'parts' => $parts];
         }
     }
 
@@ -272,6 +270,57 @@ class TemplateMethodSign
             return true;
         }
         return false;
+    }
+
+    /** A body of one return that only reads fields, constants and values put together from them. */
+    private function onlyReads(Node\Stmt\ClassMethod $method): bool
+    {
+        $stmts = $method->stmts ?? [];
+        return count($stmts) === 1 && $stmts[0] instanceof Node\Stmt\Return_
+            && $stmts[0]->expr !== null && $this->readValue($stmts[0]->expr);
+    }
+
+    private function readValue(Node $expr): bool
+    {
+        if ($expr instanceof Node\Scalar || $expr instanceof Node\Expr\ConstFetch
+            || $expr instanceof Node\Expr\ClassConstFetch) {
+            return true;
+        }
+        if ($expr instanceof Node\Expr\PropertyFetch || $expr instanceof Node\Expr\NullsafePropertyFetch
+            || $expr instanceof Node\Expr\StaticPropertyFetch) {
+            $var = $expr->var ?? ($expr->class ?? null);
+            if ($var instanceof Node\Expr\Variable && $var->name === 'this') {
+                return true;
+            }
+            return $var instanceof Node ? $this->readValue($var) : false;
+        }
+        if ($expr instanceof Node\Expr\ArrayDimFetch) {
+            return $this->readValue($expr->var) && ($expr->dim === null || $this->readValue($expr->dim));
+        }
+        if ($expr instanceof Node\Expr\Array_) {
+            foreach ($expr->items as $item) {
+                if ($item === null || $item->unpack || !$this->readValue($item->value)
+                    || ($item->key !== null && !$this->readValue($item->key))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if ($expr instanceof Node\Expr\BinaryOp) {
+            return $this->readValue($expr->left) && $this->readValue($expr->right);
+        }
+        if ($expr instanceof Node\Expr\Cast) {
+            return $this->readValue($expr->expr);
+        }
+        if ($expr instanceof Node\Expr\BooleanNot || $expr instanceof Node\Expr\UnaryMinus
+            || $expr instanceof Node\Expr\UnaryPlus) {
+            return $this->readValue($expr->expr);
+        }
+        if ($expr instanceof Node\Expr\Ternary) {
+            return $this->readValue($expr->cond) && ($expr->if === null || $this->readValue($expr->if))
+                && $this->readValue($expr->else);
+        }
+        return false; // a variable, call, new object or assignment is work
     }
 }
 
