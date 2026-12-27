@@ -242,6 +242,29 @@ def closure_names(closure):
     return binds(params) if params is not None else set()
 
 
+def made(node):
+    """An expression that makes an object of its own: `Foo { .. }`, `Foo::new(..)`, `Box::new(..)`, a unit type."""
+    if node is None:
+        return False
+    if node.type == 'struct_expression':
+        return True
+    if node.type == 'identifier':
+        return text(node)[:1].isupper() and text(node) not in PLAIN and text(node) not in CONTAINERS
+    if node.type == 'call_expression':
+        inner = node.child_by_field_name('function')
+        if inner is None:
+            return False
+        if inner.type in ('identifier', 'type_identifier'):
+            return text(inner)[:1].isupper() and text(inner) not in PLAIN and text(inner) not in CONTAINERS
+        if inner.type == 'scoped_identifier':
+            first = text(inner).split('::')[0]
+            return first[:1].isupper() and first not in PLAIN and first not in CONTAINERS
+        if inner.type == 'field_expression':
+            on = inner.child_by_field_name('value')
+            return on is not None and text(on)[:1].isupper()
+    return False
+
+
 def given_names(function):
     """The names a function is given by its caller."""
     return {one for one, _ in given_nodes(function.child_by_field_name('parameters'))}
