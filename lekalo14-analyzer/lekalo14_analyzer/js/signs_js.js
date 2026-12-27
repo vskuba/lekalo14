@@ -121,9 +121,12 @@ function declarationsOf(tree, file, fallback) {
   const put = (name, kind, node) => {
     if (name) out.set(name, { full: moduleOf(file) + "." + name, kind, node, name });
   };
-  for (const raw of tree.body) {
-    let s = raw;
+  const stack = [...tree.body];
+  while (stack.length) {
+    let s = stack.pop();
     if ((s.type === "ExportNamedDeclaration" || s.type === "ExportDefaultDeclaration") && s.declaration) s = s.declaration;
+    if (s.type === "TSModuleDeclaration" && s.body && s.body.type === "TSModuleBlock") { stack.push(...s.body.body); continue; }
+    if (s.type === "TSModuleDeclaration" && s.body && s.body.type === "TSModuleDeclaration") { stack.push(s.body); continue; }
     if (s.type === "ClassDeclaration") put(s.id ? s.id.name : fallback, "class", s);
     else if (s.type === "FunctionDeclaration") put(s.id ? s.id.name : fallback, "function", s);
     else if (s.type === "TSInterfaceDeclaration") put(s.id.name, "interface", s);

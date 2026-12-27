@@ -34,10 +34,19 @@ class CommandSign {
         if (abstract.size === 1) contracts.set(decl.full, [...abstract][0]);
       }
     }
+    const shapes = new Map();
+    for (const [full, fact] of this.classes) {
+      if (fact.ctorParams < 1) continue;
+      for (const name of fact.methods.keys()) {
+        if (!shapes.has(name)) shapes.set(name, new Set());
+        shapes.get(name).add(full);
+      }
+    }
+    for (const [run, owners] of shapes) if (owners.size >= 2 && ![...contracts.values()].includes(run)) contracts.set(run, run);
     for (const [contract, run] of contracts) {
       const impls = new Set();
       for (const [full, fact] of this.classes) {
-        if (fact.parents.includes(contract) && fact.ctorParams >= 1 && fact.methods.has(run)) impls.add(full);
+        if (full !== contract && fact.ctorParams >= 1 && fact.methods.has(run) && this.callsOtherField(signs, full, run)) impls.add(full);
       }
       if (impls.size < 2) continue;
       const invokers = new Set();
@@ -57,6 +66,31 @@ class CommandSign {
     }
   }
 
+  /** Whether the run method calls a kept field's other method (the receiver's work), or does its own work. */
+  callsOtherField(signs, full, run) {
+    const info = signs.classes.get(full);
+    const entry = info && info.methods.get(run);
+    if (!entry || !entry.node || !entry.node.body) return false;
+    let found = false, work = false;
+    signs.ownWalk(entry.node, node => {
+      if (node.type === "CallExpression") work = true;
+      if (isCall(node) && isMember(node.callee) && !node.callee.computed && signs.thisFieldName(node.callee.object) &&
+          keyName(node.callee.property) !== run) found = true;
+    });
+    return found || (work && !this.onlyPassThrough(entry.node, run));
+  }
+
+  /** Whether the body is one bare call of the same run on a field, nothing else. */
+  onlyPassThrough(node, run) {
+    const body = node.body && node.body.body;
+    if (!body || body.length !== 1) return false;
+    const statement = body[0];
+    return statement.type === "ExpressionStatement" && isCall(statement.expression) && isMember(statement.expression.callee) &&
+        !statement.expression.callee.computed && keyName(statement.expression.callee.property) === run &&
+        isMember(statement.expression.callee.object) && !statement.expression.callee.object.computed &&
+        statement.expression.callee.object.object.type === "ThisExpression";
+  }
+
   /** Facts of one method: which kept fields it runs, and by what shape. */
   methodFacts(signs, info, entry, file) {
     const params = signs.methodParams(entry.node, file);
@@ -65,6 +99,7 @@ class CommandSign {
       const type = signs.fieldTypeInfo(info, field);
       if (type.list && type.element) return { contract: type.element, list: true };
       if (type.name) return { contract: type.name, list: false };
+      if (info.given.has(field)) return { contract: null, list: false }; // given from outside, untyped
       return null;
     };
     const runs = new Map(); // run method => {field, line, loop, direct}
@@ -120,7 +155,7 @@ class CommandSign {
         if (!hit) return null;
         const type = fieldType(hit.field);
         if (hit.loop) return type && (type.list ? type.contract === contract : type.contract === contract) ? hit : null;
-        if (hit.direct && type && !type.list && type.contract === contract) return hit;
+        if (hit.direct && type && !type.list && (type.contract === contract || type.contract === null)) return hit;
         return null;
       },
     };

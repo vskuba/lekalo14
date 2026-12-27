@@ -72,6 +72,8 @@ class AdapterSign {
 
   /** {kind: "object" | "plain" | "unknown", type, collection, imported} for a field. */
   fieldKind(signs, info, field, file) {
+    const declared0 = info.fields.get(field);
+    if (declared0 && declared0.value && declared0.value.type === "NewExpression") return { kind: "made", type: null, collection: false, imported: false };
     const type = signs.fieldTypeInfo(info, field);
     if (type.list) {
       if (type.element && signs.isPlainName(type.element)) return { kind: "plain", type: null, collection: true, imported: false };
@@ -83,10 +85,8 @@ class AdapterSign {
       return { kind: "object", type: type.name, collection: false, imported: signs.importedType(file, type.name) };
     }
     if (type.func) return { kind: "object", type: null, collection: false, imported: false };
-    // a field made by the class itself (new in its initializer) is not kept from outside
-    const declared = info.fields.get(field);
-    if (declared && declared.value && declared.value.type === "NewExpression") return { kind: "made", type: null, collection: false, imported: false };
     // no type written: what was given to the field decides
+    const declared = info.fields.get(field);
     const inits = [];
     if (declared && declared.value) inits.push(declared.value);
     const collect = node => {
