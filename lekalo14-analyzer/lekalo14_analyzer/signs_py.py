@@ -5,6 +5,8 @@ the reader knows the language: a record gets `groups`, each {kind, name, file, l
 of a class or a function.
 """
 import ast
+import importlib
+import os
 import re
 
 from .sign_groups import Types, join_factory_methods, join_one_class, join_prototypes, join_states
@@ -278,6 +280,146 @@ def fill_info(old, new):
     return old[0] or new[0], old[1] or new[1], old[2] or new[2]
 
 
+def method_parameters(method):
+    """The parameters of a method or function, without self and cls."""
+    args = method.args
+    names = [one.arg for one in args.posonlyargs + args.args + args.kwonlyargs]
+    if args.vararg is not None:
+        names.append(args.vararg.arg)
+    if args.kwarg is not None:
+        names.append(args.kwarg.arg)
+    return [one for one in names if one not in ('self', 'cls')]
+
+
+def body_statements(body):
+    """The statements of a body without a leading docstring."""
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+        return body[1:]
+    return body
+
+
+def own_nodes(node):
+    """Nodes below one node, without entering nested functions, classes or lambdas."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield child
+        yield from own_nodes(child)
+
+
+def nodes_of(stmts):
+    """The statements of a body and all nodes below them, without nested definitions."""
+    for stmt in stmts:
+        yield stmt
+        yield from own_nodes(stmt)
+
+
+def parsed_annotation(node):
+    """A string annotation as a node; other nodes stay as they are."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        try:
+            return ast.parse(node.value, mode='eval').body
+        except SyntaxError:
+            return None
+    return node
+
+
+def decorator_names_of(node):
+    """The last names of the decorators of a function or class."""
+    found = []
+    for one in node.decorator_list:
+        target = one.func if isinstance(one, ast.Call) else one
+        name = last_name(target)
+        if name:
+            found.append(name)
+    return found
+
+
+def abstract_decorated(node):
+    """A method marked abstract by its decorator."""
+    return any(one in ('abstractmethod', 'abstractclassmethod', 'abstractstaticmethod', 'abstractproperty')
+               for one in decorator_names_of(node))
+
+
+def raises_not_implemented(method):
+    """A method whose whole body only raises NotImplementedError."""
+    body = body_statements(method.body)
+    if len(body) != 1 or not isinstance(body[0], ast.Raise) or body[0].exc is None:
+        return False
+    exc = body[0].exc
+    if isinstance(exc, ast.Call):
+        exc = exc.func
+    return last_name(exc) in ('NotImplementedError', 'NotImplemented')
+
+
+def is_abstract_method(method):
+    """A method that children have to fill in: marked abstract, or only raising NotImplementedError."""
+    return abstract_decorated(method) or raises_not_implemented(method)
+
+
+def function_type(name):
+    """A type annotation that names a callable kept as a function."""
+    if not name:
+        return False
+    full = name
+    last = full.rsplit('.', 1)[-1]
+    return (last in ('Callable', 'FunctionType', 'MethodType')
+            or full in ('typing.Callable', 'collections.abc.Callable', 'types.FunctionType'))
+
+
+def plain_data(name):
+    """A scalar, a collection, a date, a logger, a path or another plain-data type; not an object of a class of work."""
+    if not name:
+        return True
+    full = name
+    last = full.rsplit('.', 1)[-1]
+    root = full.split('.', 1)[0]
+    if last in ('int', 'float', 'str', 'bool', 'bytes', 'bytearray', 'complex', 'None', 'NoneType', 'object',
+                'Any', 'TypeVar', 'memoryview', 'Decimal', 'UUID', 'Path', 'PurePath', 'PosixPath', 'WindowsPath',
+                'date', 'datetime', 'time', 'timedelta', 'tzinfo', 'Pattern', 'Match', 'Logger'):
+        return True
+    if root in ('builtins', 'typing', 'typing_extensions', 'collections', 'datetime', 'time', 'calendar', 'logging',
+                'decimal', 'fractions', 'numbers', 'uuid', 'pathlib', 'io', 're', 'types', 'functools', 'itertools',
+                'operator', 'enum', 'abc'):
+        return True
+    return False
+
+
+def classes_of(tree, module):
+    """All classes of a module with their full names, in source order; nested classes and classes in functions included."""
+    found = []
+
+    def walk(node, prefix):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                local = prefix + '.' + child.name if prefix else child.name
+                found.append((child, module + '.' + local if module else local))
+                walk(child, local)
+            elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                walk(child, prefix)
+            else:
+                walk(child, prefix)
+
+    walk(tree, '')
+    found.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
+    return found
+
+
+def load_signs():
+    """One sign object for every pattern file in signs/py, in the order of the names; test files and __init__ are skipped."""
+    package = __name__.rpartition('.')[0]
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'signs', 'py')
+    if not os.path.isdir(folder):
+        return []
+    found = []
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith('.py') or name.startswith('__') or name.endswith('_test.py'):
+            continue
+        module = importlib.import_module(package + '.signs.py.' + name[:-3])
+        found.append(module.Sign())
+    return found
+
+
 class PythonSigns:
     """Strategy: a table of functions or classes, one is taken by key and called.
 
@@ -303,6 +445,8 @@ class PythonSigns:
         self.callers = {}  # class -> method -> {methods that call it on self}
         self.copies = []  # (class, method, file, line)
         self.kept_calls = []  # (method, receiver type, file, line)
+        self.classes = []  # (node, full name) of the module being read
+        self.signs = load_signs()
 
     def read(self, tree, module, rel, resolver):
         """Tables of parts, and the places that call a part taken by key: TABLE[key](…) or TABLE.get(key)(…)."""
@@ -342,6 +486,9 @@ class PythonSigns:
             name = resolver.resolve_dotted(table)
             if name:
                 self.table_calls.setdefault(name, (rel, node.lineno))
+        self.classes = classes_of(tree, module)
+        for sign in self.signs:
+            sign.read(self, tree, module, rel, resolver)
 
     def read_functions(self, body, home, rel, resolver):
         """What a function does with the answers of others: collects them, or hands the data from one to the next."""
@@ -778,3 +925,5 @@ class PythonSigns:
                 home = next((one for one in records if one['file'] == rel), None)
                 if home is not None:
                     home.setdefault('groups', []).append({'kind': 'strategy', 'name': table, 'file': rel, 'line': line, 'parts': sorted(parts)})
+        for sign in self.signs:
+            sign.join(records, types)
