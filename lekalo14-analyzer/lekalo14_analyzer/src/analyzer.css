@@ -1052,8 +1052,16 @@ main:has(> .az) {
   cursor: pointer;
 }
 .az .bricks {
+  position: relative;
   display: inline-flex;
   gap: 3px;
+}
+/* the way of the mouse from the bricks down into the hint, also past a second line of text */
+.az .bricks:hover::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 60px;
 }
 .az .bricks i {
   box-sizing: border-box;
@@ -1101,7 +1109,7 @@ main:has(> .az) {
     visibility 0s 0.25s;
   overflow-wrap: anywhere;
 }
-.az #score:is(:hover, .open) #score-why {
+.az #score:is(:has(.bricks:hover, #score-why:hover), .open) #score-why {
   visibility: visible;
   opacity: 1;
   transition: opacity 0.15s 0.12s;

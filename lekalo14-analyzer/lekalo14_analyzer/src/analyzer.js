@@ -1463,7 +1463,7 @@ function analyzer(root, DT, options) {
     box.hidden = false;
     fitToBox();
   }
-  // it opens under the mouse; a click keeps it open until the next click beside it
+  // it opens with the mouse on the bricks; a click keeps it open until the next click beside it
   element("score").addEventListener("click", e => {
     if (e.target.closest("#score > button")) pinScore(!element("score").classList.contains("open"));
   });
