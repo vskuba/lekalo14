@@ -1705,7 +1705,7 @@ function analyzer(root, DT, options) {
   // open the circle that carries the name of the find, moving the slider only for that
   function openFindCircle(entry) {
     let target = entry.largestNode || -1;
-    if (!target && entry.sign) {
+    if (target < 0 && entry.sign) {
       for (let n = model.methodTreeEnd; n < nodeCount; n++) {
         const q = patternOfNode(n);
         if (q && q[0] == 1 && q[1] == entry.sign[0] && q[2] && q[2].includes(entry.place) && (target < 0 || weight[n] > weight[target])) target = n;

@@ -168,6 +168,7 @@ test("a click on a find marks the circles holding its functions, a second click 
 test("a find opens the circle that carries its name, and the slider moves only for that", () => {
   const at = (needle, from) => source.indexOf(needle, from);
   const open = at("function openFindCircle", 0);
+  assert.ok(at("if (target < 0 && entry.sign)", open) > open, "the search runs when there is no largest circle, -1 is truthy");
   assert.ok(at("q[2] && q[2].includes(entry.place)", open) > open, "the circle is found by the sign's place");
   assert.ok(at("entry.largestNode", open) > open, "a circle find opens its largest circle");
   assert.ok(at('if (target < 0) return;', open) > open, "no named circle: the slider stays");
