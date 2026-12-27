@@ -13,6 +13,7 @@ class LazyLoadSign
         $finder = $signs->finder();
         foreach ($signs->classes() as $class) {
             $name = $class->namespacedName->toString();
+            $fields = $signs->fieldsOf($name);
             foreach ($class->getMethods() as $method) {
                 if ($method->isStatic()) {
                     continue;
@@ -25,7 +26,7 @@ class LazyLoadSign
                         continue 2; // a required argument makes a cache by key, not a lazy load
                     }
                 }
-                $hit = $this->lazy($method, $signs, $finder);
+                $hit = $this->lazy($method, $class, $signs, $finder, $fields);
                 if ($hit !== null) {
                     $this->found[] = [$name, $file, $method->name->toString(), $hit[0], $hit[1]];
                 }
@@ -34,7 +35,8 @@ class LazyLoadSign
     }
 
     /** [field, line] when the method lazily fills a field with an object and gives it. */
-    private function lazy(Node\Stmt\ClassMethod $method, PhpSigns $signs, \PhpParser\NodeFinder $finder): ?array
+    private function lazy(Node\Stmt\ClassMethod $method, Node\Stmt\Class_ $class, PhpSigns $signs,
+        \PhpParser\NodeFinder $finder, array $fields): ?array
     {
         $stmts = $method->stmts ?? [];
         if (!$stmts) {
@@ -43,7 +45,9 @@ class LazyLoadSign
         // shape 1: return $this->x ??= <object maker>; or $this->x[key] ??= ...
         foreach ($this->shallow($stmts, [Node\Expr\AssignOp\Coalesce::class]) as $assign) {
             $field = $this->fieldOf($assign->var, $signs);
-            if ($field !== null && $this->makesObject($assign->expr, $signs) && $this->gives($method, $assign, $signs, $finder)
+            $info = $field !== null ? ($fields[$field] ?? null) : null;
+            if ($field !== null && $this->makesObject($assign->expr, $signs, $class, $info)
+                && $this->gives($method, $assign, $signs, $finder)
                 && !$this->dimFromCaller($assign->var, $method, $finder)
                 && !$this->keyedByCaller($method, $finder)) {
                 return [$field, $assign->getStartLine()];
@@ -56,9 +60,11 @@ class LazyLoadSign
                 continue;
             }
             foreach ($finder->findInstanceOf($if->stmts, Node\Expr\Assign::class) as $assign) {
-                if ($this->fieldOf($assign->var, $signs) === $field && $this->makesObject($assign->expr, $signs)
+                if ($this->fieldOf($assign->var, $signs) === $field
+                    && $this->makesObject($assign->expr, $signs, $class, $fields[$field] ?? null)
                     && !$this->dimFromCaller($assign->var, $method, $finder)
-                    && !$this->keyedByCaller($method, $finder)) {
+                    && !$this->keyedByCaller($method, $finder)
+                    && !$this->fillsField($method, $field, $signs, $finder, $assign)) {
                     $returns = $finder->findInstanceOf($stmts, Node\Stmt\Return_::class);
                     foreach ($returns as $return) {
                         if ($this->fieldOf($return->expr, $signs) === $field) {
@@ -69,6 +75,38 @@ class LazyLoadSign
             }
         }
         return null;
+    }
+
+    /** Whether the made field is then used as a collection and filled with data. */
+    private function fillsField(Node\Stmt\ClassMethod $method, string $field, PhpSigns $signs,
+        \PhpParser\NodeFinder $finder, Node\Expr\Assign $maker): bool
+    {
+        $assigned = [];
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
+            if ($assign === $maker) {
+                continue;
+            }
+            if ($assign->var instanceof Node\Expr\ArrayDimFetch && $this->fieldOf($assign->var, $signs) === $field) {
+                $assigned[] = $assign;
+            }
+        }
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\AssignOp::class) as $assign) {
+            if ($assign->var instanceof Node\Expr\ArrayDimFetch && $this->fieldOf($assign->var, $signs) === $field) {
+                $assigned[] = $assign;
+            }
+        }
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\MethodCall::class) as $call) {
+            if ($this->fieldOf($call->var, $signs) === $field
+                && $call->name instanceof Node\Identifier && strtolower($call->name->toString()) === 'offsetset') {
+                $assigned[] = $call;
+            }
+        }
+        foreach ($assigned as $write) {
+            if ($write->getStartLine() >= $maker->getStartLine()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Nodes of the wanted kinds in the method's own body, not inside nested classes or closures. */
@@ -108,10 +146,21 @@ class LazyLoadSign
     private function returnsPlain(Node\Stmt\ClassMethod $method): bool
     {
         $type = $method->getReturnType();
-        if ($type instanceof Node\NullableType) {
+        while ($type instanceof Node\NullableType) {
             $type = $type->type;
         }
-        return $type instanceof Node\Identifier;
+        if ($type instanceof Node\Identifier) {
+            return true;
+        }
+        if ($type instanceof Node\UnionType || $type instanceof Node\IntersectionType) {
+            foreach ($type->types as $one) {
+                if (!$one instanceof Node\Identifier) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     /** Whether a keyed field takes its key from a caller argument of the method. */
@@ -183,18 +232,136 @@ class LazyLoadSign
         return $node instanceof Node\Expr\ConstFetch && strtolower($node->name->toString()) === 'null';
     }
 
-    /** An expression that makes an object: a class call, or a call known to give one. */
-    private function makesObject(Node $expr, PhpSigns $signs): bool
+    /** An expression that makes an object: a class made, or a call whose answer is known to be one. */
+    private function makesObject(Node $expr, PhpSigns $signs, Node\Stmt\Class_ $class, ?array $field): bool
     {
         if ($expr instanceof Node\Expr\New_) {
-            return true;
+            return !$this->languageCollection($expr);
         }
         if ($expr instanceof Node\Expr\StaticCall || $expr instanceof Node\Expr\FuncCall
             || $expr instanceof Node\Expr\MethodCall || $expr instanceof Node\Expr\NullsafeMethodCall) {
-            if ($expr->name instanceof Node\Identifier && preg_match('/^(is|has|can|should)[A-Z]/', $expr->name->toString())) {
-                return false; // isX() and hasX() give bools, not objects
+            if ($field !== null && !$this->fieldObject($field)) {
+                return false;
             }
-            return true; // a call that gives an object back; a number or text call is ruled out by the return
+            $answer = $this->callAnswer($expr, $signs, $class);
+            if ($answer !== null) {
+                return $answer;
+            }
+            if ($field !== null) {
+                return $this->fieldObject($field); // the field says plain data or a collection is no made object
+            }
+            return false; // an unknown call on an untyped field is no known object
+        }
+        return false;
+    }
+
+    /** Whether a new object is an empty collection of the language, not a class of work. */
+    private function languageCollection(Node\Expr\New_ $new): bool
+    {
+        if (!$new->class instanceof Node\Name) {
+            return false;
+        }
+        $raw = ltrim($new->class->toString(), '\\');
+        $short = substr(strrchr('\\'.$raw, '\\'), 1);
+        return (class_exists($short, false) && is_a($short, \Traversable::class, true))
+            || (class_exists($raw, false) && is_a($raw, \Traversable::class, true));
+    }
+
+    /** Whether a field is declared as an object (not a map, list, or plain value). */
+    private function fieldObject(?array $field): bool
+    {
+        if ($field === null || $field[2] || $field[0] === null) {
+            return false;
+        }
+        $low = strtolower(substr(strrchr('\\'.$field[0], '\\'), 1));
+        if (in_array($low, ['int', 'float', 'string', 'bool', 'array', 'iterable', 'mixed', 'object',
+            'null', 'void', 'resource', 'false', 'true', 'list', 'callable', 'closure'], true)) {
+            return false;
+        }
+        return !(class_exists($field[0], false) && is_a($field[0], \Traversable::class, true));
+    }
+
+    /** Whether a call's declared or commented answer is an object; null when unknown. */
+    private function callAnswer(Node $call, PhpSigns $signs, Node\Stmt\Class_ $class): ?bool
+    {
+        $method = null;
+        if (($call instanceof Node\Expr\MethodCall || $call instanceof Node\Expr\NullsafeMethodCall)
+            && $signs->variable($call->var) === 'this' && $call->name instanceof Node\Identifier) {
+            $method = $call->name->toString();
+        } elseif ($call instanceof Node\Expr\StaticCall && $call->class instanceof Node\Name
+            && $call->name instanceof Node\Identifier
+            && in_array(strtolower(ltrim($call->class->toString(), '\\')), ['self', 'static'], true)) {
+            $method = $call->name->toString();
+        }
+        if ($method === null) {
+            return null;
+        }
+        foreach ($class->getMethods() as $one) {
+            if ($one->name->toString() !== $method) {
+                continue;
+            }
+            $kind = $this->returnAnswer($one, $signs, $class->namespacedName->slice(0, -1)?->toString() ?? '');
+            if ($kind !== null) {
+                return $kind;
+            }
+            $returns = $signs->finder()->findInstanceOf($one->stmts ?? [], Node\Stmt\Return_::class);
+            if ($returns) {
+                $plain = true;
+                foreach ($returns as $return) {
+                    if ($return->expr === null || !$this->plainAnswer($return->expr)) {
+                        $plain = false;
+                        break;
+                    }
+                }
+                if ($plain) {
+                    return false;
+                }
+            }
+        }
+        return null;
+    }
+
+    private function returnAnswer(Node\Stmt\ClassMethod $method, PhpSigns $signs, string $space): ?bool
+    {
+        $type = $method->getReturnType();
+        while ($type instanceof Node\NullableType) {
+            $type = $type->type;
+        }
+        if ($type instanceof Node\Name) {
+            return true;
+        }
+        if ($type instanceof Node\UnionType || $type instanceof Node\IntersectionType) {
+            foreach ($type->types as $one) {
+                if ($one instanceof Node\Name) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if ($type instanceof Node\Identifier) {
+            return false;
+        }
+        $comment = $method->getDocComment()?->getText() ?? '';
+        $raw = $signs->directTypeInComment($comment, '@return');
+        if ($raw === null) {
+            return null;
+        }
+        $low = strtolower($raw);
+        return !in_array($low, ['int', 'float', 'string', 'bool', 'array', 'iterable', 'mixed', 'object',
+            'null', 'void', 'resource', 'false', 'true', 'list', 'callable', 'closure'], true);
+    }
+
+    /** A value that is plainly a scalar, a comparison or a boolean, not an object. */
+    private function plainAnswer(Node $expr): bool
+    {
+        if ($expr instanceof Node\Scalar || $expr instanceof Node\Expr\Array_
+            || $expr instanceof Node\Expr\ConstFetch || $expr instanceof Node\Expr\Instanceof_
+            || $expr instanceof Node\Expr\BooleanNot || $expr instanceof Node\Expr\Isset_
+            || $expr instanceof Node\Expr\Empty_) {
+            return true;
+        }
+        if ($expr instanceof Node\Expr\BinaryOp) {
+            return $this->plainAnswer($expr->left) && $this->plainAnswer($expr->right);
         }
         return false;
     }

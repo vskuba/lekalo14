@@ -423,7 +423,7 @@ class PhpSigns
     /** A direct @var or @param type, not the item type of a list. */
     public function directTypeInComment(string $comment, string $tag, string $name = ''): ?string
     {
-        $pattern = '~'.$tag.'\s+(\\\\?[A-Za-z_][\w\\\\]*)';
+        $pattern = '~'.$tag.'\s+\\??(\\\\?[A-Za-z_][\w\\\\]*)';
         if ($name !== '') {
             $pattern .= '[^\n$]*\$'.$name.'\b';
         }
