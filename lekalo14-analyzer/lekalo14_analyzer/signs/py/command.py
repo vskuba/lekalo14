@@ -41,20 +41,44 @@ def expression_has(expr, field, linked, getters):
         name = call_name(expr)
         if name in getters:
             return True
-        if name in ('set', 'list', 'tuple', 'sorted', 'reversed', 'iter', 'filter', 'map',
-                    'values', 'items', 'keys', 'get', 'sort'):
+        if name in ('list', 'tuple', 'sorted', 'reversed', 'iter', 'filter', 'map', 'sort'):
             return any(expression_has(one, field, linked, getters) for one in expr.args) \
                 or any(expression_has(one.value, field, linked, getters) for one in expr.keywords)
+        if isinstance(expr.func, ast.Attribute) and expr.func.attr in ('values', 'items'):
+            return expression_has(expr.func.value, field, linked, getters)
         return False
     if isinstance(expr, ast.Subscript):
-        return expression_has(expr.value, field, linked, getters) \
-            or expression_has(expr.slice, field, linked, getters)
+        return False  # taken by a key is no whole collection and no one-by-one take
     return any(expression_has(one, field, linked, getters) for one in ast.iter_child_nodes(expr))
 
 
+def take_call(expr):
+    """Whether an expression takes one item out of its collection: pop, popleft, get of a queue."""
+    if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute):
+        return expr.func.attr in ('pop', 'popleft', 'get_nowait') or (expr.func.attr == 'get' and not expr.args)
+    return False
+
+
+def in_loop(loop, node):
+    """Whether a node sits in the body of a loop: all kept run in it, one after another."""
+    return any(one is node for stmt in list(loop.body) + list(loop.orelse) for one in ast.walk(stmt))
+
+
 def linked_names(method, field, getters):
-    """Locals and loop targets in a method that come from its field or a field getter."""
+    """Locals and loop targets in a method that come from its field: whole collection, one-by-one take, unpack."""
     linked = set()
+
+    def bind(target, value):
+        if isinstance(target, ast.Name):
+            linked.add(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            linked.update(one.id for one in target.elts if isinstance(one, ast.Name))
+
+    def value_from(expr):
+        if take_call(expr):
+            return expression_has(expr.func.value, field, linked, getters)
+        return expression_has(expr, field, linked, getters)
+
     for _ in range(4):
         before = set(linked)
         for one in nodes_of(method.body):
@@ -66,14 +90,17 @@ def linked_names(method, field, getters):
                 value = one.value
             else:
                 continue
-            if expression_has(value, field, linked, getters):
+            if value is None:
+                continue
+            if value_from(value):
                 for target in targets:
-                    if isinstance(target, ast.Name):
-                        linked.add(target.id)
+                    bind(target, value)
+            elif isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in linked:
+                for target in targets:  # made from a taken element: its own object, like a popped command class
+                    bind(target, value)
         for one in nodes_of(method.body):
-            if isinstance(one, (ast.For, ast.AsyncFor)) and expression_has(one.iter, field, linked, getters):
-                if isinstance(one.target, ast.Name):
-                    linked.add(one.target.id)
+            if isinstance(one, (ast.For, ast.AsyncFor)) and value_from(one.iter):
+                bind(one.target, one.iter)
         if linked == before:
             break
     return linked
@@ -92,7 +119,7 @@ def getters_for(methods, field):
 
 
 def returns_field_element(method, field, getters):
-    """Whether a method returns an element of its field collection, not a new object."""
+    """Whether a method returns the whole kept collection or its items, not an item picked by a key."""
     def direct(expr, linked):
         if expr is None:
             return False
@@ -101,10 +128,10 @@ def returns_field_element(method, field, getters):
         if isinstance(expr, ast.Attribute):
             return isinstance(expr.value, ast.Name) and expr.value.id == 'self' and expr.attr == field
         if isinstance(expr, ast.Subscript):
-            return direct(expr.value, linked)
+            return False  # an item taken by a key is no whole collection
         if isinstance(expr, ast.Call):
             name = call_name(expr)
-            if isinstance(expr.func, ast.Attribute) and expr.func.attr in ('values', 'items', 'keys', 'get') \
+            if isinstance(expr.func, ast.Attribute) and expr.func.attr in ('values', 'items') \
                     and direct(expr.func.value, linked):
                 return True
             if isinstance(expr.func, ast.Attribute) and expr.func.attr in (
@@ -214,10 +241,21 @@ def stores_command(node):
 def append_call(call):
     if isinstance(call.func, ast.Attribute) and call.func.attr in ('append', 'extend', 'add', 'insert', 'put'):
         value = call.args[-1] if call.args else None
-        if value is not None and not isinstance(value, (ast.Tuple, ast.List, ast.Dict, ast.Set, ast.Constant)):
+        if value is not None and not isinstance(value, (ast.List, ast.Dict, ast.Set, ast.Constant)):
             if isinstance(call.func.value, ast.Attribute) and isinstance(call.func.value.value, ast.Name):
                 return call.func.value.value.id, call.func.value.attr, value
     return None
+
+
+def command_value(value, params, concrete, parent):
+    """Whether a stored thing is a command: the object, a command class, or a tuple carrying one (docutils)."""
+    if isinstance(value, ast.Name) and (value.id in params or value.id in concrete or value.id == parent):
+        return True
+    if isinstance(value, ast.Call):
+        return call_name(value) in concrete or call_name(value) == parent
+    if isinstance(value, ast.Tuple):
+        return any(command_value(one, params, concrete, parent) for one in value.elts)
+    return False
 
 
 class Sign:
@@ -319,34 +357,42 @@ class Sign:
                         value = one[6]
                         if getters:
                             storage.append(one)
-                        elif isinstance(value, ast.Name) and value.id in one[5]:
-                            storage.append(one)
-                        elif isinstance(value, ast.Call) and (
-                                call_name(value) in concrete or call_name(value) == parent
-                                or (isinstance(value.func, ast.Name) and value.func.id in concrete)):
+                        elif command_value(value, one[5], concrete, parent):
                             storage.append(one)
                     # A command class may write into the invoker's collection (SQLAlchemy _PostSortRec).
                     storage += [one for one in self.stores if one[2] == field
                                 and (one[0] in concrete or one[0] == parent) and one[4] in one[5]]
                     if not storage:
                         continue
-                    # Link method parameters through calls to self.<method>(...).
-                    method_linked = {}
+                    # The run must happen in a loop over the kept things, or after taking one out:
+                    # a method that gets an item by a key and calls it once serves that one object for ever.
+                    # And the answer must go unused: a call whose result is collected renders, not runs.
+                    by_method = {}
                     for method in invoker_methods:
                         linked = linked_names(method, field, getters)
-                        for call in self.calls:
-                            if call[0] == invoker and call[1] != method.name and call[4] == 'self' \
-                                    and call[2] == method.name:
-                                caller = next((m for m in invoker_methods if m.name == call[1]), None)
-                                caller_linked = linked_names(caller, field, getters) if caller else set()
-                                params = method_parameters(method)
-                                for index, arg in enumerate(call[5].args):
-                                    if index < len(params) and expression_has(arg, field, caller_linked, getters):
-                                        linked.add(params[index])
-                        method_linked[method.name] = linked
+                        takers = set()
+                        for one in nodes_of(method.body):
+                            if isinstance(one, (ast.Assign, ast.AnnAssign)) and take_call(one.value):
+                                targets = one.targets if isinstance(one, ast.Assign) else [one.target]
+                                takers.update(t.id for t in targets if isinstance(t, ast.Name))
+                        loops = [one for one in nodes_of(method.body)
+                                 if isinstance(one, (ast.For, ast.AsyncFor, ast.While))]
+                        fired = set()
+                        for one in nodes_of(method.body):
+                            if isinstance(one, ast.Expr):
+                                answer = one.value
+                                while isinstance(answer, ast.Await):
+                                    answer = answer.value
+                                if isinstance(answer, ast.Call):
+                                    fired.add(answer)
+                        by_method[method.name] = (linked, takers, loops, fired)
                     for call in calls:
-                        linked = method_linked.get(call[1], set())
-                        if call[4] in linked and any(call[1] != store[1] for store in storage):
+                        linked, takers, loops, fired = by_method.get(call[1], (set(), set(), [], set()))
+                        if call[4] not in linked or call[5] not in fired:
+                            continue
+                        if call[4] not in takers and not any(in_loop(one, call[5]) for one in loops):
+                            continue
+                        if any(call[1] != store[1] for store in storage):
                             invokers.append(invoker)
                             break
                     if invoker in invokers:

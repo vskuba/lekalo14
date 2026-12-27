@@ -105,8 +105,156 @@ def test_command_not_direct_or_observer(tmp_path):
                 self.queue.append(command)
                 for item in self.queue:
                     item.execute()
+
+        class ByKey:
+            def __init__(self):
+                self.handlers = {}
+
+            def store(self, key, handler):
+                self.handlers[key] = handler
+
+            def serve(self, key):
+                handler = self.handlers[key]
+                handler.execute()
+
+        class Picked:
+            def __init__(self):
+                self.log = []
+                self.h = {}
+
+            def add(self, key, command):
+                self.h[key] = command
+
+            def pick(self, key):
+                return self.h[key]
+
+            def serve(self, key):
+                for note in self.log:
+                    c = self.pick(key)
+                    c.execute()
+
+        class Sliced:
+            def __init__(self):
+                self.q = []
+
+            def add(self, job):
+                self.q.append(job)
+
+            def drain(self):
+                for c in self.q[1:]:
+                    c.execute()
+
+        class AfterLoop:
+            def __init__(self):
+                self.q = []
+
+            def add(self, job):
+                self.q.append(job)
+
+            def start(self):
+                for job in self.q:
+                    job.name
+                job.execute()
+
+        class Collects:
+            def __init__(self):
+                self.items = []
+
+            def add(self, item):
+                self.items.append(item)
+
+            def out(self):
+                answers = []
+                for p in self.items:
+                    answers.append(p.execute())
+                return answers
     '''
     assert commands(tmp_path, source) == []
+
+
+def test_command_taken_out_one_by_one(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Job(ABC):
+            @abstractmethod
+            def run(self):
+                raise NotImplementedError
+
+        class Copy(Job):
+            def __init__(self, target):
+                self.target = target
+
+            def run(self):
+                return self.target.copy()
+
+        class Move(Job):
+            def __init__(self, target):
+                self.target = target
+
+            def run(self):
+                return self.target.move()
+
+        class Queue:
+            def __init__(self):
+                self.jobs = []
+
+            def submit(self, job):
+                self.jobs.append(job)
+
+            def work(self):
+                while self.jobs:
+                    job = self.jobs.pop()
+                    job.run()
+
+            def take(self):
+                job = self.jobs.pop()
+                job.run()
+    '''
+    assert commands(tmp_path, source) == [
+        ('command', 'shop.Job', ['shop.Copy', 'shop.Job', 'shop.Move', 'shop.Queue']),
+    ]
+
+
+def test_command_stored_in_a_tuple_and_run(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Step(ABC):
+            @abstractmethod
+            def apply(self):
+                raise NotImplementedError
+
+        class First(Step):
+            def __init__(self, name):
+                self.name = name
+
+            def apply(self):
+                return 'first:' + self.name
+
+        class Second(Step):
+            def __init__(self, name):
+                self.name = name
+
+            def apply(self):
+                return 'second:' + self.name
+
+        class Plan:
+            def __init__(self):
+                self.steps = []
+
+            def add(self, step_class, name):
+                self.steps.append((1, step_class, name))
+
+            def do_all(self):
+                while self.steps:
+                    _, step_class, name = self.steps.pop()
+                    step = step_class(name)
+                    step.apply()
+    '''
+    assert commands(tmp_path, source) == [
+        ('command', 'shop.Step', ['shop.First', 'shop.Plan', 'shop.Second', 'shop.Step']),
+    ]
 
 
 def test_command_single_public_abstract_method_is_a_run_method(tmp_path):
@@ -183,3 +331,55 @@ def test_command_private_single_abstract_method_is_not_a_run_method(tmp_path):
                     item._copy(None)
     '''
     assert commands(tmp_path, source) == []
+
+
+def test_command_more_exact_than_lazy_load(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Log:
+            pass
+
+        class Jobs(ABC):
+            def __init__(self):
+                self._log = None
+
+            @abstractmethod
+            def execute(self):
+                raise NotImplementedError
+
+            def log(self):
+                if self._log is None:
+                    self._log = Log()
+                return self._log
+
+        class Save(Jobs):
+            def __init__(self, item):
+                self.item = item
+
+            def execute(self):
+                return self.item.save()
+
+        class Delete(Jobs):
+            def __init__(self, item):
+                self.item = item
+
+            def execute(self):
+                return self.item.delete()
+
+        class Runner:
+            def __init__(self):
+                self.queue = []
+
+            def add(self, command):
+                self.queue.append(command)
+
+            def run_all(self):
+                for command in self.queue:
+                    command.execute()
+    '''
+    rows = groups_of(tmp_path, source)
+    assert [one for one in rows if one[0] == 'command'] == [
+        ('command', 'shop.Jobs', ['shop.Delete', 'shop.Jobs', 'shop.Runner', 'shop.Save']),
+    ]
+    assert [one for one in rows if one[0] == 'lazy_load'] == []
