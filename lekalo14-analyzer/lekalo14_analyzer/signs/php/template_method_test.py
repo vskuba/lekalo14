@@ -110,6 +110,36 @@ class Second extends Factory {
 }
 '''
     assert found(tmp_path / 'checked', {'factory.php': checked}) == []
+    helper = '''<?php
+namespace App;
+class Product {}
+abstract class Factory {
+    public function make(): Product { return $this->create(); }
+    abstract protected function create(): Product;
+}
+class First extends Factory {
+    protected function create(): Product { $product = $this->instantiate(); return $product; }
+    protected function instantiate(): Product { return new Product(); }
+}
+class Second extends Factory { protected function create(): Product { return new Product(); } }
+'''
+    assert found(tmp_path / 'helper', {'factory.php': helper}) == []
+    closed = '''<?php
+namespace App;
+class Product {}
+abstract class Factory {
+    public function make(): Product { return $this->create(); }
+    abstract protected function create(): Product;
+}
+class First extends Factory { protected function create(): Product { return new Product(); } }
+class Second extends Factory {
+    protected function create(): Product {
+        $check = function (): int { return 1; };
+        return new Product();
+    }
+}
+'''
+    assert found(tmp_path / 'closed', {'factory.php': closed}) == []
 
 
 def test_a_step_that_only_gives_a_constant_is_not_template_method(tmp_path):
