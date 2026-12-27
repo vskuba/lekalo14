@@ -138,3 +138,28 @@ def test_an_empty_body_beside_a_neutral_answer_is_null(tmp_path):
     text = TRAIT + '''pub struct Mute; impl Sink for Mute { fn write(&mut self, text: &str) -> i32 { 0 }
         fn rest(&mut self) -> Vec<String> { } fn quiet(&mut self) -> bool { false } }'''
     assert seen(tmp_path, text) == {('Sink', ('Mute', 'Sink'))}
+
+
+def test_a_type_with_data_of_its_own_answers_rather_than_stands_in(tmp_path):
+    """The class carries the query inside and answers `None` about it: an ordinary node, not a null object."""
+    text = '''pub struct Query { pub sql: String }
+        pub trait Counted { fn rows(&mut self) -> Option<usize>; fn name(&mut self) -> String; }
+        pub struct Real { pub q: Query }
+        impl Counted for Real { fn rows(&mut self) -> Option<usize> { Some(self.q.sql.len()) }
+            fn name(&mut self) -> String { self.q.sql.clone() } }
+        pub struct Held { pub query: Query }
+        impl Counted for Held { fn rows(&mut self) -> Option<usize> { None }
+            fn name(&mut self) -> String { String::new() } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_a_stand_in_holds_nothing(tmp_path):
+    """A unit type answers the contract with nothing where a real one writes: the null object."""
+    text = '''pub trait Counted { fn rows(&mut self) -> Option<usize>; fn name(&mut self) -> String; }
+        pub struct Real { pub n: i32 }
+        impl Counted for Real { fn rows(&mut self) -> Option<usize> { Some(self.n as usize) }
+            fn name(&mut self) -> String { "real".into() } }
+        pub struct None_;
+        impl Counted for None_ { fn rows(&mut self) -> Option<usize> { None }
+            fn name(&mut self) -> String { String::new() } }'''
+    assert seen(tmp_path, text) == {('Counted', ('Counted', 'None_'))}

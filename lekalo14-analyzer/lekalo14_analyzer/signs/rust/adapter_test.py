@@ -142,3 +142,34 @@ def test_a_generic_name_is_no_library_object(tmp_path):
         pub struct Bridge<T: Source> { inner: T }
         impl<T: Source> Source for Bridge<T> { fn take(&mut self, key: &str) -> String { self.inner.take(key) } }'''
     assert not seen(tmp_path, text)
+
+
+def test_an_associated_type_of_a_parameter_is_no_library(tmp_path):
+    """`item: U::Output` names no class of a library: a type parameter stands for anything."""
+    text = '''pub trait Source { fn take(&mut self, key: &str) -> String; }
+        pub struct Bridge<U> { inner: U, item: U }
+        impl<U: Source> Source for Bridge<U> { fn take(&mut self, key: &str) -> String { self.inner.take(key) } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_a_parameter_mentioned_in_a_closure_is_no_hand_over(tmp_path):
+    """The key only appears inside a closure the class runs itself: the object is asked, not handed to."""
+    text = '''extern crate far_lib;
+        use far_lib::Far;
+        pub trait Source { fn take(&mut self, key: &str) -> i32; }
+        pub struct Bridge { inner: Far }
+        impl Source for Bridge { fn take(&mut self, key: &str) -> i32 {
+            self.inner.scan(|name| name == key) } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_a_foreign_object_kept_in_brackets(tmp_path):
+    """`struct Bridge(Far);` — a tuple struct keeps its one library object by place."""
+    text = '''extern crate far_lib;
+        use far_lib::Far;
+        pub trait Source { fn take(&mut self, key: &str) -> String; fn reset(&mut self) -> i32; }
+        pub struct Bridge(Far);
+        impl Source for Bridge {
+            fn take(&mut self, key: &str) -> String { self.0.read(key) }
+            fn reset(&mut self) -> i32 { self.0.reset() } }'''
+    assert seen(tmp_path, text) == {('Source', 6, ('Bridge',))}

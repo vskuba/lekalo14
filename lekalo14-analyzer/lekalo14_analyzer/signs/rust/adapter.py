@@ -20,8 +20,8 @@ SKIP = STREAMS | DATES | LOGS | FAULTS | IDS | CONTAINERS | MAPS | PLAIN | BOXES
 
 def library_type(signs, word, space, params):
     """A type the file took from a library: named by an import whose root is none of the crates of this project."""
-    if not word or word.split('.')[-1] in SKIP or word in params:
-        return False
+    if not word or word.split('.')[-1] in SKIP or word.split('.')[0] in params:
+        return False  # `T::Item` of a type parameter is no object of a library
     parts = word.split('.')
     crates = signs.language.crates
     items = signs.language.items[space]
@@ -123,13 +123,12 @@ class AdapterSign:
         return None
 
     def takes_param(self, node, names, bound):
-        """Whether a value is one of the parameters, also through one conversion or a local name."""
+        """Whether the value IS one of the parameters: through one conversion or one local name, but not
+        merely mentioned inside a closure the class runs itself — that is work over the answer, not a hand-over."""
         name = unwrapped(node)
         if name in names:
             return True
-        if name in bound:
-            return self.takes_param(bound[name], names, bound)
-        return any(text(two) in names for two in walk(node) if two.type == 'identifier')
+        return name in bound and self.takes_param(bound[name], names, bound)
 
     def chained(self, call):
         """The answer of the call is worked on further inside the same expression."""

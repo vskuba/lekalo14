@@ -6,10 +6,17 @@ false, 0, empty text, an empty collection. None of these: a method that gives ba
 method that hands the object over (the type itself, in any form, is an answer, not a nothing), a method that throws, a
 type whose parent works on its own. Code marked out by `#[cfg(test)]` is a stub of a test, not a pattern.
 """
-from ...trees.rust_signs import (EVERYDAY, add, given_back, method_of, text, walk)
+from ...trees.rust_signs import (EVERYDAY, add, given_back, head, method_of, text, walk)
 
 NEUTRAL_TEXT = {'""', 'r#""#', "''", "'\\0'"}
 CALLS = {'new', 'default'}   # `new` and `default` are the constructor convention of the language
+
+
+def empty_of(struct):
+    """Whether the type carries no data: no named field, and nothing behind the brackets but `()`."""
+    if struct.fields:
+        return False
+    return all(head(node) == '' for _place, (node, _line) in struct.placed.items())  # `struct No(());` holds nothing
 
 
 def marked_out(node):
@@ -109,6 +116,9 @@ class NullObjectSign:
             info = signs.traits.get(impl.trait_full)
             if info is None or impl.trait_word in EVERYDAY:
                 continue  # a contract every type may have is no contract; one that demands nothing has no null answer
+            struct = signs.structs.get(impl.record)
+            if struct is None:
+                continue
             written = {signs.own(one): one for one in impl.functions}
             self.written.setdefault(impl.trait_full, {}).setdefault(
                 impl.record, {one: works(two) for one, two in written.items() if one in info.required})
@@ -116,8 +126,8 @@ class NullObjectSign:
                 continue  # this type works: it is not the empty one
             if not all(one in written for one in info.required):
                 continue  # it leaves a demanded method to someone else
-            if marked_out(impl.node):
-                continue  # a stub the compiler only builds for a test stands in for nothing real
+            if marked_out(impl.node) or not empty_of(struct):
+                continue  # a stub the compiler builds only for a test, or a type with data of its own
             if not any(returns_neutral(two) for one, two in written.items() if one in info.required):
                 continue  # every body is an empty hook of the parent: a stub, not an empty object
             line = min((two.start_point.row + 1) for two in impl.functions if signs.own(two) in info.required)

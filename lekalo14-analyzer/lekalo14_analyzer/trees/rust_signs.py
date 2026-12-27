@@ -308,6 +308,9 @@ class StructInfo:
                 for place, one in enumerate(body.named_children):
                     self.placed[str(place)] = (one, one.start_point.row + 1)
                 return
+            if body.type == 'ordered_field_declaration_list':  # a tuple struct: `Foo(Bar)` keeps its parts by place
+                for place, one in enumerate(body.named_children):
+                    self.placed[str(place)] = (one, one.start_point.row + 1)
             for one in body.named_children:
                 if one.type == 'field_declaration':
                     self.fields[text(one.child_by_field_name('name'))] = (one.child_by_field_name('type'), one.start_point.row + 1)
