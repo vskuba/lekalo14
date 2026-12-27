@@ -99,3 +99,18 @@ class Counter {
 }
 '''
     assert found(tmp_path, {'counter.php': text}) == []
+
+
+def test_a_method_with_a_required_argument_is_not_lazy_load(tmp_path):
+    """The key comes from the caller's argument: a cache, not a lazy field."""
+    text = '''<?php
+namespace App;
+class Client {}
+class Gateway {
+    private ?Client $client = null;
+    public function getClient(string $name): Client {
+        return $this->client ??= new Client();
+    }
+}
+'''
+    assert found(tmp_path, {'gateway.php': text}) == []

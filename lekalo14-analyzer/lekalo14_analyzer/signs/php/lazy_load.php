@@ -20,6 +20,11 @@ class LazyLoadSign
                 if ($this->returnsPlain($method)) {
                     continue; // a number, text or counted result is not an object
                 }
+                foreach ($method->getParams() as $param) {
+                    if ($param->default === null && !$param->variadic) {
+                        continue 2; // a required argument makes a cache by key, not a lazy load
+                    }
+                }
                 $hit = $this->lazy($method, $signs, $finder);
                 if ($hit !== null) {
                     $this->found[] = [$name, $file, $method->name->toString(), $hit[0], $hit[1]];
@@ -39,7 +44,8 @@ class LazyLoadSign
         foreach ($this->shallow($stmts, [Node\Expr\AssignOp\Coalesce::class]) as $assign) {
             $field = $this->fieldOf($assign->var, $signs);
             if ($field !== null && $this->makesObject($assign->expr, $signs) && $this->gives($method, $assign, $signs, $finder)
-                && !($assign->var instanceof Node\Expr\ArrayDimFetch && $assign->var->dim instanceof Node\Expr\Variable)) {
+                && !$this->dimFromCaller($assign->var, $method, $finder)
+                && !$this->keyedByCaller($method, $finder)) {
                 return [$field, $assign->getStartLine()];
             }
         }
@@ -51,7 +57,8 @@ class LazyLoadSign
             }
             foreach ($finder->findInstanceOf($if->stmts, Node\Expr\Assign::class) as $assign) {
                 if ($this->fieldOf($assign->var, $signs) === $field && $this->makesObject($assign->expr, $signs)
-                    && !($assign->var instanceof Node\Expr\ArrayDimFetch && $assign->var->dim instanceof Node\Expr\Variable)) {
+                    && !$this->dimFromCaller($assign->var, $method, $finder)
+                    && !$this->keyedByCaller($method, $finder)) {
                     $returns = $finder->findInstanceOf($stmts, Node\Stmt\Return_::class);
                     foreach ($returns as $return) {
                         if ($this->fieldOf($return->expr, $signs) === $field) {
@@ -105,6 +112,37 @@ class LazyLoadSign
             $type = $type->type;
         }
         return $type instanceof Node\Identifier;
+    }
+
+    /** Whether a keyed field takes its key from a caller argument of the method. */
+    private function dimFromCaller(?Node $expr, Node\Stmt\ClassMethod $method, \PhpParser\NodeFinder $finder): bool
+    {
+        if (!$expr instanceof Node\Expr\ArrayDimFetch || $expr->dim === null) {
+            return false;
+        }
+        $params = [];
+        foreach ($method->getParams() as $param) {
+            if ($param->var instanceof Node\Expr\Variable && is_string($param->var->name)) {
+                $params[$param->var->name] = true;
+            }
+        }
+        foreach ($finder->findInstanceOf([$expr->dim], Node\Expr\Variable::class) as $var) {
+            if (is_string($var->name) && isset($params[$var->name])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Any keyed access in the method whose key comes from a caller argument. */
+    private function keyedByCaller(Node\Stmt\ClassMethod $method, \PhpParser\NodeFinder $finder): bool
+    {
+        foreach ($this->shallow($method->stmts ?? [], [Node\Expr\ArrayDimFetch::class]) as $dim) {
+            if ($this->dimFromCaller($dim, $method, $finder)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The field of a $this->x or $this->x[key] expression, or null. */
