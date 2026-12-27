@@ -376,11 +376,13 @@ def plain_data(name):
     root = full.split('.', 1)[0]
     if last in ('int', 'float', 'str', 'bool', 'bytes', 'bytearray', 'complex', 'None', 'NoneType', 'object',
                 'Any', 'TypeVar', 'memoryview', 'Decimal', 'UUID', 'Path', 'PurePath', 'PosixPath', 'WindowsPath',
-                'date', 'datetime', 'time', 'timedelta', 'tzinfo', 'Pattern', 'Match', 'Logger'):
+                'date', 'datetime', 'time', 'timedelta', 'tzinfo', 'Pattern', 'Match', 'Logger',
+                'BytesIO', 'StringIO', 'TextIO', 'IO', 'BinaryIO', 'BufferedReader', 'BufferedWriter',
+                'TextIOWrapper', 'FileIO', 'RawIOBase', 'BufferedIOBase', 'TextIOBase'):
         return True
     if root in ('builtins', 'typing', 'typing_extensions', 'collections', 'datetime', 'time', 'calendar', 'logging',
-                'decimal', 'fractions', 'numbers', 'uuid', 'pathlib', 'io', 're', 'types', 'functools', 'itertools',
-                'operator', 'enum', 'abc'):
+                'decimal', 'fractions', 'numbers', 'uuid', 'pathlib', 'io', '_io', 're', 'types', 'functools',
+                'itertools', 'operator', 'enum', 'abc'):
         return True
     return False
 

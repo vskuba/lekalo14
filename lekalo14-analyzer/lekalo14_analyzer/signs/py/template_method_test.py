@@ -250,3 +250,69 @@ def test_template_method_one_find_per_parent_best_then_first(tmp_path):
         ('template_method', 'shop.Workflow::run',
          ['shop.FirstWorkflow', 'shop.SecondWorkflow', 'shop.Workflow']),
     ]
+
+
+def test_template_method_factory_step_does_not_count(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Connection:
+            pass
+
+        class Handler(ABC):
+            @abstractmethod
+            def create_connection(self, alias):
+                raise NotImplementedError
+
+            def __getitem__(self, alias):
+                connection = self.create_connection(alias)
+                return connection
+
+        class FirstHandler(Handler):
+            def create_connection(self, alias):
+                self.alias = alias
+                return self.Connection()
+
+        class SecondHandler(Handler):
+            def create_connection(self, alias):
+                self.alias = alias
+                return self.Connection()
+    '''
+    assert templates(tmp_path, source) == []
+
+
+def test_template_method_parent_with_another_step_stays(tmp_path):
+    source = '''
+        class Connection:
+            pass
+
+        class Handler:
+            def create_connection(self):
+                raise NotImplementedError
+
+            def finish(self):
+                raise NotImplementedError
+
+            def get(self):
+                connection = self.create_connection()
+                self.finish()
+                return connection
+
+        class FirstHandler(Handler):
+            def create_connection(self):
+                return Connection()
+
+            def finish(self):
+                return 'ready:' + str(self)
+
+        class SecondHandler(Handler):
+            def create_connection(self):
+                return Connection()
+
+            def finish(self):
+                return 'done:' + str(self)
+    '''
+    assert templates(tmp_path, source) == [
+        ('template_method', 'shop.Handler::get',
+         ['shop.FirstHandler', 'shop.Handler', 'shop.SecondHandler']),
+    ]

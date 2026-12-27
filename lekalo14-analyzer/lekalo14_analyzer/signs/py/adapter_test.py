@@ -512,3 +512,44 @@ def test_adapter_unproven_import_is_not_a_foreign_class(tmp_path):
         ''',
     }
     assert adapters(tmp_path, files) == []
+
+
+def test_adapter_project_encoder_and_plain_stream_are_not_foreign(tmp_path):
+    files = {
+        'app/adapters.py': '''
+            import io
+            from io import BytesIO
+            from json import JSONEncoder
+            from typing import Protocol
+
+            class Encoder:
+                def encode(self, value):
+                    return str(value)
+
+            class Port(Protocol):
+                def send(self, value): ...
+
+            class StreamAdapter(Port):
+                def __init__(self, file: BytesIO):
+                    self.file: BytesIO = file
+                    self.encoder: JSONEncoder = Encoder()
+
+                def send(self, value):
+                    return self.encoder.encode(value)
+
+            class BareStreamAdapter(Port):
+                def __init__(self, file: StringIO):
+                    self.file: StringIO = file
+
+                def send(self, value):
+                    return self.file.write(value)
+
+            class IOStreamAdapter(Port):
+                def __init__(self, file: io.StringIO):
+                    self.file: io.StringIO = file
+
+                def send(self, value):
+                    return self.file.write(value)
+        ''',
+    }
+    assert adapters(tmp_path, files) == []

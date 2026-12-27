@@ -194,3 +194,45 @@ def test_observer_not_pipeline_or_plain_data(tmp_path):
                     word.upper()
     '''
     assert observers(tmp_path, plain) == []
+
+
+def test_observer_not_a_list_filled_by_the_class_and_emptied_before_the_loop(tmp_path):
+    source = '''
+        class Item:
+            def save(self):
+                pass
+
+            def save_deferred_fields(self):
+                pass
+
+        class Loader:
+            def __init__(self):
+                self.pending = []
+
+            def fill(self, item):
+                self.pending.append(item)
+
+            def load(self, item):
+                self.fill(item)
+
+            def handle(self, items):
+                self.pending = []
+                for item in items:
+                    self.load(item)
+                for item in self.pending:
+                    item.save_deferred_fields()
+
+        class RealSubject:
+            def __init__(self):
+                self.observers = []
+
+            def attach(self, observer):
+                self.observers.append(observer)
+
+            def notify(self, event):
+                for observer in self.observers:
+                    observer.update(event)
+    '''
+    found = observers(tmp_path, source)
+    assert ('observer', 'shop.RealSubject', ['shop.RealSubject']) in found
+    assert all(one[1] != 'shop.Loader' for one in found)

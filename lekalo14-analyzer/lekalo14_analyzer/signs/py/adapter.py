@@ -115,6 +115,7 @@ class Sign:
     def __init__(self):
         self.abstract_methods = {}  # class -> abstract method names
         self.fields = {}  # class -> field -> (base class, item class, is a collection)
+        self.field_assignments = {}  # class -> field -> class named by the value assigned to it
         self.delegations = {}  # class -> method -> field -> lines
         self.own_methods = {}  # class -> method -> method node
 
@@ -123,7 +124,10 @@ class Sign:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
             self.abstract_methods[full] = {one.name for one in methods if is_abstract_method(one)}
             fields = dict(reader.class_fields.get(full, {}))
+            assigned = {}
             # A class method call such as Parser.parse(...) makes a foreign object of the imported class.
+            # A value of this project assigned to a field wins over a library annotation (JSONEncoder over
+            # ScrapyJSONEncoder); that is the object the class really keeps.
             for method in methods:
                 for one in nodes_of(method.body):
                     if isinstance(one, ast.Assign):
@@ -132,16 +136,20 @@ class Sign:
                         targets, value = [one.target], one.value
                     else:
                         continue
-                    if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
-                        continue
-                    base = imported_class(resolver, value.func.value)
-                    if base is None:
-                        continue
                     for target in targets:
                         prop = own_property(target)
-                        if prop:
-                            fields[prop] = (base, None, False)
+                        if not prop:
+                            continue
+                        if isinstance(value, ast.Call) and isinstance(value.func, (ast.Name, ast.Attribute)):
+                            resolved = resolver.resolve_dotted(value.func)
+                            if resolved:
+                                assigned[prop] = resolved
+                        if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute):
+                            base = imported_class(resolver, value.func.value)
+                            if base is not None:
+                                fields[prop] = (base, None, False)
             self.fields[full] = fields
+            self.field_assignments[full] = assigned
             self.own_methods[full] = {one.name: one for one in methods}
             if not any(not (isinstance(base, ast.Name) and base.id == 'object') for base in node.bases):
                 continue
@@ -166,7 +174,12 @@ class Sign:
         for full, record in sorted(types.all.items()):
             if record['kind'] != 'class':
                 continue
-            fields = self.fields.get(full, {})
+            fields = dict(self.fields.get(full, {}))
+            for field, assigned in self.field_assignments.get(full, {}).items():
+                if assigned in types.all and field in fields:
+                    base, item, collection = fields[field]
+                    if not collection:
+                        fields[field] = (assigned, item, collection)
             foreign = []
             reject = False
             for field, info in fields.items():

@@ -171,6 +171,26 @@ def inner_list_loops(body, listvar):
     return found
 
 
+def field_cleared_before(nodes, field, line):
+    """The field is emptied in the same method before the loop that walks it."""
+    for one in nodes:
+        if getattr(one, 'lineno', line) >= line:
+            continue
+        if isinstance(one, ast.Assign):
+            for target in one.targets:
+                if own_property(target) != field:
+                    continue
+                value = one.value
+                if isinstance(value, (ast.List, ast.Tuple, ast.Set)) and not value.elts:
+                    return True
+                if isinstance(value, ast.Dict) and not value.keys:
+                    return True
+        if isinstance(one, ast.Expr) and isinstance(one.value, ast.Call) and isinstance(one.value.func, ast.Attribute) \
+                and own_property(one.value.func.value) == field and one.value.func.attr == 'clear':
+            return True
+    return False
+
+
 class Sign:
     """The Observer sign of Python."""
 
@@ -295,10 +315,20 @@ class Sign:
                     item_types.setdefault(field, kept)
                 elif candidates:
                     plain_fields.add(field)
+            self_called_adds = set()
+            for method, nodes in zip(methods, method_nodes):
+                for one in nodes:
+                    if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
+                        if isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' and one.func.attr in {
+                                add_method.name for _, _, _, _, add_method in puts}:
+                            self_called_adds.add(one.func.attr)
             for method, nodes in zip(methods, method_nodes):
                 for loop in (one for one in nodes if isinstance(one, (ast.For, ast.AsyncFor))):
                     field, form = loop_field(loop.iter, fields)
                     if field is None:
+                        continue
+                    if field_cleared_before(nodes, field, loop.lineno) and any(
+                            add_method.name in self_called_adds for f, _, _, _, add_method in puts if f == field):
                         continue
                     if field in map_fields and form == 'list':
                         continue

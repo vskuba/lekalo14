@@ -19,14 +19,32 @@ def literal(node):
     return False
 
 
+def new_call(node):
+    """A call that names a class: a capitalised name or a class held in a *_cls / *_class variable."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id.endswith(('_cls', '_class')) or func.id[:1].isupper()
+    if isinstance(func, ast.Attribute):
+        return func.attr[:1].isupper()
+    return False
+
+
 def kind_of(method, resolver):
     """A step that only returns a constant or a new object is not a template step of its own."""
     body = body_statements(method.body)
     if not body:
         return 'normal'
+    if method.name.startswith(('create_', 'make_', 'get_new_')):
+        returns = [one.value for one in ast.walk(method) if isinstance(one, ast.Return)]
+        if returns and all(value is not None and (new_call(value) or (
+                isinstance(value, ast.Call) and isinstance(value.func, (ast.Name, ast.Attribute))
+                and resolver.resolve_dotted(value.func))) for value in returns):
+            return 'new_object'
     if all(isinstance(one, ast.Return) and one.value is not None for one in body):
         if all(isinstance(one.value, ast.Call) and isinstance(one.value.func, (ast.Name, ast.Attribute))
-               and resolver.resolve_dotted(one.value.func) for one in body):
+               and (resolver.resolve_dotted(one.value.func) or new_call(one.value)) for one in body):
             return 'new_object'
         if len(body) == 1 and literal(body[0].value):
             return 'constant'
