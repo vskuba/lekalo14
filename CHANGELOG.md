@@ -2,6 +2,11 @@
 
 A change that finds less is named first.
 
+## 1.4.2
+
+- The page of the map has the same one header with and without the analyzer: the project, its folder,
+  Download PNG and the theme.
+
 ## 1.4.1
 
 - A tag on a list or a mapping, `files: !!seq ["a.py"]`, is an error, as on a value: the contract said so,
