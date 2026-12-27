@@ -25,7 +25,7 @@ function commonPlace(paths, copyWord) {
 }
 
 /*
-types: [name, path, kind, parents]; members: the types of the group; choice: { role, name, place, parts, others }, when a sign found the
+types: [name, path, kind, parents]; members: the types of the group; choice: { role, name, place, parts, others, hides }, when a sign found the
 place that chooses; all: every path of the project; repeats: alike classes without a contract, one would join them.
 The answer: rows { path, role, note, state, from } of the proposed files.
 */
@@ -76,17 +76,23 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
     shared = [...new Set(variants.flatMap(t => [...ancestors(t)]))]
       .filter(t => t !== contract && variants.filter(v => ancestors(v).has(t)).length > 1)
       .filter(t => withoutContract || ancestors(t).has(contract)),
+    // a function without a name says where it stands, not what file it could have
+    unnamed = p => /^anon\d+$/.test(p[0]),
+    hidden = choice ? choice.parts.filter(p => !isType(p) && unnamed(p)).length : 0,
     parts = [
       ...variants.map(t => ({ name: nameOf(t), path: types[t][1] })),
-      ...(choice ? choice.parts.filter(p => !isType(p)).map(([name, path]) => ({ name, path })) : []),
+      ...(choice ? choice.parts.filter(p => !isType(p) && !unnamed(p)).map(([name, path]) => ({ name, path })) : []),
     ].filter(p => p.path);
   const paths = [...new Set(parts.map(p => p.path))];
+  if (!parts.length && hidden && choice.role) return [{ path: choice.place, role: choice.role, note: choice.name }];
   if (!parts.length || (parts.length < 2 && !choice) || (paths.length == 1 && !choice)) return null;
 
   const rows = [];
   if (choice?.role) rows.push({ path: choice.place, role: choice.role, note: choice.name });
   const family = withoutContract ? snakeFamily(parts.map(p => p.name)) : null,
-    title = family ? family.title : withoutContract ? commonEnding(parts.map(p => p.name)) : nameOf(contract),
+    ending = commonEnding(parts.map(p => p.name)),
+    // one name alone is no family, and leadersOf, roseOf share a small word, not a contract
+    title = family ? family.title : !withoutContract ? nameOf(contract) : (parts.length > 1 || !hidden) && ending.length > 2 ? ending : "",
     // a file of Python is named in small letters, also when a class gives it the name
     fileName = name => (paths[0].endsWith(".py") ? name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase() : name),
     short = name => (family ? family.short(name) : name.replace(/^_+(?=\w)/, ""));
@@ -101,7 +107,7 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
     mine = new Set([...paths, ...rows.map(r => r.path)]),
     strangers = all.filter(p => p.startsWith(folder) && !p.slice(folder.length).includes("/") && !mine.has(p) && !/test/i.test(p)),
     // a place full of other files tells nothing apart: then the variants get a folder of their own
-    crowded = parts.length > 1 && !copies && !scattered && (paths.length == 1 || strangers.length * 2 >= paths.length),
+    crowded = parts.length + hidden > 1 && !copies && !scattered && (paths.length == 1 || strangers.length * 2 >= paths.length),
     subject = wordsOf((title || choice?.name || "").replace(/^(Abstract|Base)|Interface$/g, "")).filter(w => /\w/.test(w)),
     ownName = /[A-Z]/.test(folder) ? subject.join("") : subject.join("_").replace(/_+/g, "_").replace(/^_|_$/g, "").toLowerCase(),
     // language/ beside language.py: Python would find only one of them
@@ -110,8 +116,8 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
   // wrappers and links always have a contract: when it is not among the types, a library brings it
   if (withoutContract && title && !choice?.others) {
     const top = copies ? folder.slice(0, folder.indexOf("{")) : home,
-      ending = place.slice(place.lastIndexOf("."));
-    rows.push({ path: top + title + ending, role: "contract", note: title, state: "new" });
+      suffix = place.slice(place.lastIndexOf("."));
+    rows.push({ path: top + title + suffix, role: "contract", note: title, state: "new" });
   }
   // the classes of the same contract that wrap nothing
   if (choice?.others && !withoutContract)
@@ -119,9 +125,12 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
       if (ancestors(t).has(contract) && one[2] == "class" && !variants.includes(t)) rows.push({ path: one[1], role: "other" });
   const file = path => path.slice(path.lastIndexOf("/") + 1);
   if (copies) rows.push({ path: place, role: "variant", files: paths });
-  else if (paths.length == 1 && parts.length > 1) for (const p of parts) rows.push({ path: home + fileName(short(p.name)) + file(place).replace("{name}", ""), role: "variant", state: "moved", from: p.path });
+  else if (paths.length == 1 && parts.length + hidden > 1) for (const p of parts) rows.push({ path: home + fileName(short(p.name)) + file(place).replace("{name}", ""), role: "variant", state: "moved", from: p.path });
   else for (const p of paths) rows.push(home == folder ? { path: p, role: "variant" } : { path: home + file(p), role: "variant", state: "moved", from: p });
   if (!copies && !scattered) rows.push({ path: home + file(place), role: "next", state: "new" });
+  // a module is one file that hides its functions: a big one becomes several, one for a subject, not one for a function
+  if (choice?.hides) 
+    return rows.filter(r => r.role == choice.role || r.role == "next").map(r => (r.role == "next" ? { ...r, subject: true } : r));
   return rows;
 }
 if (typeof module != "undefined") module.exports = { architectureOf, commonEnding, commonPlace };

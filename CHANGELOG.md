@@ -9,6 +9,7 @@ A change that finds less is named first.
 - A design pattern goes before a pattern of files: logic of a found design pattern is green also when a pattern
   of `.lekalo14` covers its file. The order is a described design pattern, a found one, a pattern of files, the rest.
 - A design pattern that stands whole in one function names the circle of that function.
+  Its page shows the files now and proposed. A big module is proposed as one file for a subject.
 
 ## 1.4.3
 

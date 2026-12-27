@@ -90,3 +90,16 @@ test("classes of one Python file get files in small letters", () => {
   const rows = of(types, { choice: { role: "choice", name: "CARRIERS", place: "s/delivery.py", parts: [1, 2, 3] } });
   assert.deepEqual(rows.filter(r => r.includes("moved")), ["variant moved s/carrier/post.py", "variant moved s/carrier/night_courier.py", "variant moved s/carrier/pickup.py"]);
 });
+test("a module of many functions becomes a file for a subject, not a file for a function", () => {
+  const inner = ["badge", "chart", "table"].map(name => [name, "app/ui-kit.js"]);
+  assert.deepEqual(of([], { members: [], choice: { role: "choice", hides: true, name: "UiKit", place: "app/ui-kit.js", parts: inner } }), [
+    "choice app/ui-kit.js",
+    "next new app/ui_kit/{name}.js",
+  ]);
+});
+test("a function without a name gets no file, and a small shared word is no contract", () => {
+  const find = (role, ...names) => of([], { members: [], choice: { role, name: "LISTENERS", place: "app/a.js", parts: names.map(name => [name, "app/a.js"]) } });
+  assert.deepEqual(find("choice", "remember", "anon12"), ["choice app/a.js", "variant moved app/listeners/remember.js", "next new app/listeners/{name}.js"]);
+  assert.deepEqual(find("choice", "anon7", "anon12"), ["choice app/a.js"]);
+  assert.deepEqual(find("choice", "roseOf", "leadersOf"), ["choice app/a.js", "variant moved app/listeners/roseOf.js", "variant moved app/listeners/leadersOf.js", "next new app/listeners/{name}.js"]);
+});

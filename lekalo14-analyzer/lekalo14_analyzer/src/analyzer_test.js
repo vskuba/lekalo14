@@ -488,3 +488,13 @@ test("the part box words are entries of analyzerText", () => {
   assert.ok(source.includes("partHere:"), "the parts line is a word of analyzerText");
   assert.ok(source.includes('showWholePattern: "Show the whole pattern"'), "Show the whole pattern is a word of analyzerText");
 });
+
+test("a circle of one function that is a pattern, or a part of one, has its box and its files, now and proposed", () => {
+  const at = (needle, from) => source.indexOf(needle, from),
+    leaf = at("const box = patternBox(node);", 0),
+    group = at("} else {", leaf);
+  assert.ok(leaf > 0 && at("col(filesBox(node, files))", leaf) < group, "the files stand beside the actions");
+  const box = at("function patternBox(n)", 0);
+  assert.ok(at("partOfFind(n)", box) < at("!wholeFinds.has(n)", box), "a part is asked for before the plain function is left out");
+  assert.ok(at("part.piece ? analyzerText.pieceHere", 0) > 0, "less than one function counts no parts");
+});

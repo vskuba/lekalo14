@@ -190,11 +190,13 @@ const analyzerText = {
   proposed: "Proposed",
   proposedHint: "The files this pattern would have, approximately",
   nextOne: "the next one",
+  nextSubject: "one for each subject",
   isNew: "new",
   movedFrom: "from",
   notDescribed: "Found by the analyzer, not in your .lekalo14 yet",
   partOf: "Part of ",
   partHere: (name, here, all) => `${name}: ${here} of its ${all} parts are here${here < all ? ", the rest are in other circles" : ""}.`,
+  pieceHere: name => `${name}: only a piece of one of its functions is here, the rest is in other circles.`,
   showWholePattern: "Show the whole pattern",
   canBecome: "Can become: ",
   differs: "Differs: ",
@@ -1443,6 +1445,7 @@ function analyzer(root, DT, options) {
           )
           .join("")}</ul>`,
       );
+      if (box) body += col(filesBox(node, files));
     } else {
       body =
         col(patternBox(node), statusBar(node), `<h3>${analyzerText.actionsInside}</h3>${criteriaChart(node)}`, yamlBox(node)) +
@@ -1480,13 +1483,13 @@ function analyzer(root, DT, options) {
         namedCircle(entry) >= 0 && index >= 0
           ? `<button data-find-open="${index}">${analyzerText.showWholePattern}</button>`
           : "";
-    return `<div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${analyzerText.partOf}${googleLink(patternName(entry.kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[entry.kind] || "")}</p><p>${analyzerText.partHere(escapeHtml(entry.name), part.parts, entry.sign[4])}</p>${button}</div>`;
+    return `<div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${analyzerText.partOf}${googleLink(patternName(entry.kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[entry.kind] || "")}</p><p>${part.piece ? analyzerText.pieceHere(escapeHtml(entry.name)) : analyzerText.partHere(escapeHtml(entry.name), part.parts, entry.sign[4])}</p>${button}</div>`;
   }
   function patternBox(n) {
     const pattern = patternOfNode(n);
-    if (n < model.methodTreeEnd && !wholeFinds.has(n)) return "";
     const part = !pattern || !pattern[1] ? partOfFind(n) : null;
     if (part) return partBox(part);
+    if (n < model.methodTreeEnd && !wholeFinds.has(n)) return "";
     if (!pattern) {
       let u = parentOf[n];
       while (u >= 0 && !hasPattern(u)) u = parentOf[u];
@@ -1525,6 +1528,7 @@ function analyzer(root, DT, options) {
       // the chooser's role is the one in the pattern's own dictionary that is none of the parts
       role: Object.keys(DT.pw?.[sign[0]] || {}).find(k => !["contract", "shared", "variant", "other"].includes(k)),
       others: ["decorator", "proxy", "chain_of_responsibility"].includes(sign[0]),
+      hides: sign[0] == "module",
       name: sign[1],
       place: sign[2],
       parts: sign[6],
@@ -1892,7 +1896,9 @@ function analyzer(root, DT, options) {
       if (!own) continue;
       if (own.length < answer.sign[4] || own.length == 1) for (const p of own) parts.add(p);
     }
-    return { entry: answer, parts: parts.size };
+    // a circle smaller than one function holds no part of its own
+    const piece = n < model.methodTreeEnd && total < model.methodWeights[model.actions[actions[0]][0]];
+    return { entry: answer, parts: parts.size, piece };
   }
   // the circle that carries the find's name with the most of its parts; among equal ones the smallest
   function namedCircle(entry) {
@@ -2010,7 +2016,7 @@ function analyzer(root, DT, options) {
     const plain = text => text.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
     const fileRow = ([name, all]) => {
       const row = all[0],
-        roles = all.map(r => `${roleName(r.word)}${r.role == "next" ? ` <span class="mid">${analyzerText.nextOne}</span>` : ""}${r.note && plain(r.note) != plain(name.replace(/\.\w+$/, "")) ? ` <span class="mid">${escapeHtml(r.note)}</span>` : ""}`).join(" "),
+        roles = all.map(r => `${roleName(r.word)}${r.role == "next" ? ` <span class="mid">${r.subject ? analyzerText.nextSubject : analyzerText.nextOne}</span>` : ""}${r.note && plain(r.note) != plain(name.replace(/\.\w+$/, "")) ? ` <span class="mid">${escapeHtml(r.note)}</span>` : ""}`).join(" "),
         exists = !row.state && !row.files,
         shown = exists ? fileLink(row.path, name) : `<span class="${row.state || ""}">${escapeHtml(name)}</span>`,
         tail = row.files
