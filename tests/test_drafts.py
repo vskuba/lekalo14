@@ -104,6 +104,15 @@ def test_names_step_gives_no_name_twice(tmp_path):
     assert [pattern["name"] for pattern in draft.patterns] == ["tool", "tool_2", "tool_2_2"]
 
 
+def test_names_step_leaves_the_names_lekalo14_keeps_for_itself(tmp_path):
+    """A project full of repositories can start: its pattern is not the system one, nor the word import."""
+    draft = _draft(tmp_path, [], [_pattern(name, f"{name}/*.js", [f"{name}/a.js"])
+                                  for name in ("import", "repository", "package", "repository", "page")])
+    names.step(draft)
+    assert [one["name"] for one in draft.patterns] == ["import_file", "repository_file", "package_file",
+                                                       "repository_file_2", "page"]
+
+
 def test_depth_step_joins_patterns_one_folder_deeper(tmp_path):
     """The same pages one folder deeper join one pattern with both paths."""
     patterns = [_pattern("doc", "app/docs/{name}.md", ["app/docs/a.md"]),

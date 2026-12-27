@@ -4,6 +4,9 @@ A change that finds less is named first.
 
 ## 1.5.0
 
+- `lekalo14 init` works in a project with many files named like `UserRepository`, `package` or `import`: it proposed
+  a name that lekalo14 keeps for itself and then refused its own proposal. The name is now `repository_file`.
+- A C# project with long `?.` chains is read in a minute; it could take hours.
 - On the map a forbidden line is grey, with the words "not here" on a file that keeps the rule. It is red only
   where it stands, with its line number. Until now every forbidden line looked like an error.
 - The points of the score open with the mouse on the bricks, not on the whole row.
