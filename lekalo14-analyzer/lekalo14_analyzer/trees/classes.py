@@ -17,6 +17,7 @@ class ClassLanguage(Language):
         for source in self.sources:
             self.names(source, source.tree, '')
         self.wide = [one for source in self.sources for one in source.wide if one.startswith('*')]
+        self._find_cache = {}  # the types are settled now; a name resolves the same way twice
 
     def names(self, source, node, space):
         for one in node.named_children:
@@ -60,6 +61,14 @@ class ClassLanguage(Language):
 
     def find(self, name, source, space):
         """The record of a name as the compiler would find it, the full outside name, or nothing."""
+        key = (id(source), space, name)
+        if key in self._find_cache:
+            return self._find_cache[key]
+        result = self._find_uncached(name, source, space)
+        self._find_cache[key] = result
+        return result
+
+    def _find_uncached(self, name, source, space):
         first = name.split('.')[0]
         whole = source.imports.get(first)
         if whole:

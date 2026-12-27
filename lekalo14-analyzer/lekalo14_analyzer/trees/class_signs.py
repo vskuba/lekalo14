@@ -21,9 +21,12 @@ KEPT = re.compile(r'get|getIfPresent|getOrDefault|TryGetValue')
 
 
 def walk(node):
-    queue = [node]
+    queue, seen = [node], set()
     while queue:
         one = queue.pop()
+        if one.id in seen:  # a ?. chain names its own invocation as the object
+            continue
+        seen.add(one.id)
         yield one
         queue += reversed(one.named_children)
 
@@ -173,10 +176,14 @@ class OneClass:
 
     def root(self, node, hidden):
         """The field at the beginning of field.stream().filter(…)."""
+        seen = set()
         while node is not None:
             held = self.held(node, hidden)
             if held or node.type not in CALLS:
                 return held
+            if node.id in seen:  # a ?. chain names its own invocations as the objects
+                return None
+            seen.add(node.id)
             node = Call(node).object
         return None
 
