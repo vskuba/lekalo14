@@ -182,6 +182,22 @@ class Signs {
     this.paths = this.readPaths();
     this.externalCache = new Map();
     this.read();
+    this.signs = this.loadSigns();
+    for (const file of this.asts.keys()) for (const sign of this.signs) sign.read(this, file);
+  }
+
+  /** The signs in signs/js, one file per pattern, taken in name order. */
+  loadSigns() {
+    const dir = path.join(__dirname, "..", "signs", "js");
+    if (!fs.existsSync(dir)) return [];
+    const out = [];
+    for (const file of fs.readdirSync(dir).sort()) {
+      if (!/\.js$/.test(file)) continue;
+      const mod = require(path.join(dir, file));
+      const sign = typeof mod === "function" ? new mod() : mod;
+      if (sign && typeof sign.read === "function" && typeof sign.join === "function") out.push(sign);
+    }
+    return out;
   }
 
   readPaths() {
@@ -366,9 +382,23 @@ class Signs {
       const args = node.typeArguments ? node.typeArguments.params || [] : [];
       if (name && /^(Array|ReadonlyArray|Iterable|ReadonlyIterable|Set|ReadonlySet|Collection)$/.test(name.split(".").pop()) && args.length)
         return { name: null, list: true, element: this.typeOf(args[0], file).name };
+      if (name && /^(Map|ReadonlyMap|Record|Dictionary)$/.test(name.split(".").pop()) && args.length) {
+        const key = this.typeOf(args[0], file);
+        const value = this.typeOf(args[1] || args[0], file);
+        return { name: null, list: true, element: value.name, key: key.name, map: true };
+      }
       return { name, list: false, element: null };
     }
-    if (/^(TSAnyKeyword|TSUnknownKeyword|TSNeverKeyword|TSObjectKeyword|TSStringKeyword|TSNumberKeyword|TSBooleanKeyword|TSSymbolKeyword|TSVoidKeyword|TSNullKeyword|TSUndefinedKeyword|TSBigIntKeyword|TSThisType|TSFunctionType|TSLiteralType)$/.test(node.type))
+    if (node.type === "TSFunctionType") return { name: null, list: false, element: null, any: true, func: true };
+    if (node.type === "TSTypeLiteral") {
+      for (const member of node.members || [])
+        if (member.type === "TSIndexSignature" && member.typeAnnotation) {
+          const value = this.typeOf(member.typeAnnotation, file);
+          return { name: null, list: true, element: value.name, map: true };
+        }
+      return { name: null, list: false, element: null };
+    }
+    if (/^(TSAnyKeyword|TSUnknownKeyword|TSNeverKeyword|TSObjectKeyword|TSStringKeyword|TSNumberKeyword|TSBooleanKeyword|TSSymbolKeyword|TSVoidKeyword|TSNullKeyword|TSUndefinedKeyword|TSBigIntKeyword|TSThisType|TSLiteralType)$/.test(node.type))
       return { name: null, list: false, element: null, any: true };
     return { name: null, list: false, element: null };
   }
@@ -651,6 +681,218 @@ class Signs {
     return (this.byFile.get(file) || [])[0] || null;
   }
 
+  /** The declaration of a full name, and the file it stands in, or null. */
+  declOf(full) {
+    for (const [file, decls] of this.decls)
+      for (const decl of decls.values()) if (decl.full === full) return { decl, file };
+    return null;
+  }
+
+  /** Whether a type is a declaration of this project. */
+  isProjectType(full) {
+    return !!full && (this.classes.has(full) || !!this.declOf(full));
+  }
+
+  /** "interface", "abstract" or "class" for a type of this project, or null outside it. */
+  contractKind(full) {
+    const found = this.declOf(full);
+    if (found) {
+      if (found.decl.kind === "interface") return "interface";
+      if (found.decl.kind === "class" && found.decl.node && found.decl.node.abstract) return "abstract";
+      if (found.decl.kind === "class") return "class";
+      return null;
+    }
+    const record = this.byName.get(full);
+    if (record) return record.kind === "abstract" ? "abstract" : record.kind === "class" ? "class" : null;
+    return null;
+  }
+
+  /** A method whose body is only a throw: the abstract form without the keyword. */
+  onlyThrows(node) {
+    return !!node && node.body && node.body.type === "BlockStatement" && node.body.body.length === 1 &&
+      node.body.body[0].type === "ThrowStatement";
+  }
+
+  /** Whether a class method entry is abstract: a declaration, the keyword, or only a throw. */
+  isAbstractEntry(entry) {
+    if (!entry || !entry.node) return false;
+    return entry.node.type === "TSDeclareMethod" || !!entry.node.abstract || this.onlyThrows(entry.node);
+  }
+
+  /** The abstract method names declared by one type itself, without its parents. */
+  ownAbstractMethods(full) {
+    const out = new Set();
+    const found = this.declOf(full);
+    if (found && found.decl.kind === "interface") return new Set(this.methodsOfType(full));
+    const info = this.classes.get(full);
+    if (info) for (const entry of info.methods.values()) if (this.isAbstractEntry(entry)) out.add(entry.name);
+    return out;
+  }
+
+  /** The abstract method names of a type and, by default, of its parents too. */
+  abstractMethods(full, inherited = true) {
+    const out = new Set();
+    const queue = [full, ...(inherited ? this.above(full) : [])];
+    for (const one of queue) for (const name of this.ownAbstractMethods(one)) out.add(name);
+    return out;
+  }
+
+  /** The contract methods of a type: all of an interface, the abstract ones of an abstract class, including parents. */
+  contractOf(full) {
+    const out = new Set();
+    const seen = new Set();
+    const queue = [full];
+    while (queue.length) {
+      const one = queue.pop();
+      if (seen.has(one)) continue;
+      seen.add(one);
+      const kind = this.contractKind(one);
+      if (kind === "interface") for (const name of this.methodsOfType(one)) out.add(name);
+      else if (kind === "abstract" || kind === "class") {
+        const abstract = this.ownAbstractMethods(one);
+        if (abstract.size) for (const name of abstract) out.add(name);
+        else if (kind === "abstract") for (const name of this.methodsOfType(one)) out.add(name);
+      }
+      for (const parent of this.heritage(one)) if (!seen.has(parent)) queue.push(parent);
+    }
+    return out;
+  }
+
+  /** A method's parameters: name => {node, type, hasDefault, rest}. */
+  methodParams(node, file) {
+    const out = new Map();
+    for (const raw of node.params || []) {
+      let param = raw, hasDefault = false, rest = false;
+      if (param.type === "TSParameterProperty") param = param.parameter;
+      if (param.type === "AssignmentPattern") { hasDefault = true; param = param.left; }
+      if (param.type === "RestElement") { rest = true; param = param.argument; }
+      if (param.type === "Identifier") out.set(param.name, { node: param, type: this.typeOf(param.typeAnnotation, file),
+        annotation: param.typeAnnotation ? param.typeAnnotation.typeAnnotation.type : null, hasDefault, rest });
+    }
+    return out;
+  }
+
+  /** The field name of a `this.field` expression, or null. */
+  thisFieldName(node) {
+    if (!isMember(node) || node.computed || node.object.type !== "ThisExpression") return null;
+    return propName(node.property);
+  }
+
+  /** The type of a field, from its declaration or from what was given to it. */
+  fieldTypeInfo(info, field) {
+    const declared = info.fields.get(field);
+    if (declared && declared.type && (declared.type.name || declared.type.list)) return declared.type;
+    for (const map of [info.given, info.set, info.late]) {
+      const entry = map.get(field);
+      if (entry && entry.type && (entry.type.name || entry.type.list)) return entry.type;
+    }
+    if (info.created.has(field)) return { name: info.created.get(field), list: false, element: null };
+    if (declared && declared.type) return declared.type;
+    return { name: null, list: false, element: null };
+  }
+
+  /** A map-like field: {kind: "map" | "object", element, key} or null for lists and plain fields. */
+  mapFieldInfo(info, field) {
+    const declared = info.fields.get(field);
+    if (declared && declared.type && declared.type.map) return { kind: "map", element: declared.type.element, key: declared.type.key ?? null };
+    const type = this.fieldTypeInfo(info, field);
+    if (type && type.map) return { kind: "map", element: type.element, key: type.key ?? null };
+    if (type && type.list) return null;
+    const initIsMap = node => node && node.type === "NewExpression" && node.callee.type === "Identifier" && node.callee.name === "Map";
+    const initIsObject = node => node && node.type === "ObjectExpression";
+    if (declared && declared.value) {
+      if (initIsMap(declared.value)) return { kind: "map", element: null, key: null };
+      if (initIsObject(declared.value)) return { kind: "object", element: null, key: null };
+    }
+    const scan = node => {
+      let found = null;
+      walk(node, n => {
+        if (found) return;
+        if (n.type === "AssignmentExpression" && n.operator === "=" && this.thisFieldName(n.left) === field) {
+          if (initIsMap(n.right)) found = { kind: "map", element: null, key: null };
+          else if (initIsObject(n.right)) found = { kind: "object", element: null, key: null };
+        }
+      });
+      return found;
+    };
+    if (info.ctor && info.ctor.body) {
+      const found = scan(info.ctor.body);
+      if (found) return found;
+    }
+    for (const entry of info.methods.values()) {
+      if (!entry.node || entry.noBody || !entry.node.body) continue;
+      const found = scan(entry.node.body);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** Whether a type was brought into a file by an import. */
+  importedType(file, type) {
+    if (!type) return false;
+    for (const imported of (this.imports.get(file) || new Map()).values())
+      if (this.resolveImport(file, imported) === type) return true;
+    return false;
+  }
+
+  /** The type of a method's answer from its annotation, or null without one. */
+  returnTypeOf(entry, file) {
+    if (!entry || !entry.node || !entry.node.returnType) return null;
+    return this.typeOf(entry.node.returnType, file);
+  }
+
+  /** The class a method's answer is declared to be, unwrapping a nullable union, or null. */
+  returnClassName(entry, file) {
+    if (!entry || !entry.node || !entry.node.returnType) return null;
+    const node = entry.node.returnType.type === "TSTypeAnnotation" ? entry.node.returnType.typeAnnotation : entry.node.returnType;
+    if (!node) return null;
+    if (node.type === "TSTypeReference") return this.resolveName(node.typeName, file);
+    if (node.type === "TSUnionType") {
+      const refs = node.types.filter(t => t.type === "TSTypeReference");
+      if (refs.length === 1 && node.types.every(t => t.type === "TSTypeReference" || ["TSNullKeyword", "TSUndefinedKeyword", "TSVoidKeyword"].includes(t.type)))
+        return this.resolveName(refs[0].typeName, file);
+    }
+    return null;
+  }
+
+  /** Whether a method's declared answer is plain data: a primitive, a null, or an array of them. */
+  plainReturnType(entry, file) {
+    if (!entry || !entry.node || !entry.node.returnType) return false;
+    const node = entry.node.returnType.type === "TSTypeAnnotation" ? entry.node.returnType.typeAnnotation : entry.node.returnType;
+    if (!node) return false;
+    const primitive = t => /^(TSStringKeyword|TSNumberKeyword|TSBooleanKeyword|TSBigIntKeyword|TSSymbolKeyword|TSNullKeyword|TSUndefinedKeyword|TSVoidKeyword)$/.test(t.type);
+    if (primitive(node)) return true;
+    if (node.type === "TSArrayType") return this.plainReturnType({ node: { returnType: { type: "TSTypeAnnotation", typeAnnotation: node.elementType } } }, file);
+    if (node.type === "TSUnionType") return node.types.length > 0 && node.types.every(primitive);
+    return false;
+  }
+
+  /** Whether a type name is a plain value: string, number, boolean and their kin. */
+  isPlainName(name) {
+    if (!name) return false;
+    const short = name.split(".").pop().toLowerCase();
+    return /^(string|number|boolean|symbol|bigint|void|undefined|null|any|unknown|never|object|date|error)$/.test(short);
+  }
+
+  /** Whether a type name can hold an object or a function, not plain data. */
+  isObjectName(name) {
+    return !!name && !this.isPlainName(name);
+  }
+
+  /** The statements of a method's own body, without nested functions. */
+  ownStatements(entry) {
+    if (!entry || !entry.node || !entry.node.body || entry.node.body.type !== "BlockStatement") return [];
+    const out = [];
+    const visit = node => {
+      if (!isNode(node)) return;
+      if (node !== entry.node.body && isFunction(node)) return;
+      if (node.type === "ReturnStatement") out.push(node);
+      for (const c of children(node)) visit(c);
+    };
+    visit(entry.node.body);
+    return out;
+  }
+
   join() {
     this.singletons();
     this.iterators();
@@ -664,6 +906,7 @@ class Signs {
     this.pipes();
     this.factories();
     this.states();
+    for (const sign of this.signs || []) sign.join(this);
   }
 
   singletons() {
@@ -2465,4 +2708,4 @@ function join(records, root, files) {
   signs.join();
 }
 
-module.exports = { join };
+module.exports = { join, lineOf, isCall, isMember, isFunction, walk, keyName, propName, children, moduleOf };
