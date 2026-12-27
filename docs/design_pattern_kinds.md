@@ -33,6 +33,7 @@
 | `decorator` | Decorator | adds behaviour by wrapping an object in another with the same interface | GoF |
 | `facade` | Facade | gives one simple entry to a complex part of the system | GoF |
 | `flyweight` | Flyweight | shares the common part of many small objects to save memory | GoF |
+| `module` | Module | keeps its own things private and gives out only the chosen ones | Learning Patterns |
 | `proxy` | Proxy | stands in for another object and controls access to it | GoF |
 
 ## How objects work together
@@ -50,6 +51,7 @@
 | `message_dispatcher` | Message Dispatcher | takes every message at one entry and hands it to its handlers | EIP |
 | `null_object` | Null Object | an object that does nothing stands in place of a missing one | Grand |
 | `observer` | Observer | tells everyone who subscribed that something has changed | GoF |
+| `provider` | Provider | gives data to every part below it, without handing it through each one | Learning Patterns |
 | `publisher_subscriber` | Publisher-Subscriber | senders and receivers know a topic, not each other | POSA |
 | `specification` | Specification | a business rule as an object that can be joined with others | DDD |
 | `state` | State | an object behaves differently with every state it is in | GoF |
@@ -224,3 +226,4 @@
 | Fowler | Fowler, articles on martinfowler.com |
 | J2EE | Alur, Crupi, Malks, Core J2EE Patterns |
 | Grand | Grand, Patterns in Java |
+| Learning Patterns | Hallie, Osmani, Learning Patterns (patterns.dev) |

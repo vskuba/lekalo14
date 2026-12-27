@@ -19,6 +19,7 @@ SOURCES = {
     "Fowler": "Fowler, articles on martinfowler.com",
     "J2EE": "Alur, Crupi, Malks, Core J2EE Patterns",
     "Grand": "Grand, Patterns in Java",
+    "Learning Patterns": "Hallie, Osmani, Learning Patterns (patterns.dev)",
 }
 
 KINDS: dict[str, dict[str, tuple[str, str]]] = {
@@ -42,6 +43,7 @@ KINDS: dict[str, dict[str, tuple[str, str]]] = {
         "decorator": ("GoF", "adds behaviour by wrapping an object in another with the same interface"),
         "facade": ("GoF", "gives one simple entry to a complex part of the system"),
         "flyweight": ("GoF", "shares the common part of many small objects to save memory"),
+        "module": ("Learning Patterns", "keeps its own things private and gives out only the chosen ones"),
         "proxy": ("GoF", "stands in for another object and controls access to it"),
     },
     "How objects work together": {
@@ -56,6 +58,7 @@ KINDS: dict[str, dict[str, tuple[str, str]]] = {
         "message_dispatcher": ("EIP", "takes every message at one entry and hands it to its handlers"),
         "null_object": ("Grand", "an object that does nothing stands in place of a missing one"),
         "observer": ("GoF", "tells everyone who subscribed that something has changed"),
+        "provider": ("Learning Patterns", "gives data to every part below it, without handing it through each one"),
         "publisher_subscriber": ("POSA", "senders and receivers know a topic, not each other"),
         "specification": ("DDD", "a business rule as an object that can be joined with others"),
         "state": ("GoF", "an object behaves differently with every state it is in"),

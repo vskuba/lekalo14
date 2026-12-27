@@ -2,6 +2,10 @@
 
 A change that finds less is named first.
 
+## 1.4.3
+
+- Two new kinds, `provider` and `module`, from a new source, the book Learning Patterns.
+
 ## 1.4.2
 
 - The page of the map has the same one header with and without the analyzer: the project, its folder,

@@ -60,7 +60,7 @@ for two themes and two widths.
 
 `kind` says which known pattern this is. It is required, and its value is strictly one constant
 of [the list](design_pattern_kinds.md), where each one has its purpose and its book. The list
-has 147 kinds: 146 known patterns from the books (Gang of Four, Fowler, Enterprise Integration
+has 149 kinds: 148 known patterns from the books (Gang of Four, Fowler, Enterprise Integration
 Patterns, POSA, Domain-Driven Design and the others named there) and `custom`. A word outside
 the list is an error. `custom` exists for the rare set that follows none, and then the
 description must say what it is for.
