@@ -121,6 +121,19 @@ def loop_field(node, fields):
     return None, None
 
 
+def container_fields(node):
+    """The fields the class's own indexing and iteration hand out: its elements, not its listeners."""
+    found = set()
+    for child in node.body:
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name in (
+                '__iter__', '__getitem__', '__len__', '__contains__', '__next__'):
+            for one in own_nodes(child):
+                prop = own_property(one)
+                if prop:
+                    found.add(prop)
+    return found
+
+
 def stops_early(body):
     return any(isinstance(one, (ast.Return, ast.Break, ast.Yield, ast.YieldFrom))
                for one in nodes_of(body))
@@ -309,6 +322,7 @@ class Sign:
                     item_types.setdefault(field, kept)
                 elif candidates:
                     plain_fields.add(field)
+            elements = container_fields(node)
             self_called_adds = set()
             for method, nodes in zip(methods, method_nodes):
                 for one in nodes:
@@ -321,6 +335,8 @@ class Sign:
                     field, form = loop_field(loop.iter, fields)
                     if field is None or field not in put_fields:
                         continue
+                    if field in elements:
+                        continue  # the class hands this list out as its own elements; a collection is not a subject
                     if field_cleared_before(nodes, field, loop.lineno) and any(
                             add_method.name in self_called_adds for f, _, _, _, add_method in puts if f == field):
                         continue

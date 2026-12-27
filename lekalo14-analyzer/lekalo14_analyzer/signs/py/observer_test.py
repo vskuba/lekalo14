@@ -300,3 +300,32 @@ def test_observer_a_bare_call_to_each_one_is_a_worker_not_a_notification(tmp_pat
                 pass
     '''
     assert observers(tmp_path, source) == []
+
+
+def test_observer_a_collection_of_its_own_elements_is_no_subject(tmp_path):
+    source = '''
+        class Sprite:
+            def move(self, dx: float, dy: float):
+                pass
+
+        class SpriteList:
+            def __init__(self):
+                self.sprites: list[Sprite] = []
+
+            def append(self, sprite: Sprite):
+                self.sprites.append(sprite)
+
+            def __len__(self):
+                return len(self.sprites)
+
+            def __iter__(self):
+                return iter(self.sprites)
+
+            def __getitem__(self, index: int):
+                return self.sprites[index]
+
+            def move_all(self, dx: float, dy: float):
+                for sprite in self.sprites:
+                    sprite.move(dx, dy)
+    '''
+    assert observers(tmp_path, source) == []

@@ -195,6 +195,11 @@ def reads_attribute(nodes, name):
     return False
 
 
+def indexing_protocol(method):
+    """The language's own container protocol: __getitem__, __setitem__ and their kin."""
+    return method.name.startswith('__') and method.name.endswith('__')
+
+
 def embeds_self(node):
     """Whether a created entry is handed the maker: self (or cls) goes inside it — a node of its own tree."""
     return any(isinstance(one, ast.Name) and one.id in ('self', 'cls') for one in ast.walk(node))
@@ -440,7 +445,7 @@ class Sign:
                                         map_fields.add(field)
                                         touched.add(field)
                                     key, value = target.slice, one.value
-                                    if key_ok(key, params, locals_map, resolver):
+                                    if key_ok(key, params, locals_map, resolver) and not indexing_protocol(method):
                                         puts.append((field, key, value, method, one.lineno))
                             elif isinstance(target, ast.Attribute) and own_property(target):
                                 touched.add(own_property(target))
@@ -470,13 +475,13 @@ class Sign:
                                 map_fields.add(prop)
                             if one.func.attr == 'setdefault' and len(one.args) >= 2:
                                 key, value = one.args[0], one.args[1]
-                                if key_ok(key, params, locals_map, resolver):
+                                if key_ok(key, params, locals_map, resolver) and not indexing_protocol(method):
                                     puts.append((prop, key, value, method, one.lineno))
                             if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
                                 touched.add(prop)
                         elif map_class and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' \
                                 and one.func.attr == 'setdefault' and len(one.args) >= 2:
-                            if key_ok(one.args[0], params, locals_map, resolver):
+                            if key_ok(one.args[0], params, locals_map, resolver) and not indexing_protocol(method):
                                 puts.append((None, one.args[0], one.args[1], method, one.lineno))
                     elif isinstance(one, ast.Return) and one.value is not None:
                         for field in (map_fields | {None} if map_class else map_fields):

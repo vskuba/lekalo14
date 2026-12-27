@@ -530,3 +530,27 @@ def test_registry_key_mixing_two_parameters_is_no_key(tmp_path):
                 return self._items[(first, second)]
     '''
     assert registries(tmp_path, source) == []
+
+
+def test_registry_indexing_protocol_alone_is_a_container(tmp_path):
+    source = '''
+        class Item:
+            pass
+
+        class Inventory:
+            def __init__(self, capacity: int):
+                self._items: list[Item | None] = [None for _ in range(capacity)]
+
+            def add(self, item: Item):
+                for at, slot in enumerate(self._items):
+                    if slot is None:
+                        self._items[at] = item
+                        return
+
+            def __setitem__(self, index: int, value: Item):
+                self._items[index] = value
+
+            def __getitem__(self, index: int):
+                return self._items[index]
+    '''
+    assert registries(tmp_path, source) == []
