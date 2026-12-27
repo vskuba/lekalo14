@@ -635,6 +635,8 @@ class Signs {
 
   /** All classes below a type. */
   below(name) {
+    if (!this._belowCache) this._belowCache = new Map();
+    if (this._belowCache.has(name)) return this._belowCache.get(name);
     const found = [];
     const seen = new Set([name]);
     const queue = [name];
@@ -649,6 +651,7 @@ class Signs {
         }
       }
     }
+    this._belowCache.set(name, found);
     return found;
   }
 
