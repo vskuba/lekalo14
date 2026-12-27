@@ -3,7 +3,9 @@
 One reader for both: the grammars name the same things a little differently, `Call` and the small questions below hide it.
 The signs are the twins of signs_php.php and signs_py.py; sign_groups.py proves and joins them.
 """
+import importlib
 import re
+from pathlib import Path
 
 from .nodes import base, given, text
 from ..sign_groups import Types, join_factory_methods, join_loops, join_one_class, join_prototypes, join_states
@@ -22,13 +24,14 @@ KEPT = re.compile(r'get|getIfPresent|getOrDefault|TryGetValue')
 
 def walk(node):
     queue, seen = [node], set()
+    pop = queue.pop
     while queue:
-        one = queue.pop()
+        one = pop()
         if one.id in seen:  # a ?. chain names its own invocation as the object
             continue
         seen.add(one.id)
         yield one
-        queue += reversed(one.named_children)
+        queue.extend(reversed(one.named_children))
 
 
 def bare(node):
@@ -74,6 +77,148 @@ def calls(node):
 
 def marks(node):
     return {text(word) for one in node.children if one.type in ('modifiers', 'modifier') for word in (one.children if one.type == 'modifiers' else [one])}
+
+
+PLAIN_SHORTS = {'byte', 'short', 'int', 'long', 'float', 'double', 'boolean', 'char', 'void',
+                'String', 'string', 'bool', 'decimal', 'sbyte', 'uint', 'ulong', 'ushort', 'object', 'dynamic',
+                'var', 'null', 'true', 'false', 'BigDecimal', 'BigInteger'}
+MAP_TYPES = {'Map', 'Dictionary', 'IDictionary', 'Hashtable', 'SortedMap', 'SortedDictionary',
+             'ConcurrentMap', 'ConcurrentDictionary', 'ImmutableMap', 'ImmutableDictionary', 'HashMap',
+             'TreeMap', 'LinkedHashMap', 'ConcurrentHashMap', 'WeakHashMap', 'IdentityHashMap', 'EnumMap'}
+LIST_TYPES = {'List', 'Collection', 'Set', 'HashSet', 'SortedSet', 'Queue', 'Stack', 'ArrayDeque',
+              'ICollection', 'IList', 'IReadOnlyList', 'IReadOnlyCollection', 'IEnumerable', 'Iterable',
+              'ObservableCollection', 'LinkedList', 'PriorityQueue', 'BlockingQueue', 'Array', 'ISet',
+              'ImmutableList', 'ImmutableSet', 'ImmutableCollection', 'ArrayList', 'Vector',
+              'CopyOnWriteArrayList', 'TreeSet'}
+FUNCTION_SHORTS = {'Runnable', 'Callable', 'Supplier', 'Consumer', 'Function', 'BiConsumer', 'BiFunction',
+                   'Predicate', 'Action', 'Func', 'Predicate', 'EventHandler', 'Delegate'}
+COLLECTIONS = LIST_TYPES | MAP_TYPES  # every list, set, map and queue type of Java and C#
+
+
+def short_of(type_text):
+    """The last name of a type: Map<String, X> -> Map, com.x.Foo -> Foo."""
+    if not type_text:
+        return ''
+    return re.sub(r'<.*', '', type_text, flags=re.S).replace('::', '.').split('.')[-1].strip().rstrip('?').strip()
+
+
+def is_plain_type(type_text):
+    return short_of(type_text) in PLAIN_SHORTS
+
+
+def return_type(function):
+    """The base name of a function's declared answer, or '' when it has none."""
+    node = function.child_by_field_name('return_type')
+    if node is not None:
+        return base(node)
+    name = function.child_by_field_name('name')
+    for one in function.named_children:
+        if name is not None and one.id == name.id:
+            break
+        if one.type in ('modifiers', 'modifier', 'annotation', 'attribute_list', 'generic_parameter_clause'):
+            continue
+        return base(one)
+    return ''
+
+
+def function_name(function):
+    return text(function.child_by_field_name('name')) or text(function.child_by_field_name('operator'))
+
+
+def is_abstract_function(function):
+    return 'abstract' in marks(function)
+
+
+def arrow_value(function):
+    """The expression of a C# `=>` body, or None for a block body."""
+    clause = next((one for one in function.named_children if one.type == 'arrow_expression_clause'), None)
+    if clause is None or not clause.named_children:
+        return None
+    return bare(clause.named_children[0])
+
+
+def return_values(function):
+    """Every value a function returns, including a `=>` body."""
+    value = arrow_value(function)
+    if value is not None:
+        return [value]
+    out = []
+    for one in walk(function):
+        if one.type == 'return_statement' and one.named_children:
+            out.append(bare(one.named_children[0]))
+    return out
+
+
+def generic_arguments(type_node):
+    """The argument nodes of a generic type: List<X> -> [X node]."""
+    if type_node is None:
+        return []
+    for one in walk(type_node):
+        if one.type in ('type_arguments', 'type_argument_list'):
+            return list(one.named_children)
+    return []
+
+
+def generic_item(type_node):
+    """(kind, item node) for a collection type: 'list' -> the item, 'map' -> the value (or the item of a list value)."""
+    if type_node is None:
+        return 'other', None
+    kind = short_of(base(type_node))
+    parts = generic_arguments(type_node)
+    if not parts:
+        return 'other', None
+    if kind in MAP_TYPES:
+        if len(parts) < 2:
+            return 'map', None
+        value = parts[1]
+        if short_of(base(value)) in LIST_TYPES:
+            inner = generic_arguments(value)
+            return 'map', inner[0] if inner else None
+        return 'map', value
+    if kind in LIST_TYPES:
+        return 'list', parts[0]
+    return 'other', None
+
+
+def field_type_node(one, name):
+    """The declared type node of a field of OneClass `one`, or None."""
+    cache = one.__dict__.setdefault('_field_types', {})
+    if name in cache:
+        return cache[name]
+    found = None
+    for member in one.members:
+        if member.type == 'field_declaration':
+            holder = next((c for c in member.named_children if c.type == 'variable_declaration'), member)
+            if any(text(c.child_by_field_name('name')) == name for c in holder.named_children if c.type == 'variable_declarator'):
+                found = holder.child_by_field_name('type')
+                break
+        elif member.type == 'property_declaration':
+            if text(member.child_by_field_name('name')) == name:
+                found = member.child_by_field_name('type')
+                break
+    if found is None:
+        for child in one.node.children:
+            if child.type in ('parameter_list', 'formal_parameters'):
+                for param in child.named_children:
+                    if param.type in ('formal_parameter', 'parameter') and text(param.child_by_field_name('name') or param.child_by_field_name('pattern')) == name:
+                        found = param.child_by_field_name('type')
+                        break
+                if found is not None:
+                    break
+    cache[name] = found
+    return found
+
+
+def resolve(signs, word, source, space):
+    return signs.language.find(word, source, space) if word else None
+
+
+def is_project(signs, resolved):
+    return bool(resolved) and resolved in signs.language.types
+
+
+def contains_identifier(node, names):
+    return node is not None and any(one.type == 'identifier' and text(one) in names for one in walk(node))
 
 
 def item_type(node):
@@ -290,6 +435,13 @@ class ClassSigns:
 
     def __init__(self, language):
         self.language = language
+        self.sign_list = []
+        folder = Path(__file__).resolve().parent.parent / 'signs' / 'classes'
+        for path in sorted(folder.glob('*.py')):
+            if path.stem.startswith('_') or path.stem.endswith('_test'):
+                continue
+            module = importlib.import_module(f'..signs.classes.{path.stem}', __package__)
+            self.sign_list.append(module.SIGN())
         self.found, self.loops, self.methods = [], [], {}
         self.fields = {}  # class -> field -> (base class, item class, is a collection)
         self.state_calls = []  # (context, family, field, file, line)
@@ -308,6 +460,8 @@ class ClassSigns:
         join_loops(self.loops, types)
         join_states(self.state_calls, self.state_writes, self.setters, self.setter_calls, types, self.callers, self.ctors)
         join_prototypes(self.copies, self.kept_calls, [], types)
+        for sign in self.sign_list:
+            sign.join(self, types, records)
 
     def read(self, node, name, source, space, members, parents):
         """One class: its signs wait for join()."""
@@ -327,6 +481,10 @@ class ClassSigns:
             item = one.lists.get(field) or one.maps.get(field) or ''
             fields[field] = (full(kind), full(item), field in one.lists or field in one.maps)
         self.fields[name] = fields
+        for sign in self.sign_list:
+            sign.read(self, one, source, space)
+        if self.language.types_of.get(node.type) == 'interface':
+            return
 
         def loop(kind, of_type, place):
             if full(of_type):

@@ -148,8 +148,7 @@ class ClassLanguage(Language):
                     inside.append(one)
             elif one.type in ('static_initializer', 'block', 'enum_constant', 'event_field_declaration', 'enum_member_declaration'):
                 inside.append(one)
-        if kind != 'interface':
-            self.signs.read(node, name, source, own, members, [word for word, _ in parents])
+        self.signs.read(node, name, source, own, members, [word for word, _ in parents])
         heads = [c for c in node.children if c.type in ('parameter_list', 'formal_parameters')] or [x for x in [at('parameters')] if x is not None]
         for one in heads:  # class Shop(IStore store), record Pet(String name)
             fields.update({n: t for n, t in given(one)})
