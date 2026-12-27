@@ -101,6 +101,22 @@ def test_the_page_knows_every_file_its_length_and_the_pattern_that_lets_it_go(sh
     assert {one["values"]["feature"] for one in data["designs"][0]["copies"]} == {"cart", "search"}
 
 
+def test_the_page_has_one_header_with_its_project_folder_and_actions(shop):
+    """Without the analyzer the page has the same one header and no old bar."""
+    text, data = page(shop)
+    app = text.split('<div class="app" id="app">', 1)[1].split('<main', 1)[0]
+    assert app.count('class="top"') == 1
+    assert app.count('class="brand"') == 1
+    assert 'id="project"' in app
+    assert app.count('class="repo-path"') == 1 and 'id="folder"' in app
+    assert data["folder"] == str(shop.resolve())
+    assert app.count('class="btn png"') == 1 and "Download PNG" in app
+    assert app.count('class="btn theme"') == 1
+    assert 'class="bar"' not in text and "headBar" not in text
+    assert ".top{display:none}" not in text
+    assert "b => b.textContent = themeName" not in text and "function themeFace" in text
+
+
 def test_the_page_names_every_helper_and_the_validators_that_use_it(shop):
     """A helper stands on the page with its words, also when no validator uses it."""
     code = {

@@ -1,6 +1,6 @@
 """Put the analyzer into a map: build.py MAP OUT [FOLDER [DATA]] or MAP OUT DATA.
 
-MAP is the page `lekalo14 map --html` wrote, OUT the page with the analyzer, FOLDER the repository it shows
+MAP is the page `lekalo14 map --html` wrote, OUT the page with the analyzer, FOLDER the repository the code belongs to
 (default: the one MAP lies in), DATA the facts of the code from export.py (default: logic.json).
 A third argument ending in .json is taken as DATA. An optional NAME (the fourth argument after
 FOLDER and DATA, or the fourth argument after MAP OUT DATA) sets the page title instead of
@@ -94,16 +94,9 @@ def q(a,b):
     assert t.count(a)==1,(t.count(a),a[:80]);t=t.replace(a,b)
 q('</style>\n</head>',src('analyzer.css')+ic+'</style>\n</head>')
 q('<div class="app" id="app">','<script id="logic-data" type="application/json">'+facts().replace('<','\\u003c')+'</script>\n<div class="app" id="app">')
-# a map of lekalo14 1.3.10 and later keeps the place of the analyzer: its mark, its line of the menu and a note how to install it
-KEPT='function viewAnalyzer() {' in t
-if KEPT:
-    i=t.index('/* ---------- the analyzer: a package of its own');j=t.index('/* ---------- menu, theme, picture ---------- */');t=t[:i]+t[j:]
-    q('analyzerItem(item), ','item("#/analyzer", "Design Pattern Analyzer", null, "analyzer"), ')
-else:
-    t=t.replace("--k-overview:#0B7285;","--k-overview:#0B7285;--k-analyzer:#4650C8;").replace("--k-overview:#5FD9E8;","--k-overview:#5FD9E8;--k-analyzer:#A3ABFF;")
-    q("  table: [[","  analyzer: [[\"M5 1.800a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM15.200 2.500a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600zM11 8.500a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM3.600 12a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z\", 1]],\n  table: [[")
-    q(".kind.errors{color:var(--k-errors)}",".kind.errors{color:var(--k-errors)}.kind.analyzer{color:var(--k-analyzer)}")
-    q('item("#/", "Overview", null, "overview"), ','item("#/", "Overview", null, "overview"), item("#/analyzer", "Design Pattern Analyzer", null, "analyzer"), ')
+# the map keeps the place of the analyzer in its menu and its page says how to install it; the analyzer takes both
+i=t.index('/* ---------- the analyzer: a package of its own');j=t.index('/* ---------- menu, theme, picture ---------- */');t=t[:i]+t[j:]
+q('analyzerItem(item), ','item("#/analyzer", "Design Pattern Analyzer", null, "analyzer"), ')
 q('/* ---------- menu, theme, picture ---------- */','/* ---------- the analyzer: the logic of the code from single actions to one whole ---------- */\n'+engine_src+src('architecture.js')+src('analyzer.js')+'''let analyzed = null;
 function viewAnalyzer() {
   if (!analyzed) {
@@ -113,53 +106,6 @@ function viewAnalyzer() {
   return analyzed;
 }
 /* ---------- menu, theme, picture ---------- */''')
-if not KEPT:
-    q('const VIEW = { "": viewOverview, ','const VIEW = { "": viewOverview, analyzer: viewAnalyzer, ')
-    q('validators: "Validators", helpers: "Helpers", exceptions: "Exceptions", errors: "Errors" })[kind]','analyzer: "Design Pattern Analyzer", validators: "Validators", helpers: "Helpers", exceptions: "Exceptions", errors: "Errors" })[kind]')
 # the name of a known pattern carries the same mark here as in the list of the analyzer
 q('title: "Search Google for this pattern" }, ','title: "Search Google for this pattern" }, kind("analyzer"), ')
-# a mark of the legend stands beside its word: no name of its own
-# newer pages already hide the marks of the legend from screen readers
-if 'const mark = st => pip({ names: [""] }, st),' in t:
-    q('const mark = st => pip({ names: [""] }, st),','const mark = st => { const m = pip({ names: [""] }, st); for (const a of ["title", "aria-label", "role"]) m.removeAttribute(a); m.querySelector("title")?.remove(); m.setAttribute("aria-hidden", "true"); return m; },')
-# the theme button is a sign: a circle, half dark and half light
-q('b => b.textContent = themeName())','themeFace)')
-q('function theme() {','function themeFace(b) { b.title = themeName(); b.setAttribute("aria-label", themeName()); if (!b.querySelector("svg")) b.replaceChildren(s("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, s("circle", { cx: 10, cy: 10, r: 7.6, fill: "none", stroke: "currentColor", "stroke-width": 1.8 }), s("path", { d: "M10 2.400a7.600 7.600 0 0 1 0 15.200z", fill: "currentColor" }))); return b; }\nfunction theme() {')
-# one header over the menu and the page, the same on every page: the project and its folder, then the actions
-q('<button class="btn" id="open"','<button class="btn" type="button" id="open"')
-q('<b id="where"></b><button class="btn theme" type="button"></button></div>','<b id="where"></b><span class="repo-path" id="folder"></span><button class="btn png" type="button">Download PNG</button><button class="btn theme" type="button"></button></div>')
-brand=re.search(r'\n    <div class="brand">.*?</div>(?=\n)',t)[0];q(brand,'');q('<b id="where"></b><span',brand.strip()+'<b id="where"></b><span')
-i=t.index('function headBar(shot) {');j=t.index('\n}\n',i)+3;t=t[:i]+t[j:]
-t=re.sub(r'headBar\((?:\(\) => box\.querySelector\("\.pane"\))?\), ?(?:\n\s*)?','',t);assert 'headBar' not in t
-q('$("open").onclick =','document.querySelector(".top .png").onclick = e => png($("main").querySelector(".az #c, .pane") || $("main").firstChild, e.currentTarget);\n$("open").onclick =')
-q('    const pad = 28, w = Math.ceil(node.scrollWidth)',"""    /* a page inside a page: the circles are a picture already, only the ground is missing */
-    if (node.tagName === "CANVAS") {
-      const c = document.createElement("canvas"), x = c.getContext("2d"); c.width = node.width; c.height = node.height;
-      x.fillStyle = getComputedStyle(document.body).backgroundColor; x.fillRect(0, 0, c.width, c.height); x.drawImage(node, 0, 0);
-      return savePng(c, btn);
-    }
-    const pad = 28, w = Math.ceil(node.scrollWidth)""".replace('a page inside a page: the circles','the circles'))
-save=re.search(r'    h\("a", \{ href: c\.toDataURL.*?\.click\(\);\n    btn\.textContent = "Downloaded";\n',t)[0]
-q(save,'    savePng(c, btn);\n')
-q('async function png(node, btn) {','function savePng(c, btn) {\n'+save.replace('\n    ','\n  ')[2:]+'}\nasync function png(node, btn) {')
-
-q('.head{margin-bottom:22px}','div.row .q{column-gap:26px}div.row .q>span{white-space:nowrap}.btn.theme{display:inline-grid;place-items:center;width:36px;height:34px;padding:0}.btn.theme svg{width:20px;height:20px}.head{margin-bottom:22px}')
-# the folder of the repository next to its name: from the home folder when it lies there, the full path otherwise
-folder=os.path.abspath(FOLDER or os.path.join(os.path.dirname(MAP),'..'));home=os.path.expanduser('~')
-folder='~'+folder[len(home):] if folder.startswith(home+'/') else folder
-q('kind("overview"), nm(D.project))','kind("overview"), "Overview")')
-q('$("project").textContent = D.project;','$("project").textContent = '+(json.dumps(NAME) if NAME else 'D.project')+';\n$("folder").append(kind("files"), '+json.dumps(folder)+'); $("folder").title = '+json.dumps(folder)+';')
-# the picture leaves out the styles of a narrow window, and only them: a block on one line ended the cut far too late
-q('.replace(/@media\\(max-width[^]*?\\n\\}\\n/g, "")','.replace(/@media ?\\(max-width[^{]*\\{(?:[^{}]*\\{[^{}]*\\})*\\s*\\}/g, "")')
-q('  setTimeout(() => { btn.textContent = text; btn.disabled = false; }, 1800);','  finally { setTimeout(() => { btn.textContent = text; btn.disabled = false; }, 1800); }')
-# what sticks to the top of the window sticks under the header
-q('.top{display:none}','.top{grid-column:1/-1;position:sticky;top:0;z-index:20;height:var(--head);display:flex;align-items:center;gap:10px;padding:0 36px 0 18px;background:var(--paper);border-bottom:1.5px solid var(--hair)}.top .brand{padding:0;margin-right:22px;min-width:0}.top .repo-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top .btn{flex:none}#open,#where{display:none}')
-q('.top{grid-column','.repo-path{font:15px/1.5 var(--mono);color:var(--muted)}.repo-path .kind{width:20px;height:20px;margin-right:9px;vertical-align:-4px}.top{grid-column')
-q('/* frame */','/* frame */\n:root{--head:64px}')
-q('.side{position:sticky;top:0;height:100vh;','.side{position:sticky;top:var(--head);height:calc(100vh - var(--head));')
-q('.app{display:grid;grid-template-columns:276px minmax(0,1fr);min-height:100vh}','.app{display:grid;grid-template:auto minmax(0,1fr)/276px minmax(0,1fr);min-height:100vh}')
-q('.find{padding:0 14px 10px}','.find{padding:14px 14px 10px}')
-q('.beside{position:sticky;top:20px;max-height:calc(100vh - 40px)','.beside{position:sticky;top:calc(var(--head) + 20px);max-height:calc(100vh - var(--head) - 40px)')
-q('div.row.heads{position:sticky;top:0','div.row.heads{position:sticky;top:var(--head)')
-q('  .side .brand{display:none}\n','  :root{--head:54px}.top{padding:0 14px}.top .brand,.top .repo-path{display:none}#open{display:inline-block}#where{display:block}\n')
 open(OUT,'w').write(t);print(len(t))

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 from pathlib import Path
 
@@ -51,6 +52,13 @@ def _one_line(text):
     return " ".join(str(text).split())
 
 
+def _folder_of(root):
+    """The repository folder for the header: from home when it lies there."""
+    folder = os.path.abspath(root)
+    home = os.path.expanduser("~")
+    return "~" + folder[len(home):] if folder.startswith(home + os.sep) else folder
+
+
 def _page_data(root, config, infos):
     """Everything the drawing needs, as plain lists and mappings."""
     patterns = [_pattern_data(root, one) for one in config.pattern_list]
@@ -59,6 +67,7 @@ def _page_data(root, config, infos):
     files = [_file_data(root, info, config, place, cache) for info in infos]
     return {
         "project": root.name,
+        "folder": _folder_of(root),
         "patterns": patterns,
         "designs": [_design_data(root, one, config, infos) for one in config.designs.values()],
         **_functions_data(root, config),

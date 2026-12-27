@@ -98,10 +98,13 @@ def test_build_takes_an_optional_name(tmp_path, plain_map):
     run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out), php_logic(tmp_path), 'My Project'],
         cwd=str(PACKAGE_DIR))
     page = out.read_text(encoding='utf-8')
-    assert '$("project").textContent = "My Project"' in page
+    assert '"project":"My Project"' in page
+    assert '<title>My Project · lekalo14 map</title>' in page
     out2 = tmp_path / 'page2.html'
     run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out2), php_logic(tmp_path)], cwd=str(PACKAGE_DIR))
-    assert '$("project").textContent = "My Project"' not in out2.read_text(encoding='utf-8')
+    other = out2.read_text(encoding='utf-8')
+    assert '"project":"My Project"' not in other
+    assert '<title>My Project · lekalo14 map</title>' not in other
 
 
 def test_php_build_keeps_the_old_words(tmp_path, plain_map):

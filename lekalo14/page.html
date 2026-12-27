@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <style>
 :root{
+  --head:64px;
   --bg:#E6EBF2;--paper:#F9FBFD;--ink:#1D2947;--muted:#4C5A75;--line:#8492AB;--soft:#DDE4EC;--hair:#CBD4E0;
   --must:#14693F;--must-bg:#D9EFE2;--never:#AE2433;--never-bg:#FBE1E2;--thread:#B93D08;--thread-bg:#FBE8DA;
   --sans:"Segoe UI","Noto Sans",Ubuntu,"Helvetica Neue",Arial,sans-serif;
@@ -34,14 +35,16 @@ ul{list-style:none}
 .btn{background:var(--paper);border:1.5px solid var(--line);border-radius:8px;padding:5px 12px;cursor:pointer;font-size:14px}
 .btn:hover{border-color:var(--ink)}
 .btn:disabled{opacity:.45;cursor:default}
+.btn.theme{display:inline-grid;place-items:center;width:36px;height:34px;padding:0}
+.btn.theme svg{width:20px;height:20px}
 
 /* frame */
-.app{display:grid;grid-template-columns:276px minmax(0,1fr);min-height:100vh}
-.side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--paper);border-right:1.5px solid var(--hair)}
+.app{display:grid;grid-template:auto minmax(0,1fr)/276px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:var(--head);height:calc(100vh - var(--head));display:flex;flex-direction:column;background:var(--paper);border-right:1.5px solid var(--hair)}
 .brand{display:flex;align-items:center;gap:10px;padding:18px 18px 12px;font-weight:700;font-size:17px}
 .brand svg{width:26px;height:26px;flex:none}
 .brand small{display:block;font-weight:400;font-size:13px;color:var(--muted);line-height:1.2}
-.find{padding:0 14px 10px}
+.find{padding:14px 14px 10px}
 .find input{width:100%;padding:8px 11px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg)}
 .find input::placeholder{color:var(--muted)}
 .menu{overflow:auto;padding:0 8px 24px;flex:1}
@@ -58,10 +61,15 @@ ul{list-style:none}
 .command [role=status]{color:var(--muted)}
 .menu .n{color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}
 .menu .none{padding:10px;color:var(--muted);font-size:14px}
-.top{display:none}
+.top{grid-column:1/-1;position:sticky;top:0;z-index:20;height:var(--head);display:flex;align-items:center;gap:10px;padding:0 36px 0 18px;background:var(--paper);border-bottom:1.5px solid var(--hair)}
+.top .brand{padding:0;margin-right:22px;min-width:0}
+.top .repo-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .btn{flex:none}
+#open,#where{display:none}
+.repo-path{font:15px/1.5 var(--mono);color:var(--muted)}
+.repo-path .kind{width:20px;height:20px;margin-right:9px;vertical-align:-4px}
 main{padding:28px 36px 72px;min-width:0;max-width:1480px}
 main:focus{outline:none}
-.bar{display:flex;gap:8px;float:right;margin:4px 0 8px 20px}
 
 /* the icon of a kind: one shape and one colour everywhere */
 .kind{width:17px;height:17px;flex:none;vertical-align:-3px}
@@ -158,7 +166,7 @@ main:focus{outline:none}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--k-design)}.tabs .kind{width:18px;height:18px;margin-right:9px}.views .btn .kind{width:15px;height:15px;margin-right:7px}.tabs .n{font-weight:400;font-size:14px;margin-left:7px;color:var(--muted)}
 .views select{font:inherit;font-size:14px;color:inherit;background:var(--paper);border:1.5px solid var(--line);border-radius:8px;padding:5px 10px;max-width:260px}
 .views{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}.views .btn[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-.beside{position:sticky;top:20px;max-height:calc(100vh - 40px);overflow:auto;padding:4px 16px 16px 10px}
+.beside{position:sticky;top:calc(var(--head) + 20px);max-height:calc(100vh - var(--head) - 40px);overflow:auto;padding:4px 16px 16px 10px}
 .detail{min-height:430px}
 .legend{border-top:1.5px solid var(--hair);margin-top:18px;padding-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:14px 22px;font-size:13px;color:var(--muted)}
 .legend h3{margin:0 0 6px!important;font-size:14px;color:var(--ink)}.legend li{display:grid;grid-template-columns:28px 10px minmax(0,1fr);gap:6px;align-items:center;min-height:27px;line-height:1.3}
@@ -286,8 +294,9 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 .num{height:21px;border-radius:4px;font:700 13px/21px var(--sans);display:flex;align-items:center;justify-content:center;gap:5px;color:var(--bg)}.num.errors{background:var(--k-errors)}.num .kind{color:inherit;width:14px;height:14px}.num.whole{color:var(--k-validator);font-size:17px}
 .keys{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.keys .btn{display:inline-flex;align-items:center;gap:9px}.keys .btn[aria-pressed=true]{border-color:var(--thread);background:var(--thread-bg)}.keys small{font-size:13px;opacity:.8}
 .row .q{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--muted);font-size:13px}
+div.row .q{column-gap:26px}div.row .q>span{white-space:nowrap}
 .row .q b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
-.spot{display:grid;place-items:center;min-height:23px}div.row.heads{position:sticky;top:0;z-index:2;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 14px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.ftree .heads .p{font:inherit;padding-left:16px}div.row.heads .q{line-height:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:start;row-gap:0;grid-template-columns:minmax(0,9fr) minmax(0,11fr) auto}.row .q a{white-space:nowrap}.row .q{line-height:22px;row-gap:0}.row .q .gone .kind{width:13px;height:13px;margin-right:5px}
+.spot{display:grid;place-items:center;min-height:23px}div.row.heads{position:sticky;top:var(--head);z-index:2;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 14px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.ftree .heads .p{font:inherit;padding-left:16px}div.row.heads .q{line-height:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:start;row-gap:0;grid-template-columns:minmax(0,9fr) minmax(0,11fr) auto}.row .q a{white-space:nowrap}.row .q{line-height:22px;row-gap:0}.row .q .gone .kind{width:13px;height:13px;margin-right:5px}
 @media(max-width:1300px){div.row{grid-template-columns:minmax(0,1fr) auto}div.row .q{grid-row:2;grid-column:1/-1;padding-left:calc(var(--d,0)*18px + 16px)}div.row.heads .q{display:none}}
 .row.dir .p{font-weight:700}
 .filter{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
@@ -310,17 +319,15 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 }
 @media(max-width:820px){
   .app{display:block}
-  .top{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1.5px solid var(--hair);padding:9px 14px}
+  :root{--head:54px}
+  .top{padding:0 14px}.top .brand,.top .repo-path{display:none}#open{display:inline-block}#where{display:block}
   .top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .side{display:none;position:fixed;inset:54px 0 0;height:auto;z-index:19;border:0}
-  .side .brand{display:none}
   .side .find{padding-top:14px}
   .open .side{display:flex}
   .menu a{padding:7px 10px}
   main{padding:18px 14px 56px}
   .head h1{font-size:28px}
-  .bar .theme{display:none}
-  .bar{float:none;margin:0 0 10px;justify-content:flex-end}.bar:not(:has(.png)){display:none}
   .three,.two-col{display:flex;flex-direction:column;gap:26px}
   .three>*,.two-col>*{width:100%}
   .three>.mid{order:-1}
@@ -339,9 +346,8 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 <body>
 <script id="data" type="application/json">__DATA__</script>
 <div class="app" id="app">
-  <div class="top"><button class="btn" id="open" aria-expanded="false" aria-controls="side">Menu</button><b id="where"></b><button class="btn theme" type="button"></button></div>
+  <div class="top"><button class="btn" type="button" id="open" aria-expanded="false" aria-controls="side">Menu</button><div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.500c0 3-2 4.800-4 5l1.300 12h13.400l1.300-12c-2-.2-4-2-4-5-1.600 2.400-6.400 2.400-8 0z"/></svg><span><span id="project"></span><small>lekalo14 map</small></span></div><b id="where"></b><span class="repo-path" id="folder"></span><button class="btn png" type="button">Download PNG</button><button class="btn theme" type="button"></button></div>
   <aside class="side" id="side">
-    <div class="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.500c0 3-2 4.800-4 5l1.300 12h13.400l1.300-12c-2-.2-4-2-4-5-1.600 2.400-6.400 2.400-8 0z"/></svg><span><span id="project"></span><small>lekalo14 map</small></span></div>
     <div class="find"><input id="q" type="search" placeholder="Search patterns and files" aria-label="Search patterns and files"></div>
     <nav class="menu" id="menu" aria-label="Map"></nav>
   </aside>
@@ -478,9 +484,6 @@ const dirsOf = path => path.split("/").slice(0, -1);
 const system = P.filter(p => p.system), ours = P.filter(p => !p.system);
 const groups = () => groupBy(ours, p => p.source.replace(".lekalo14/", ""));
 /* ---------- views ---------- */
-function headBar(shot) {
-  return h("div.bar", {}, shot && h("button.btn.png", { onclick: e => png(shot(), e.currentTarget) }, "Download PNG"), h("button.btn.theme", { type: "button", onclick: flip }, themeName()));
-}
 function viewOverview(_, arg) {
   const turn = id => { seen.over = id; if (location.hash.startsWith("#/files")) history.replaceState(null, "", "#/"); };
   const box = h("div"), tab = D.designs.length || seen.over !== "design" ? seen.over : "pattern";
@@ -490,8 +493,7 @@ function viewOverview(_, arg) {
   const files = what => "#/files?" + encodeURIComponent(what), bare = total.none || 0, designs = D.designs.length;
   const pane = { project: () => projectView(arg), design: mapView, pattern: () => tilesView(groups()),
     system: () => [h("p.muted", { style: "margin-bottom:16px" }, "lekalo14 brings these patterns itself, they are the same in every project."), tilesView([["", system]])] };
-  box.append(headBar(() => box.querySelector(".pane")),
-    h("div.head", {}, h("h1", {}, kind("overview"), nm(D.project)), h("p", {}, "What the project is made of and where it lies")),
+  box.append(h("div.head", {}, h("h1", {}, kind("overview"), "Overview"), h("p", {}, "What the project is made of and where it lies")),
     h("div.facts", {}, fact("files", D.files.length - bare, "files covered", files(COVERED)),
       designs ? fact("design", designs, "design patterns", "design") : "",
       fact("pattern", ours.length, "patterns", "pattern"),
@@ -644,7 +646,7 @@ function viewPattern(name, arg) {
   if (arg !== seen.arg) { seen.arg = arg; if (at >= 0) { inTree = true; Object.assign(seen, { file: arg, reveal: true }); } }
   const gone = at < 0 && FILE.get(arg)?.cut.find(([i]) => P[i] === p)?.[1];
   const box = h("div"), tab = n && inTree && !gone ? "tree" : "pattern";
-  box.append(headBar(() => box.querySelector(".pane")), h("div.head", {}, h("h1", {}, kind(kindOf(p.name)), nm(p.name)), h("p", {}, p.description, p.system ? " (a system pattern: lekalo14 brings it)" : "")), source(p, gone));
+  box.append(h("div.head", {}, h("h1", {}, kind(kindOf(p.name)), nm(p.name)), h("p", {}, p.description, p.system ? " (a system pattern: lekalo14 brings it)" : "")), source(p, gone));
   if (gone) box.append(h("p.gone", {}, kind("cut"), h("span.mono", {}, arg), " is let go here by ", h("span.mono", {}, "except: ", gaps(gone))));
   if (n) box.append(tabBar([["pattern", "pattern", "Pattern"], ["tree", "tree", "Tree", many(n, "file")]], tab, id => { inTree = id === "tree"; if (gone) history.replaceState(null, "", link("pattern", name)); }));
   if (tab === "tree") { box.append(h("div.pane", { role: "tabpanel" }, filesView(p, pins, debt))); return box; }
@@ -957,7 +959,7 @@ function viewDesign(name, arg) {
   if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, file: "", bad: false, top: 0, left: 0 });
   const inside = partOf(d);
   const box = h("div");
-  box.append(headBar(() => box.querySelector(".pane")), h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => named(x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
+  box.append(h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => named(x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
     source(d));
   const table = d.key.length > 0 && d.copies.length > 0, tab = table && !inTree ? "copies" : who.real && d.copies.length ? "real" : "tree";
   if (d.copies.length) box.append(tabBar([table && ["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length], ["tree", "tree", "Tree", now ? label(now) : null], ["real", "files", "Project Files", now ? label(now) : null]].filter(Boolean), tab, id => { if (id === "copies") inTree = false; else { inTree = inTree || table; who.real = id === "real"; } }));
@@ -1060,13 +1062,13 @@ function projectView(arg = "") {
 function viewValidators() {
   const own = D.validators.filter(v => !v.system), sys = D.validators.filter(v => v.system);
   const table = list => h("div.tbl", {}, cols("Validator", "What it checks", "Patterns"), list.map(v => h("div", {}, h("span.nm", {}, named(v.name, "validator")), h("span", {}, v.about), h("span.us", {}, usedBy[v.name]?.map(p => named(p.name)) || h("span.muted", {}, "no pattern uses it")))));
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("validator"), "Validators"), h("p", {}, "Small functions that say what a line cannot.")), own.length ? table(own) : h("p", {}, "The project has none."),
+  return h("div", {}, h("div.head", {}, h("h1", {}, kind("validator"), "Validators"), h("p", {}, "Small functions that say what a line cannot.")), own.length ? table(own) : h("p", {}, "The project has none."),
     sys.length ? h("section.sec", {}, h("h2", {}, "Built into lekalo14"), h("p", {}, "Only the ones this project uses."), table(sys)) : null);
 }
 function viewValidator(name) {
   const v = VS[name]; if (!v) return missing(name);
   const pins = D.exceptions.filter(r => r[1] === name);
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("validator"), nm(name)), h("p", {}, v.about)),
+  return h("div", {}, h("div.head", {}, h("h1", {}, kind("validator"), nm(name)), h("p", {}, v.about)),
     h("div.two-col", {}, h("div.col", {}, h("h2", {}, v.bad.length > 1 ? `It must catch these ${v.bad.length} bad samples` : "It must catch this bad sample"),
       v.bad.map(b => h("div.badf", {}, Object.keys(b.settings).length ? h("p.muted", {}, Object.entries(b.settings).map(([k, t]) => `${k}: ${t}`).join("   ")) : null, b.files.map(([path, text]) => h("div.badf", {}, b.files.length > 1 || path !== "sample.txt" ? h("p", {}, path) : null, h("pre", { tabindex: 0 }, text || "(empty file)")))))),
     h("div.col", {}, h("section", {}, h("h2", {}, "Patterns that ask it"), h("ul.also", {}, usedBy[name]?.map(p => h("li", {}, named(p.name), h("span.n", {}, many(p.at.length, "file")))) || h("li.muted", {}, "None: it is unused"))),
@@ -1090,25 +1092,25 @@ function viewErrors(_, arg) {
   const run = () => { keys.forEach((b, i) => b.setAttribute("aria-pressed", String(on === kinds[i])));
     out.replaceChildren(...kinds.filter(k => !on || on === k).map(k => h("section.sec", { style: "margin-top:28px" }, h("h2", {}, FAULT[k][0], " ", h("span.muted", {}, num(faults(k).length))), h("p", {}, FAULT[k][1]), body[k](k)))); };
   run();
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("errors"), "Errors"), h("p", {}, D.errors.length ? `lekalo14 check finds ${many(D.errors.length, "error")}. The same ones stand here.` : "lekalo14 check finds none.")), kinds.length > 1 ? h("div.keys", {}, keys) : "", out);
+  return h("div", {}, h("div.head", {}, h("h1", {}, kind("errors"), "Errors"), h("p", {}, D.errors.length ? `lekalo14 check finds ${many(D.errors.length, "error")}. The same ones stand here.` : "lekalo14 check finds none.")), kinds.length > 1 ? h("div.keys", {}, keys) : "", out);
 }
 function viewExceptions() {
   const part = (rows, title) => groupBy(rows, r => r[1]).map(([rule, list]) => h("section.sec", { style: "margin-top:26px" }, h("h2.brk", {}, VS[rule] ? h("span.mono", {}, named(rule, "validator")) : h("span.mono", {}, gaps(rule))), h("p", {}, `${title}: ${many(list.length, "file")}`),
       h("div.tbl.two", {}, cols("File", "Reason"), list.map(([path, , why]) => h("div", {}, h("a.nm.lnk", { href: fileLink(path, rulePattern(path, rule)) }, path), h("span", {}, why))))));
   const rulePattern = (path, rule) => P[FILE.get(path)?.judged.find(j => rulesOf(P[j[0]]).has(rule))?.[0]];
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("exceptions"), "Exceptions"), h("p", {}, D.exceptions.length ? "Files allowed to break one rule, each with the reason a person wrote." : "The project has none.")), part(D.exceptions, "Allowed"), D.debt.length ? [h("h2.sec", {}, "Debt"), part(D.debt, "Old errors")] : null);
+  return h("div", {}, h("div.head", {}, h("h1", {}, kind("exceptions"), "Exceptions"), h("p", {}, D.exceptions.length ? "Files allowed to break one rule, each with the reason a person wrote." : "The project has none.")), part(D.exceptions, "Allowed"), D.debt.length ? [h("h2.sec", {}, "Debt"), part(D.debt, "Old errors")] : null);
 }
 function viewHelpers() {
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("helper"), "Helpers"), h("p", {}, "Code that several validators share.")),
+  return h("div", {}, h("div.head", {}, h("h1", {}, kind("helper"), "Helpers"), h("p", {}, "Code that several validators share.")),
     D.helpers.length ? h("div.tbl", {}, cols("Helper", "What it gives", "Validators"), D.helpers.map(x => h("div", {}, h("span.nm", {}, named(x.name, "helper")), h("span", {}, x.about), h("span.us", {}, x.users.length ? x.users.map(v => named(v, "validator")) : h("span.muted", {}, "no validator uses it"))))) : h("p", {}, "The project has none."));
 }
 function viewHelper(name) {
   const x = HS[name]; if (!x) return missing(name);
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("helper"), nm(name)), h("p", {}, x.about)),
+  return h("div", {}, h("div.head", {}, h("h1", {}, kind("helper"), nm(name)), h("p", {}, x.about)),
     h("div.col", {}, h("h2", {}, x.users.length ? "Validators that use it" : "No validator uses it"), x.users.map(v => validatorCard(v)),
       h("p.muted.mono", { style: "font-size:13px;margin-top:22px;overflow-wrap:anywhere" }, x.source)));
 }
-const missing = name => h("div", {}, headBar(), h("div.head", {}, h("h1", {}, "Nothing here"), h("p", {}, `The map has no “${name}”. Choose something in the menu.`)));
+const missing = name => h("div", {}, h("div.head", {}, h("h1", {}, "Nothing here"), h("p", {}, `The map has no “${name}”. Choose something in the menu.`)));
 
 /* the names of the columns of a table */
 const cols = (...names) => h("div.cols", {}, names.map(x => h("span", {}, x)));
@@ -1139,7 +1141,7 @@ function command(text) {
   return h("div.command", {}, code, h("button.btn", { type: "button", onclick: copy }, "Copy"), said);
 }
 function viewAnalyzer() {
-  return h("div", {}, headBar(), h("div.head", {}, h("h1", {}, kind("analyzer"), "Design Pattern Analyzer"),
+  return h("div", {}, h("div.head", {}, h("h1", {}, kind("analyzer"), "Design Pattern Analyzer"),
     h("p", {}, "Shows the logic of your code as circles and finds design patterns in it. ", REASON ? "It is installed, but it did not read this project." : "It is a package of its own and is not installed.")),
     REASON ? h("p", {}, REASON) : [h("p", {}, "Install it:"), command('pip install "lekalo14[analyzer]"')], h("p", {}, "Then draw the map again:"), command("lekalo14 map --html"));
 }
@@ -1178,23 +1180,35 @@ function route() {
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let chosen = null; try { chosen = localStorage.getItem("lekalo14-map-theme"); } catch { /* a page without storage follows the system */ }
 const isDark = () => chosen ? chosen === "dark" : dark.matches, themeName = () => isDark() ? "Light theme" : "Dark theme";
-function theme() { document.documentElement.dataset.theme = isDark() ? "dark" : "light"; document.querySelectorAll(".theme").forEach(b => b.textContent = themeName()); }
+function themeFace(b) { b.title = themeName(); b.setAttribute("aria-label", themeName()); if (!b.querySelector("svg")) b.replaceChildren(s("svg", { viewBox: "0 0 20 20", "aria-hidden": "true" }, s("circle", { cx: 10, cy: 10, r: 7.6, fill: "none", stroke: "currentColor", "stroke-width": 1.8 }), s("path", { d: "M10 2.400a7.600 7.600 0 0 1 0 15.200z", fill: "currentColor" }))); return b; }
+function theme() { document.documentElement.dataset.theme = isDark() ? "dark" : "light"; document.querySelectorAll(".theme").forEach(themeFace); }
 function flip() { chosen = isDark() ? "light" : "dark"; try { localStorage.setItem("lekalo14-map-theme", chosen); } catch { /* not kept */ } theme(); }
+function savePng(c, btn) {
+  h("a", { href: c.toDataURL("image/png"), download: `${D.project}-${($("where").textContent || "map").replace(/\W+/g, "-")}.png` }).click();
+  btn.textContent = "Downloaded";
+}
 async function png(node, btn) {
   const text = btn.textContent; btn.disabled = true;
   try {
+    /* the circles are a picture already, only the ground is missing */
+    if (node.tagName === "CANVAS") {
+      const c = document.createElement("canvas"), x = c.getContext("2d"); c.width = node.width; c.height = node.height;
+      x.fillStyle = getComputedStyle(document.body).backgroundColor; x.fillRect(0, 0, c.width, c.height); x.drawImage(node, 0, 0);
+      return savePng(c, btn);
+    }
     const pad = 28, w = Math.ceil(node.scrollWidth), H = Math.ceil(node.scrollHeight), copy = node.cloneNode(true);
-    const wrap = h("div", { xmlns: "http://www.w3.org/1999/xhtml", "data-theme": document.documentElement.dataset.theme, style: `padding:${pad}px;width:${w + pad * 2 + 20}px;height:${H + pad * 2}px;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);box-sizing:border-box` }, h("style", {}, document.querySelector("style").textContent.replaceAll(":root", "[data-theme]").replace(/@media\(max-width[^]*?\n\}\n/g, "")), h("div", { style: `width:${w}px` }, copy));
+    const wrap = h("div", { xmlns: "http://www.w3.org/1999/xhtml", "data-theme": document.documentElement.dataset.theme, style: `padding:${pad}px;width:${w + pad * 2 + 20}px;height:${H + pad * 2}px;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);box-sizing:border-box` }, h("style", {}, document.querySelector("style").textContent.replaceAll(":root", "[data-theme]").replace(/@media ?\(max-width[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "")), h("div", { style: `width:${w}px` }, copy));
     const W = w + pad * 2 + 20, T = H + pad * 2, xml = new XMLSerializer().serializeToString(wrap);
     const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="${NS}" width="${W}" height="${T}"><foreignObject width="100%" height="100%">${xml}</foreignObject></svg>`);
     await img.decode();
     const c = document.createElement("canvas"), k = Math.min(2, 16000 / Math.max(W, T)); c.width = W * k; c.height = T * k; const x = c.getContext("2d"); x.scale(k, k); x.drawImage(img, 0, 0);
-    h("a", { href: c.toDataURL("image/png"), download: `${D.project}-${($("where").textContent || "map").replace(/\W+/g, "-")}.png` }).click();
-    btn.textContent = "Downloaded";
+    savePng(c, btn);
   } catch { btn.textContent = "This browser cannot make the picture"; }
-  setTimeout(() => { btn.textContent = text; btn.disabled = false; }, 1800);
+  finally { setTimeout(() => { btn.textContent = text; btn.disabled = false; }, 1800); }
 }
 $("project").textContent = D.project;
+$("folder").append(kind("files"), D.folder); $("folder").title = D.folder;
+document.querySelector(".top .png").onclick = e => png($("main").querySelector(".az #c, .pane") || $("main").firstChild, e.currentTarget);
 $("open").onclick = () => $("open").setAttribute("aria-expanded", String($("app").classList.toggle("open")));
 document.querySelector(".top .theme").onclick = flip;
 $("q").addEventListener("input", menu);
