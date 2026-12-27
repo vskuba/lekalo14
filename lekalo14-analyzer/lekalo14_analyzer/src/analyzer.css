@@ -210,8 +210,19 @@ main:has(> .az) {
   align-items: baseline;
   gap: 2px 8px;
 }
+.az #found li {
+  scroll-margin: 44px 0 12px;
+}
 .az #found li:hover {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+/* the circle under the mouse holds this find */
+.az #found li.lit {
+  background: color-mix(in srgb, var(--az-p) 18%, transparent);
+}
+.az #found li.lit > button,
+.az #found h2.lit {
+  color: var(--az-p);
 }
 .az .found-row > button {
   padding: 0;

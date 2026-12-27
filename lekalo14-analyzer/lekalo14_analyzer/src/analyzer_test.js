@@ -272,6 +272,19 @@ test("a find under the mouse lights its own circles, and no others", () => {
   assert.ok(source.includes('e.pointerType == "mouse" && pointAtFinds'), "a finger has no hover");
 });
 
+test("a circle under the mouse lights the names of its finds, and no others", () => {
+  const start = source.indexOf("function findsOfCircle"),
+    code = source.slice(start, source.indexOf("\n  }\n", start) + 5);
+  const findsOfCircle = new Function("actionsIn", "model", "foundFlat", `${code}; return findsOfCircle;`)(
+    node => ({ 4: [0, 1], 5: [2], 6: [3] })[node], { actions: [[10], [11], [12], [13]] },
+    [[10, 11], [12], [11, 12]].map(methods => ({ methodPositions: new Set(methods) })));
+  assert.deepEqual(findsOfCircle(4), [0, 2], "every find with a function here");
+  assert.deepEqual(findsOfCircle(6), [], "a circle without a find");
+  assert.deepEqual(findsOfCircle(-1), [], "no circle under the mouse");
+  const leave = source.indexOf("canvas.onpointerleave");
+  assert.ok(source.indexOf("lightFinds(-1);", leave) > leave, "the light goes with the mouse");
+});
+
 test("a find with no method of the data marks by its first file", () => {
   const at = (needle, from) => source.indexOf(needle, from);
   const collect = at("function collectFoundData", 0);

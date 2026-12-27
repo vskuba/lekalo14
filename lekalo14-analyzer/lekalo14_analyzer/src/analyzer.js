@@ -1805,6 +1805,29 @@ function analyzer(root, DT, options) {
     pointed = circlesOfFinds(finds);
     requestDraw();
   }
+  // the finds with a function in this circle, by their place in the list
+  function findsOfCircle(node) {
+    if (node < 0) return [];
+    const methods = new Set(actionsIn(node).map(a => model.actions[a][0]));
+    return foundFlat.flatMap((entry, i) => ([...entry.methodPositions].some(pos => methods.has(pos)) ? [i] : []));
+  }
+  // the way back: the circle under the mouse lights the names of its finds in the list
+  function lightFinds(node) {
+    const list = element("found"),
+      finds = new Set(list.hidden ? [] : findsOfCircle(node)),
+      lit = [];
+    for (const b of list.querySelectorAll("[data-find]")) {
+      const row = b.closest(".found-row"),
+        on = finds.has(+b.dataset.find);
+      row.classList.toggle("lit", on);
+      if (on) lit.push(row);
+    }
+    for (const h of list.querySelectorAll("h2")) h.classList.toggle("lit", !!h.nextElementSibling.querySelector(".lit"));
+    // a long list comes to the first of them, when none is in sight
+    const box = list.getBoundingClientRect(),
+      seen = row => row.getBoundingClientRect().top >= box.top + 36 && row.getBoundingClientRect().bottom <= Math.min(box.bottom, innerHeight);
+    if (lit.length && list.scrollHeight > list.clientHeight && !lit.some(seen)) lit[0].scrollIntoView({ block: "nearest" });
+  }
   // a finger has no hover: its touch would leave the picture dim
   element("found").onpointerover = e => e.pointerType == "mouse" && pointAtFinds(e.target);
   element("found").onpointerleave = () => pointAtFinds(null);
@@ -2076,6 +2099,7 @@ function analyzer(root, DT, options) {
     const n = flight > 0 ? -1 : circleAt(e);
     if (n != hovered) {
       hovered = n;
+      if (e.pointerType == "mouse") lightFinds(n);
       canvas.title =
         n < 0
           ? ""
@@ -2088,6 +2112,7 @@ function analyzer(root, DT, options) {
   };
   canvas.onpointerleave = () => {
     hovered = -1;
+    lightFinds(-1);
     requestDraw();
   };
 
