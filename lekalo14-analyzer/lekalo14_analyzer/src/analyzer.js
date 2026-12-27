@@ -1469,6 +1469,146 @@ function analyzer(root, DT, options) {
     for (const row of rows || []) row.word = words[row.role == "next" ? "variant" : row.role];
     return rows;
   }
+  // the Found list: one group per pattern kind, the finds of the signs first, then the largest
+  // named circle of the kind that no sign stands behind. A proof of a sign does not depend on
+  // the shape of the circles, so the signs are listed whether a circle names them or not.
+  // Pure: finds and circles come in already read, groups come out ordered by number of finds.
+  const buildFoundList = (finds, circles) => {
+    const groups = new Map();
+    const push = (kind, entry) => {
+      const group = groups.get(kind) || groups.set(kind, { kind, entries: [] }).get(kind);
+      group.entries.push(entry);
+    };
+    for (const f of finds) push(f.kind, f);
+    const best = new Map();
+    for (const c of circles) {
+      if (finds.some(f => f.kind == c.kind && f.place && c.description.includes(f.place))) continue;
+      const cur = best.get(c.kind);
+      if (!cur || c.weight > cur.weight || (c.weight == cur.weight && c.node < cur.node)) best.set(c.kind, c);
+    }
+    for (const c of best.values()) push(c.kind, c);
+    return [...groups.values()].sort(
+      (a, b) => b.entries.length - a.entries.length || patternName(a.kind).localeCompare(patternName(b.kind)),
+    );
+  };
+  // the files of a sign, choice file first with its line, then the other files with their roles
+  function foundFiles(sign) {
+    const kind = sign[0],
+      choice = choiceOf(sign),
+      words = DT.pw?.[kind] || {},
+      seen = new Set(),
+      out = [];
+    const add = (path, line) => {
+      if (path && !seen.has(path)) {
+        seen.add(path);
+        out.push({ path, line: line || 0, role: "" });
+      }
+    };
+    if (choice?.role) add(sign[2], sign[3]);
+    const numeric = [];
+    if (DT.tp) {
+      readTypes();
+      for (const p of sign[6] || []) {
+        if (typeof p == "number") {
+          numeric.push(p);
+          if (typesWithPaths[p]) add(typesWithPaths[p][1]);
+        } else if (p[1]) add(p[1]);
+        else add(sign[2]);
+      }
+    } else {
+      for (const p of sign[6] || []) if (typeof p != "number") add(p[1] || sign[2]);
+    }
+    for (const [m] of sign[5] || []) {
+      const classIndex = DT.m[m]?.[0];
+      if (classIndex !== undefined && DT.cls[classIndex]) add(DT.files[DT.cls[classIndex][1]]);
+    }
+    let roleMap = new Map();
+    if (DT.tp && (numeric.length || choice)) {
+      try {
+        const rows = architectureOf({ types: typesWithPaths, members: numeric, choice, all: DT.files, copyWord });
+        if (rows)
+          for (const row of rows)
+            if (row.state != "new")
+              for (const path of row.files || [row.from || row.path])
+                if (!roleMap.has(path) && words[row.role]) roleMap.set(path, words[row.role]);
+      } catch {}
+    }
+    for (const f of out)
+      f.role = roleMap.get(f.path) || (f.path == sign[2] && choice?.role ? words[choice.role] : "") || words.variant || "";
+    return out;
+  }
+  // .lekalo14 already describes this sign: same kind, same files. It is orange, not found.
+  function isDescribedFind(sign, files) {
+    if (!DT.lk?.g?.length) return false;
+    const mine = new Set(files.map(f => f.path));
+    for (let j = 0; j < DT.lk.g.length; j++) {
+      if (DT.lk.g[j][3] !== sign[0]) continue;
+      const theirs = new Set();
+      DT.cls.forEach((c, ci) => {
+        if (DT.lk.c[ci] == j) theirs.add(DT.files[c[1]]);
+      });
+      for (const copy of DT.lk.fd?.[j] || []) for (const idx of copy[1]) theirs.add(DT.lk.fs[idx]);
+      if (theirs.size == mine.size && [...mine].every(x => theirs.has(x))) return true;
+    }
+    return false;
+  }
+  // the files of a named circle, with the roles the Files list gives them
+  function criteriaFiles(node, q) {
+    const found = new Map(),
+      seen = new Set(),
+      out = [];
+    for (const a of actionsIn(node)) {
+      const m = model.methods[model.actions[a][0]];
+      found.set(m[2], m[3]);
+      if (!seen.has(m[2])) {
+        seen.add(m[2]);
+        out.push({ path: m[2], line: 0, role: "" });
+      }
+    }
+    const roles = rolesToday(node, found),
+      words = DT.pw?.[q[1]] || {};
+    for (const f of out) f.role = roles.get(f.path) || words.variant || "";
+    return out;
+  }
+  // all finds: the signs .lekalo14 does not describe, plus the largest named circle per kind
+  function collectFoundData() {
+    const byKey = new Map();
+    model.methods.forEach((m, pos) => {
+      const key = m[0] + "\n" + m[1] + "\n" + m[2];
+      if (!byKey.has(key)) byKey.set(key, pos);
+    });
+    const finds = [];
+    for (const sign of DT.fg || []) {
+      const files = foundFiles(sign);
+      if (isDescribedFind(sign, files)) continue;
+      const methodPositions = new Set();
+      for (const [m] of sign[5] || []) {
+        const classIndex = DT.m[m]?.[0];
+        if (classIndex !== undefined && DT.cls[classIndex]) {
+          const pos = byKey.get(DT.cls[classIndex][0] + "\n" + DT.m[m][1] + "\n" + DT.files[DT.cls[classIndex][1]]);
+          if (pos !== undefined) methodPositions.add(pos);
+        }
+      }
+      finds.push({ kind: sign[0], name: sign[1], place: `${sign[2]}:${sign[3]}`, sign, files, methodPositions, largestNode: -1 });
+    }
+    const circles = [];
+    for (let n = model.methodTreeEnd; n < nodeCount; n++) {
+      const q = patternOfNode(n);
+      if (!q || q[0] != 1 || q[5]) continue;
+      const methodPositions = new Set(actionsIn(n).map(a => model.actions[a][0]));
+      circles.push({
+        kind: q[1],
+        name: nodeInfo(n).t,
+        description: q[2] || "",
+        weight: weight[n],
+        node: n,
+        largestNode: n,
+        files: criteriaFiles(n, q),
+        methodPositions,
+      });
+    }
+    return buildFoundList(finds, circles);
+  }
   // a pattern made of patterns: the files of every one of them, under its name
   function proposedBlocks(n) {
     const pattern = patternOfNode(n);

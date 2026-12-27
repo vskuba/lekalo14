@@ -47,6 +47,84 @@ test("the file that makes the choice stands in the Files list once, with its rol
   assert.ok(at("!roles.has(choice.place)", roles) > roles, "the first role of the file stays");
 });
 
+function buildFoundList() {
+  const start = source.indexOf("const buildFoundList = (finds, circles) =>"),
+    end = source.indexOf("\n  // the files of a sign", start);
+  assert.ok(start >= 0 && end > start, "buildFoundList is in analyzer.js");
+  const patternName = k =>
+    k
+      .split("_")
+      .map(s => (s == "of" || s == "and" ? s : s.charAt(0).toUpperCase() + s.slice(1)))
+      .join(" ");
+  return eval(source.slice(start, end) + "; buildFoundList");
+}
+
+const find = (kind, name, place) => ({ kind, name, place, files: [], methodPositions: new Set(), largestNode: -1 }),
+  circle = (kind, node, weight, description) => ({
+    kind,
+    name: "Circle " + node,
+    description,
+    weight,
+    node,
+    largestNode: node,
+    files: [],
+    methodPositions: new Set(),
+  });
+
+test("the Found list orders kinds by number of finds, then by name", () => {
+  const of = buildFoundList();
+  const groups = of(
+    [find("provider", "A", "a.js:1"), find("provider", "B", "b.js:2"), find("strategy", "HAND", "c.js:3")],
+    [],
+  );
+  assert.deepEqual(
+    groups.map(g => [g.kind, g.entries.length]),
+    [
+      ["provider", 2],
+      ["strategy", 1],
+    ],
+  );
+  const tied = of([find("strategy", "HAND", "c.js:3"), find("observer", "L", "d.js:4")], []);
+  assert.deepEqual(
+    tied.map(g => g.kind),
+    ["observer", "strategy"],
+  );
+});
+
+test("a circle stands once per kind, the largest, and not behind a sign", () => {
+  const of = buildFoundList();
+  const groups = of(
+    [find("strategy", "HAND", "parts.jsx:614")],
+    [
+      circle("strategy", 10, 5, "4 of 4 functions stand behind the table HAND. One is taken by key in parts.jsx:614"),
+      circle("strategy", 11, 9, "3 of 5 classes keep one contract"),
+      circle("strategy", 12, 3, "2 of 3 classes keep one contract"),
+    ],
+  );
+  assert.equal(groups.length, 1);
+  assert.deepEqual(
+    groups[0].entries.map(e => e.name),
+    ["HAND", "Circle 11"],
+  );
+});
+
+test("a find is listed without a circle, and the choice file stands first", () => {
+  const of = buildFoundList();
+  const groups = of([find("observer", "orderListeners", "parts.jsx:146")], []);
+  assert.equal(groups[0].entries[0].name, "orderListeners");
+  const files = source.indexOf("function foundFiles");
+  assert.ok(source.indexOf("add(sign[2], sign[3])", files) > files, "the choice file is added");
+  assert.ok(source.indexOf("add(sign[2], sign[3])", files) < source.indexOf("sign[6]", files), "the choice file stands before the parts");
+});
+
+test("a described sign is skipped by kind and by the same files", () => {
+  const at = (needle, from) => source.indexOf(needle, from);
+  const described = at("function isDescribedFind", 0);
+  assert.ok(at("DT.lk.g[j][3] !== sign[0]", described) > described, "the kind must match");
+  assert.ok(at("theirs.size == mine.size", described) > described, "the files must match as a set");
+  assert.ok(at("if (isDescribedFind(sign, files)) continue;", 0) > described, "collectFoundData skips it");
+});
+
 test("Made of does not draw a second line when it repeats the title", () => {
   const madeOf = source.indexOf('analyzerText.madeOf');
   assert.ok(madeOf >= 0, "Made of is in analyzer.js");
