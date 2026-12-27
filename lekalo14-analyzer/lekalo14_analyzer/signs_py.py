@@ -932,12 +932,12 @@ class PythonSigns:
         keep_more_exact(records)
 
 
-EXACT_ORDER = ('command', 'identity_map', 'lazy_load', 'abstract_factory', 'null_object', 'builder', 'adapter',
+EXACT_ORDER = ('command', 'identity_map', 'lazy_load', 'null_object', 'builder', 'adapter',
                'observer', 'registry', 'template_method')
 
 
 def keep_more_exact(records):
-    """A place that fits two signs keeps the more exact one: command, identity_map, lazy_load, abstract_factory,
+    """A place that fits two signs keeps the more exact one: command, identity_map, lazy_load,
     null_object, builder, adapter, observer, registry, then template_method."""
     rank = {kind: index for index, kind in enumerate(EXACT_ORDER)}
     for record in records:

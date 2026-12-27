@@ -41,17 +41,35 @@ def is_map_get(call):
 
 
 def key_uses_param(node, params, locals_, seen=None):
-    if seen is None:
-        seen = set()
     names = {one.id for one in ast.walk(node) if isinstance(one, ast.Name)}
     if names & params:
         return True
     for name in names:
-        if name in seen:
+        if name in (seen or ()):
             continue
         assigned = locals_.get(name)
-        if assigned is not None and key_uses_param(assigned, params, locals_, seen | {name}):
+        if assigned is not None and key_uses_param(assigned, params, locals_, (seen or set()) | {name}):
             return True
+    return False
+
+
+def plain_key(node, params, locals_, depth=0):
+    """The key is a parameter itself, plain or through one conversion; not text joined of several.
+
+    A local assigned the plain key counts as the key itself; a call of one argument is one conversion;
+    a tuple, a joined string or a call of several key parts is no id."""
+    if depth > 3:
+        return False
+    if isinstance(node, ast.Name):
+        if node.id in params:
+            return True
+        assigned = locals_.get(node.id)
+        return assigned is not None and plain_key(assigned, params, locals_, depth + 1)
+    if isinstance(node, ast.Attribute):
+        return plain_key(node.value, params, locals_, depth + 1)
+    if isinstance(node, ast.Call):
+        args = [one for one in node.args if not isinstance(one, ast.Starred)]
+        return len(args) == 1 and plain_key(args[0], params, locals_, depth + 1) and not node.keywords
     return False
 
 
@@ -102,11 +120,11 @@ class Sign:
                 for one in nodes:
                     if isinstance(one, ast.Subscript) and root_field(one) is not None:
                         field = root_field(one)
-                        if key_uses_param(one.slice, params, local):
+                        if key_uses_param(one.slice, params, local) and plain_key(one.slice, params, local):
                             lookups.append((one.lineno, field, one.slice))
                     elif is_map_get(one) and one.args:
                         field = root_field(one.func.value)
-                        if key_uses_param(one.args[0], params, local):
+                        if key_uses_param(one.args[0], params, local) and plain_key(one.args[0], params, local):
                             lookups.append((one.lineno, field, one.args[0]))
                 if not lookups:
                     continue
