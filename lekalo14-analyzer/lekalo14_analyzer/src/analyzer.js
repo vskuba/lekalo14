@@ -192,6 +192,8 @@ const analyzerText = {
   isNew: "new",
   movedFrom: "from",
   notDescribed: "Found by the analyzer, not in your .lekalo14 yet",
+  partOf: "Part of ",
+  partHere: (name, here, all) => `${name}: ${here} of its ${all} parts are here.`,
   canBecome: "Can become: ",
   differs: "Differs: ",
   missing: "Missing: ",
@@ -1426,9 +1428,15 @@ function analyzer(root, DT, options) {
   // the name asks Google about the pattern, as on the page of a design pattern of .lekalo14
   const googleLink = name =>
     `<a class="known" href="https://www.google.com/search?q=${encodeURIComponent("design pattern " + name.toLowerCase())}" target="_blank" rel="noopener noreferrer" title="${analyzerText.askGoogle}">${name} ${analyzerText.patternWord} ↗</a>`;
+  function partBox(part) {
+    const entry = part.entry;
+    return `<div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${analyzerText.partOf}${googleLink(patternName(entry.kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[entry.kind] || "")}</p><p>${analyzerText.partHere(escapeHtml(entry.name), part.parts, entry.sign[4])}</p></div>`;
+  }
   function patternBox(n) {
     const pattern = patternOfNode(n);
     if (n < model.methodTreeEnd) return "";
+    const part = !pattern || !pattern[1] ? partOfFind(n) : null;
+    if (part) return partBox(part);
     if (!pattern) {
       let u = parentOf[n];
       while (u >= 0 && !hasPattern(u)) u = parentOf[u];
