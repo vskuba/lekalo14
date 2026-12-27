@@ -1,0 +1,318 @@
+"""Tests for template_method.py: a parent's ready method calls steps that children fill in."""
+import json
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+
+def groups_of(tmp_path, text):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'shop.py').write_text(textwrap.dedent(text), encoding='utf-8')
+    out = tmp_path / 'out.json'
+    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'],
+                   check=True, capture_output=True)
+    return [(one['kind'], one['name'], one['parts'])
+            for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
+
+
+def templates(tmp_path, text):
+    return [one for one in groups_of(tmp_path, text) if one[0] == 'template_method']
+
+
+def test_template_method_abstract_decorator(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Exporter(ABC):
+            @abstractmethod
+            def format(self, data):
+                raise NotImplementedError
+
+            def export(self, data):
+                return self.format(data)
+
+        class CsvExporter(Exporter):
+            def format(self, data):
+                return ','.join(str(item) for item in data)
+
+        class JsonExporter(Exporter):
+            def format(self, data):
+                return {'data': data}
+    '''
+    assert templates(tmp_path, source) == [
+        ('template_method', 'shop.Exporter::export',
+         ['shop.CsvExporter', 'shop.Exporter', 'shop.JsonExporter']),
+    ]
+
+
+def test_template_method_raising_not_implemented(tmp_path):
+    source = '''
+        class Renderer:
+            def write(self, payload):
+                raise NotImplementedError
+
+            def render(self, payload):
+                return self.write(payload)
+
+        class TextRenderer(Renderer):
+            def write(self, payload):
+                return str(payload)
+
+        class HtmlRenderer(Renderer):
+            def write(self, payload):
+                return '<p>' + str(payload) + '</p>'
+    '''
+    assert templates(tmp_path, source) == [
+        ('template_method', 'shop.Renderer::render',
+         ['shop.HtmlRenderer', 'shop.Renderer', 'shop.TextRenderer']),
+    ]
+
+
+def test_template_method_two_steps(tmp_path):
+    source = '''
+        class Workflow:
+            def prepare(self):
+                raise NotImplementedError
+
+            def finish(self):
+                raise NotImplementedError
+
+            def run(self):
+                self.prepare()
+                self.finish()
+
+        class FirstWorkflow(Workflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+
+        class SecondWorkflow(Workflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+    '''
+    assert templates(tmp_path, source) == [
+        ('template_method', 'shop.Workflow::run',
+         ['shop.FirstWorkflow', 'shop.SecondWorkflow', 'shop.Workflow']),
+    ]
+
+
+def test_template_method_not_factory_or_constant(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Product:
+            pass
+
+        class OtherProduct:
+            pass
+
+        class Maker(ABC):
+            @abstractmethod
+            def make(self):
+                raise NotImplementedError
+
+            def build(self):
+                return self.make()
+
+        class ProductMaker(Maker):
+            def make(self):
+                return Product()
+
+        class OtherMaker(Maker):
+            def make(self):
+                return OtherProduct()
+
+        class Describer:
+            def kind(self):
+                raise NotImplementedError
+
+            def describe(self):
+                return self.kind()
+
+        class NumericDescriber(Describer):
+            def kind(self):
+                return 1
+
+        class TextDescriber(Describer):
+            def kind(self):
+                return 'thing'
+    '''
+    assert templates(tmp_path, source) == []
+
+
+def test_template_method_not_single_child_or_plain_call(tmp_path):
+    source = '''
+        class OneChildBase:
+            def step(self):
+                raise NotImplementedError
+
+            def run(self):
+                return self.step()
+
+        class OnlyChild(OneChildBase):
+            def step(self):
+                return 'done:' + str(self)
+
+        class PlainCall:
+            def helper(self):
+                return 'helped'
+
+            def run(self):
+                return self.helper()
+
+        class AbstractRunner:
+            @property
+            def step(self):
+                raise NotImplementedError
+
+            def run(self):
+                raise NotImplementedError
+    '''
+    assert templates(tmp_path, source) == []
+
+
+def test_template_method_one_find_per_parent_best_then_first(tmp_path):
+    source = '''
+        class Workflow:
+            def prepare(self):
+                raise NotImplementedError
+
+            def finish(self):
+                raise NotImplementedError
+
+            def extra(self):
+                raise NotImplementedError
+
+            def short(self):
+                return self.prepare()
+
+            def run(self):
+                self.prepare()
+                self.finish()
+                self.extra()
+
+        class FirstWorkflow(Workflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+
+            def extra(self):
+                return 'extra:' + str(self)
+
+        class SecondWorkflow(Workflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+
+            def extra(self):
+                return 'extra:' + str(self)
+
+        class TieWorkflow:
+            def prepare(self):
+                raise NotImplementedError
+
+            def finish(self):
+                raise NotImplementedError
+
+            def first(self):
+                return self.prepare()
+
+            def second(self):
+                return self.finish()
+
+        class FirstTie(TieWorkflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+
+        class SecondTie(TieWorkflow):
+            def prepare(self):
+                return 'prepared:' + str(self)
+
+            def finish(self):
+                return 'finished:' + str(self)
+    '''
+    assert sorted(templates(tmp_path, source), key=lambda one: one[1]) == [
+        ('template_method', 'shop.TieWorkflow::first',
+         ['shop.FirstTie', 'shop.SecondTie', 'shop.TieWorkflow']),
+        ('template_method', 'shop.Workflow::run',
+         ['shop.FirstWorkflow', 'shop.SecondWorkflow', 'shop.Workflow']),
+    ]
+
+
+def test_template_method_factory_step_does_not_count(tmp_path):
+    source = '''
+        from abc import ABC, abstractmethod
+
+        class Connection:
+            pass
+
+        class Handler(ABC):
+            @abstractmethod
+            def create_connection(self, alias):
+                raise NotImplementedError
+
+            def __getitem__(self, alias):
+                connection = self.create_connection(alias)
+                return connection
+
+        class FirstHandler(Handler):
+            def create_connection(self, alias):
+                self.alias = alias
+                return self.Connection()
+
+        class SecondHandler(Handler):
+            def create_connection(self, alias):
+                self.alias = alias
+                return self.Connection()
+    '''
+    assert templates(tmp_path, source) == []
+
+
+def test_template_method_parent_with_another_step_stays(tmp_path):
+    source = '''
+        class Connection:
+            pass
+
+        class Handler:
+            def create_connection(self):
+                raise NotImplementedError
+
+            def finish(self):
+                raise NotImplementedError
+
+            def get(self):
+                connection = self.create_connection()
+                self.finish()
+                return connection
+
+        class FirstHandler(Handler):
+            def create_connection(self):
+                return Connection()
+
+            def finish(self):
+                return 'ready:' + str(self)
+
+        class SecondHandler(Handler):
+            def create_connection(self):
+                return Connection()
+
+            def finish(self):
+                return 'done:' + str(self)
+    '''
+    assert templates(tmp_path, source) == [
+        ('template_method', 'shop.Handler::get',
+         ['shop.FirstHandler', 'shop.Handler', 'shop.SecondHandler']),
+    ]
