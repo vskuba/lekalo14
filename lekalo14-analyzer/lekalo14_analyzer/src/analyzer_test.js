@@ -171,8 +171,10 @@ test("a find opens the circle that carries its name, and the slider moves only f
   assert.ok(at("if (target < 0 && entry.sign)", open) > open, "the search runs when there is no largest circle, -1 is truthy");
   const named = at("function namedCircle(entry)", 0);
   assert.ok(at("!q[2].includes(entry.place)", named) > named, "the circle is found by the sign's place");
-  assert.ok(at("sliderForPieces(nodeCount - target)", open) > open, "the slider moves to the cut where the circle first appears");
-  assert.ok(at("updateLevel();", open) < at("selected = target;", open), "the slider settles before the selection");
+  assert.ok(at("standAlone(target);", open) > open, "the slider moves to the cut where the circle first appears");
+  const alone = at("function standAlone(n)", 0);
+  assert.ok(at("updateLevel();", alone) < at("selected = n;", alone), "the slider settles before the selection");
+  assert.ok(at("standAlone(+b.dataset.n);", 0) > 0, "a part of the box opens the same way");
   assert.ok(at("revealBox();", open) > open, "the box is revealed as on a canvas click");
   assert.ok(at("entry.largestNode", open) > open, "a circle find opens its largest circle");
   assert.ok(at('if (target < 0) return;', open) > open, "no named circle: the slider stays");
@@ -182,7 +184,7 @@ test("a find opens the circle that carries its name, and the slider moves only f
 
 test("the named circle with the most of its parts opens, among equal ones the smallest", () => {
   const start = source.indexOf("function namedCircle(entry)"),
-    end = source.indexOf("\n  // open the circle that carries the name of the find", start);
+    end = source.indexOf("\n  // move the slider to the cut where this circle stands alone", start);
   assert.ok(start >= 0 && end > start, "namedCircle is in analyzer.js");
   const model = { methodTreeEnd: 0 },
     nodeCount = 6,
@@ -213,6 +215,31 @@ test("the slider value for a cut is the smallest whose pieces reach the cut", ()
     const v = sliderForPieces(k);
     assert.ok(piecesAt(v) <= k, `k=${k} is reached at slider ${v}`);
     assert.ok(v == 0 || piecesAt(v - 0.002) > k, `k=${k} is not reached two grid steps earlier at ${v}`);
+  }
+});
+
+test("every opened circle is on the screen: the slider does not round past its cut", () => {
+  const cut = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  // the slider rounds its value to the step, as the browser does, at once when the step changes
+  const slider = {
+    value_: 33, step_: 0.5,
+    get value() { return String(this.value_); },
+    set value(v) { this.value_ = Math.round(v / this.step_) * this.step_; },
+    set step(v) { this.step_ = +v; this.value = this.value_; },
+  };
+  const actionCount = 8796, nodeCount = 2 * actionCount - 1;
+  const run = new Function("element", "actionCount", "nodeCount", `
+    let selected = -1, circles = new Set();
+    const parentOf = Array.from({ length: nodeCount }, (_, i) => (i == nodeCount - 1 ? -1 : nodeCount - 1));
+    const piecesAt = p => Math.max(1, Math.round(Math.pow(actionCount, 1 - p / 100)));
+    // a circle that appears with a merge is on the screen at that very cut
+    const updateLevel = () => { circles = new Set([nodeCount - piecesAt(+element("z").value), nodeCount - 1]); };
+    ${cut("function sliderForPieces(k)", "\n  function activeNodes")}
+    ${cut("function standAlone(n)", "\n  element(")}
+    return n => { standAlone(n); return selected; };`)(() => slider, actionCount, nodeCount);
+  for (const pieces of [2, 21, 22, 23, 24, 133, 147, 900]) {
+    slider.step = "0.5";
+    assert.equal(run(nodeCount - pieces), nodeCount - pieces, `the circle of ${pieces} pieces is drawn`);
   }
 });
 

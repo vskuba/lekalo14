@@ -664,16 +664,17 @@ main:has(> .az) {
   font-size: 17px;
 }
 .az .pt > button {
-  margin-top: 6px;
-  padding: 2px 0;
-  border: 0;
+  margin-top: 10px;
+  padding: 5px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 6px;
   background: none;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 .az .pt > button:hover {
-  text-decoration: underline;
+  background: var(--az-hit);
 }
 .az .cr {
   display: grid;

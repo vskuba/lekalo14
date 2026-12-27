@@ -1801,6 +1801,21 @@ function analyzer(root, DT, options) {
     }
     return target;
   }
+  // move the slider to the cut where this circle stands alone, and choose it. The step stays fine
+  // until the reader moves the slider: a coarse one would round to a cut without the circle
+  function standAlone(n) {
+    const z = element("z");
+    z.step = "0.001";
+    z.value = sliderForPieces(n >= actionCount ? nodeCount - n : actionCount);
+    updateLevel();
+    selected = n;
+    if (!circles.has(n)) {
+      let u = n;
+      while (u >= 0 && !circles.has(u)) u = parentOf[u];
+      if (u >= 0) selected = u;
+    }
+  }
+  element("z").onpointerdown = element("z").onkeydown = () => (element("z").step = "0.5");
   // open the circle that carries the name of the find, moving the slider only for that
   function openFindCircle(entry) {
     let target = entry.largestNode || -1;
@@ -1809,17 +1824,7 @@ function analyzer(root, DT, options) {
     if (previousLevel == null) previousLevel = +element("z").value;
     // move the slider to the cut where the circle first appears, then select it: the same
     // way a canvas click finds it already drawn, with the flight starting from there
-    const z = element("z");
-    z.step = "0.001";
-    z.value = sliderForPieces(nodeCount - target);
-    z.step = "0.5";
-    updateLevel();
-    selected = target;
-    if (!circles.has(target)) {
-      let u = target;
-      while (u >= 0 && !circles.has(u)) u = parentOf[u];
-      if (u >= 0) selected = u;
-    }
+    standAlone(target);
     revealBox();
     showPanel();
     requestDraw();
@@ -1970,16 +1975,7 @@ function analyzer(root, DT, options) {
     const b = e.target.closest("button[data-n]");
     if (!b) return;
     if (previousLevel == null) previousLevel = element("z").value;
-    const n = +b.dataset.n;
-    /* fewest merges undone so that this part stands alone */ const kk = n >= actionCount ? nodeCount - n : actionCount;
-    element("z").value = Math.max(0, Math.floor(100 * (1 - Math.log(Math.max(1, kk)) / Math.log(actionCount)) * 2) / 2);
-    selected = n;
-    updateLevel();
-    if (!circles.has(n)) {
-      let u = n;
-      while (u >= 0 && !circles.has(u)) u = parentOf[u];
-      if (u >= 0) selected = u;
-    }
+    standAlone(+b.dataset.n);
     showPanel();
     requestDraw();
   });
