@@ -1644,6 +1644,10 @@ function analyzer(root, DT, options) {
           if (pos !== undefined) methodPositions.add(pos);
         }
       }
+      if (!methodPositions.size)
+        model.methods.forEach((m, pos) => {
+          if (m[2] == sign[2]) methodPositions.add(pos);
+        }); // nothing of the find is a method of the data: mark by its first file
       finds.push({ kind: sign[0], name: sign[1], place: `${sign[2]}:${sign[3]}`, sign, files, methodPositions, largestNode: -1 });
     }
     const circles = [];

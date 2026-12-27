@@ -625,7 +625,26 @@ class Signs {
   addGroup(ownerRecord, kind, name, file, line, parts) {
     if (!ownerRecord) return;
     ownerRecord.groups = ownerRecord.groups || [];
-    ownerRecord.groups.push({ kind, name, file, line, parts: [...new Set(parts)].sort() });
+    // a part is a full name, or a [name, file] pair when the sign knows the file itself
+    const seen = new Set();
+    ownerRecord.groups.push({
+      kind,
+      name,
+      file,
+      line,
+      parts: parts
+        .filter(p => {
+          const key = Array.isArray(p) ? p[0] + "\n" + p[1] : p;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        })
+        .sort((a, b) => {
+          const x = String(Array.isArray(a) ? a[0] : a),
+            y = String(Array.isArray(b) ? b[0] : b);
+          return x < y ? -1 : x > y ? 1 : 0;
+        }),
+    });
   }
 
   ownerOf(file) {
@@ -1352,7 +1371,7 @@ class Signs {
         if (!proved) continue;
         const owner = this.ownerOf(file);
         if (!owner) continue;
-        const parts = [...new Set([...subscribes, ...notifies].map(x => this.functionName(x.fn, file)))];
+        const parts = [...new Set([...subscribes, ...notifies].map(x => this.functionName(x.fn, file)))].map(n => [n, file]);
         this.addGroup(owner, "observer", holder.name, file, lineOf(notifies[0].node), parts);
         if (unsubs.length) {
           const group = owner.groups[owner.groups.length - 1];
@@ -1484,7 +1503,7 @@ class Signs {
       const first = entry.providers[0];
       const owner = this.ownerOf(first.file);
       if (!owner) continue;
-      const parts = [...new Set([...entry.providers, ...entry.readers].map(x => x.fn))];
+      const parts = [...new Set([...entry.providers, ...entry.readers].map(x => x.fn + "\n" + x.file))].map(s => s.split("\n"));
       const name = key.startsWith("vue:") ? moduleOf(first.file) + "." + key.slice(4) : key;
       this.addGroup(owner, "provider", name, first.file, first.line, parts);
     }
@@ -1522,7 +1541,7 @@ class Signs {
         if ([...declared.keys()].every(name => exported.includes(name))) return; // nothing is kept private
         const owner = this.ownerOf(file);
         if (!owner) return;
-        const parts = [...new Set(exported.map(name => moduleOf(file) + "." + kept + "." + name))];
+        const parts = [...new Set(exported.map(name => moduleOf(file) + "." + kept + "." + name))].map(n => [n, file]);
         this.addGroup(owner, "module", moduleOf(file) + "." + kept, file, lineOf(node), parts);
       });
     }

@@ -1,8 +1,47 @@
 """Every sign kind in patterns.json has its parts and its role in export."""
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 from lekalo14_analyzer.steps import export
+
+PACKAGE_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = Path(__file__).resolve().parents[2]
+
+
+def test_js_parts_inside_a_function_get_the_file_and_the_method(tmp_path):
+    """An observer whose subscribe and notify live inside one function: the parts
+    carry their file, and the owners hold the index of the function they live in."""
+    root = tmp_path / 'proj'
+    root.mkdir()
+    (root / 'a.js').write_text(
+        'function makeBus() {\n'
+        ' const listeners = new Set();\n'
+        ' function subscribe(fn) { listeners.add(fn); }\n'
+        ' function notify(payload) { for (const fn of listeners) fn(payload); }\n'
+        ' return { subscribe, notify };\n'
+        '}\n', encoding='utf-8')
+    facts = tmp_path / 'facts.json'
+    subprocess.run(['node', str(PACKAGE_DIR / 'js' / 'scan_js.js'), str(root), str(facts), '.'],
+                   check=True, capture_output=True, text=True)
+    items = tmp_path / 'items.json'
+    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.steps.items', '--root', str(root),
+                    '--facts', str(facts), '--out', str(items), '--provider-rule', 'none',
+                    '--exclude', '', '--hide-strings'], check=True, capture_output=True, text=True,
+                   cwd=str(ROOT_DIR))
+    logic = tmp_path / 'logic.json'
+    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.steps.export', '--root', str(root),
+                    '--facts', str(facts), '--items', str(items), '--out', str(logic),
+                    '--provider-rule', 'none', '--exclude', '', '--ignore-words', '',
+                    '--own', 'js', '--found', ''], check=True, capture_output=True, text=True,
+                   cwd=str(ROOT_DIR))
+    data = json.loads(logic.read_text(encoding='utf-8'))
+    assert len(data['fg']) == 1
+    kind, name, file, line, part_count, owners, parts = data['fg'][0]
+    assert (kind, name, part_count) == ('observer', 'listeners', 2)
+    assert parts == [['notify', 'a.js'], ['subscribe', 'a.js']]
+    assert owners == [[0, [0, 1]]], owners  # the only item is makeBus, both parts live in it
 
 
 def test_every_sign_kind_has_parts_and_role():

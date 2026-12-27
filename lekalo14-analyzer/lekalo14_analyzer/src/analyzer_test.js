@@ -216,6 +216,13 @@ test("the slider value for a cut is the smallest whose pieces reach the cut", ()
   }
 });
 
+test("a find with no method of the data marks by its first file", () => {
+  const at = (needle, from) => source.indexOf(needle, from);
+  const collect = at("function collectFoundData", 0);
+  assert.ok(at("if (!methodPositions.size)", collect) > collect, "the fallback runs when no owner marks");
+  assert.ok(at("if (m[2] == sign[2]) methodPositions.add(pos)", collect) > collect, "the first file of the find stands in for its methods");
+});
+
 test("the line above the circles counts the kinds of the Found tab, once each", () => {
   const at = (needle, from) => source.indexOf(needle, from);
   const stage = at("function drawStage", 0);

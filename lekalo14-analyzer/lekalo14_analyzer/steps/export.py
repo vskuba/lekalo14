@@ -390,10 +390,20 @@ def main(argv=None):
         d['fg'] = []
         for g in found:
             owners = collections.defaultdict(list)
+            parts = []
             for p, part in enumerate(g['parts']):
-                for j in {j for name in {part} | A.get(part, set()) for j in places.get(name, ())}:
-                    owners[j].append(p)
-            parts = [type_index[p] if p in type_index else [p.split('.')[-1], home.get(p, '')] for p in g['parts']]
+                name, pfile = (part[0], part[1]) if isinstance(part, list) else (part, home.get(part, ''))
+                # the method of the data the part lives in: the longest prefix of its name that is one
+                names = [name]
+                while '.' in names[-1]:
+                    names.append(names[-1].rsplit('.', 1)[0])
+                names += sorted(A.get(name, ()))
+                for cand in names:
+                    if cand in places:
+                        for j in places[cand]:
+                            owners[j].append(p)
+                        break
+                parts.append(type_index[name] if name in type_index else [name.split('.')[-1], pfile])
             d['fg'].append([g['kind'], g['name'].split('.')[-1], g['file'], g['line'], len(g['parts']), sorted(owners.items()), parts])
     if args.own in PJ.get('signs', {}):
         d['pj']['signs'] = PJ['signs'][args.own]
