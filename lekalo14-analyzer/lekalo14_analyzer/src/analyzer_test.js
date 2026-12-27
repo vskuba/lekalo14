@@ -125,6 +125,34 @@ test("a described sign is skipped by kind and by the same files", () => {
   assert.ok(at("if (isDescribedFind(sign, files)) continue;", 0) > described, "collectFoundData skips it");
 });
 
+test("the Found tab stands before the criteria tabs, with its panel", () => {
+  const found = source.indexOf('data-t="found"'),
+    logic = source.indexOf('data-t="logic"');
+  assert.ok(found >= 0 && logic > found, "Found comes first");
+  assert.ok(source.indexOf('<div id="found"', found) > found, "the Found panel exists");
+});
+
+test("the Found tab is absent without finds, and open by default with them", () => {
+  const at = (needle, from) => source.indexOf(needle, from);
+  const render = at("function renderFound", 0);
+  assert.ok(at("tab.hidden = true", render) > render, "no finds: the tab is hidden");
+  assert.ok(at('selectTab("found")', render) > render, "first render opens Found");
+  assert.ok(at("foundDefaulted", render) > render, "only the first render opens it");
+});
+
+test("a find with more than six files shows five and the rest behind more", () => {
+  const row = source.indexOf("function foundRow");
+  assert.ok(source.indexOf("entry.files.length > 6 ? 5", row) > row, "five files stand");
+  assert.ok(source.indexOf("analyzerText.more", row) > row, "the rest stand behind more");
+  assert.ok(source.indexOf("entry.files.slice(shown.length)", row) > row, "the rest are the other files");
+});
+
+test("the Found rows carry the number of finds at the right", () => {
+  const render = source.indexOf("function renderFound");
+  assert.ok(source.indexOf("plural(g.entries.length, analyzerText.find)", render) > render, "the count stands in the heading");
+  assert.ok(source.indexOf('`${analyzerText.found} ${formatNumber(total)}`', render) > render, "the tab carries the total");
+});
+
 test("Made of does not draw a second line when it repeats the title", () => {
   const madeOf = source.indexOf('analyzerText.madeOf');
   assert.ok(madeOf >= 0, "Made of is in analyzer.js");

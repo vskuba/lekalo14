@@ -193,6 +193,42 @@ main:has(> .az) {
   padding: 0 10px 24px 16px;
   font-size: 14px;
 }
+.az #found {
+  display: block;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-left: -16px;
+  padding: 0 10px 24px 16px;
+  font-size: 14px;
+}
+.az #found li {
+  padding: 6px 8px;
+}
+.az .found-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.az .found-row > button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.az .found-row > button[aria-pressed="true"] {
+  text-decoration: underline;
+}
+.az .found-files,
+.az .found-more {
+  font-size: 13px;
+}
+.az .found-more summary {
+  cursor: pointer;
+}
 .az #pats > p {
   margin: 12px 8px 12px;
 }
@@ -233,7 +269,7 @@ main:has(> .az) {
   padding: 0 10px 20px 16px;
 }
 /* the bands of the menu, all in the colour of the analyzer: the other colours of the map already name kinds of patterns */
-.az :is(#list, #pats) h2 {
+.az :is(#list, #pats, #found) h2 {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -248,10 +284,10 @@ main:has(> .az) {
   background: color-mix(in srgb, var(--k-analyzer) 20%, var(--paper));
   border-top: 1.5px solid color-mix(in srgb, var(--k-analyzer) 60%, var(--paper));
 }
-.az :is(#list, #pats) h2:first-child {
+.az :is(#list, #pats, #found) h2:first-child {
   margin-top: 0;
 }
-.az #pats h2 .kind {
+.az :is(#pats, #found) h2 .kind {
   width: 18px;
   height: 18px;
 }
@@ -265,7 +301,7 @@ main:has(> .az) {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.az :is(#list, #pats) h2 .mid {
+.az :is(#list, #pats, #found) h2 .mid {
   margin-left: auto;
   font-weight: 400;
 }

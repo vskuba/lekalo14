@@ -33,6 +33,9 @@ const analyzerText = {
   addonsGroup: "Add-ons of the language",
   criteriaLogic: "Criteria of logic",
   criteriaPatterns: "Criteria of patterns",
+  found: "Found",
+  find: "find",
+  more: "more",
   everyLanguage: "every language",
   webFrameworks: "web frameworks",
   assemble: "Assemble",
@@ -230,8 +233,11 @@ function analyzer(root, DT, options) {
 <div class="adds" id="adds" role="group" aria-label="${analyzerText.addonsGroup}">
 </div>
 <div class="tabs2" id="tabs" role="tablist">
+<button role="tab" data-t="found" aria-selected="false" hidden>${analyzerText.found}</button>
 <button role="tab" data-t="logic" aria-selected="true">${analyzerText.criteriaLogic}</button>
 <button role="tab" data-t="pats" aria-selected="false">${analyzerText.criteriaPatterns}</button>
+</div>
+<div id="found" hidden>
 </div>
 <div id="logic">
 <div class="zall">
@@ -318,7 +324,10 @@ function analyzer(root, DT, options) {
     addons = foundAdds(language),
     criterionSet = fullSet(language, addons),
     previousSummary = null,
-    jobId = 0;
+    jobId = 0,
+    foundGroups = [],
+    foundFlat = [],
+    foundDefaulted = false;
   try {
     const s = JSON.parse(localStorage.getItem("lekalo14-map-logic"));
     if (s && Array.isArray(s.set) && DT.sets[s.lang]) {
@@ -408,6 +417,7 @@ function analyzer(root, DT, options) {
       for (let i = 0; i < (pieceCount > 1500 ? 14 : 60); i++) relaxCircles(1);
       heat = 1;
     }
+    renderFound();
     updateLevelAndDraw();
   }
   const patternOfNode = n => (n < model.methodTreeEnd ? null : model.groupPatterns[n - model.methodTreeEnd]),
@@ -1609,6 +1619,45 @@ function analyzer(root, DT, options) {
     }
     return buildFoundList(finds, circles);
   }
+  function selectTab(name) {
+    for (const x of element("tabs").children) x.setAttribute("aria-selected", x.dataset.t == name);
+    for (const t of ["logic", "pats", "found"]) element(t).hidden = name != t;
+  }
+  function foundRow(entry, idx) {
+    const shown = entry.files.slice(0, entry.files.length > 6 ? 5 : entry.files.length),
+      rest = entry.files.slice(shown.length),
+      entryHtml = f => `${fileLink(f.path, f.path.split("/").at(-1))}${f.line ? `:${f.line}` : ""}${roleName(f.role)}`;
+    return `<li class="found-row"><button data-find="${idx}" aria-pressed="false"><b>${escapeHtml(entry.name)}</b></button><span class="found-files">${shown.map(entryHtml).join(", ")}</span>${rest.length ? `<details class="found-more"><summary>${formatNumber(rest.length)} ${analyzerText.more}</summary><span class="found-files">${rest.map(entryHtml).join(", ")}</span></details>` : ""}</li>`;
+  }
+  function renderFound() {
+    const groups = collectFoundData();
+    foundGroups = groups;
+    foundFlat = [];
+    const total = groups.reduce((s, g) => s + g.entries.length, 0),
+      tab = root.querySelector('#tabs [data-t="found"]');
+    if (!total) {
+      tab.hidden = true;
+      element("found").hidden = true;
+      foundDefaulted = true;
+      return;
+    }
+    tab.hidden = false;
+    tab.textContent = `${analyzerText.found} ${formatNumber(total)}`;
+    let html = "";
+    for (const g of groups) {
+      html += `<h2>${icon}${patternName(g.kind)}<span class="mid">${plural(g.entries.length, analyzerText.find)}</span></h2><ul>`;
+      for (const e of g.entries) {
+        foundFlat.push(e);
+        html += foundRow(e, foundFlat.length - 1);
+      }
+      html += "</ul>";
+    }
+    element("found").innerHTML = html;
+    if (!foundDefaulted) {
+      foundDefaulted = true;
+      selectTab("found");
+    }
+  }
   // a pattern made of patterns: the files of every one of them, under its name
   function proposedBlocks(n) {
     const pattern = patternOfNode(n);
@@ -1952,9 +2001,7 @@ function analyzer(root, DT, options) {
   element("tabs").onclick = e => {
     const b = e.target.closest("[data-t]");
     if (!b) return;
-    for (const x of element("tabs").children) x.setAttribute("aria-selected", x == b);
-    element("logic").hidden = b.dataset.t != "logic";
-    element("pats").hidden = b.dataset.t != "pats";
+    selectTab(b.dataset.t);
   };
   element("pats").innerHTML =
     `<p>${analyzerText.known.replace("{p}", `<b>${plural(new Set(model.patternCatalog.map(x => x[0])).size, analyzerText.differentPattern)}</b>`).replace("{c}", plural(model.patternCatalog.length, "criterion", "criteria"))} <span class="mid">${analyzerText.patternShareStart}${100 * DT.pj.share}${analyzerText.patternShareMiddle}${100 * DT.pj.near}${analyzerText.patternShareEnd}</span></p>` +
