@@ -99,3 +99,18 @@ func TestGeneratedAndTestsAreLeftOutABrokenFileIsNamed(t *testing.T) {
 	same(t, at["ok"].Params["g"], 3)
 	same(t, len(bad), 1)
 }
+
+func TestAFieldWithAnExpressionInItsLengthIsAHitOfTheType(t *testing.T) {
+	// a type declaration with a hit used to stand under the empty method name,
+	// with no span behind it
+	at, _ := scanned(t, map[string]string{
+		"a.go": "package a\nconst limit = 3\ntype Node struct {\n\tchildren [limit + 1]Node\n}\n",
+	})
+	one := at["a.Node"]
+	same(t, one.Crit["Node"], map[string]int{"calc": 1})
+	if _, ok := one.Span["Node"]; !ok {
+		t.Errorf("the span of the type declaration is missing: %v", one.Span)
+	}
+	_, empty := one.Crit[""]
+	same(t, empty, false)
+}

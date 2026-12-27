@@ -796,7 +796,19 @@ func (s *scanner) facts() {
 							}
 						}
 					}
-					(&body{s: s, from: from, r: r, local: map[string]bool{}}).walk(spec.Type)
+					// the declaration of the type itself is a method of the record, named after the type,
+					// so its hits have a span to stand on
+					method, i := spec.Name.Name, 2
+					for {
+						if _, ok := r.Span[method]; !ok {
+							break
+						}
+						method = fmt.Sprintf("%s %d", spec.Name.Name, i)
+						i++
+					}
+					r.Methods[method] = 0
+					r.Span[method] = [2]int{s.line(spec.Pos()), s.line(spec.End())}
+					(&body{s: s, from: from, r: r, method: method, self: spec.Name.Name, local: map[string]bool{}}).walk(spec.Type)
 				}
 			case *ast.FuncDecl:
 				if t.Recv == nil {
