@@ -120,6 +120,9 @@ class LazyLoadSign
         }
         if ($expr instanceof Node\Expr\StaticCall || $expr instanceof Node\Expr\FuncCall
             || $expr instanceof Node\Expr\MethodCall || $expr instanceof Node\Expr\NullsafeMethodCall) {
+            if ($expr->name instanceof Node\Identifier && preg_match('/^(is|has|can|should)[A-Z]/', $expr->name->toString())) {
+                return false; // isX() and hasX() give bools, not objects
+            }
             return true; // a call that gives an object back; a number or text call is ruled out by the return
         }
         return false;

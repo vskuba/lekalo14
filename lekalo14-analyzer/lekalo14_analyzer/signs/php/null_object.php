@@ -17,7 +17,7 @@ class NullObjectSign
         foreach ($signs->classLikes() as $class) {
             $name = $class->namespacedName->toString();
             $parents = [];
-            if ($class instanceof Node\Stmt\Class_ || $class instanceof Node\Stmt\Trait_) {
+            if ($class instanceof Node\Stmt\Class_) {
                 foreach ($class->implements as $type) {
                     $parents[] = ltrim($type->toString(), '\\');
                 }
