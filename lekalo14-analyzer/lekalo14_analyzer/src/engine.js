@@ -400,7 +400,15 @@ function engine(DT) {
           partsOf: new Map(owners.filter(([m]) => placeOfMethod.has(m)).map(([m, parts]) => [placeOfMethod.get(m), parts])),
         }));
       // a part without a single chosen action is not on the picture and cannot be asked for
-      for (const g of foundGroups) g.seen = new Set([...g.partsOf.values()].filter(p => p.length < g.partCount || p.length == 1).flat()).size;
+      for (const g of foundGroups) {
+        g.seenParts = new Set([...g.partsOf.values()].filter(p => p.length < g.partCount || p.length == 1).flat());
+        g.seen = g.seenParts.size;
+        g.partFile = new Map();
+        for (const [key, parts] of g.partsOf) {
+          const file = DT.files[DT.cls[DT.m[methods[key]][0]][1]];
+          for (const p of parts) if (!g.partFile.has(p)) g.partFile.set(p, file);
+        }
+      }
       function bySigns(node) {
         for (const g of foundGroups) {
           const parts = new Set();
@@ -412,7 +420,16 @@ function engine(DT) {
             // what all parts share proves no choice between them
             if (own.length < g.partCount || own.length == 1) for (const p of own) parts.add(p);
           }
+          // a part in the same file as the others joins the circle: do not name the pattern
+          // until it is here, unless a bigger found group already claims it
+          const waiting = [...g.seenParts].some(p => {
+            if (parts.has(p)) return false;
+            const file = g.partFile.get(p);
+            if (!file || ![...parts].some(q => g.partFile.get(q) === file)) return false;
+            return !foundGroups.some(h => h !== g && h.partCount > g.partCount && [...h.partsOf.values()].some(ps => ps.includes(p)));
+          });
           if (
+            !waiting &&
             parts.size >= Math.max(g.least, patternRules.share * g.seen) &&
             count >= patternRules.share * members[node].length
           )
