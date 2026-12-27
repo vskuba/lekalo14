@@ -25,7 +25,7 @@ def new_call(node, resolver, methods=None):
         return False
     func = node.func
     if isinstance(func, ast.Name):
-        return func.id[:1].isupper() or class_made(node, resolver, methods) is not None
+        return func.id[:1].isupper()
     if isinstance(func, ast.Attribute):
         return func.attr[:1].isupper() or class_made(node, resolver, methods) is not None
     return False

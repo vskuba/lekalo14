@@ -255,9 +255,9 @@ def test_observer_loop_over_a_list_no_parameter_was_put_into(tmp_path):
                 self._nodes.append(node)
                 self._drawn.append(node.work)
 
-            def draw(self):
+            def draw(self, value):
                 for func in self._drawn:
-                    func()
+                    func(value)
     '''
     assert observers(tmp_path, source) == []
 

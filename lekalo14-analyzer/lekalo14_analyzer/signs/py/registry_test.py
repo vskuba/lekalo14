@@ -519,15 +519,18 @@ def test_registry_key_mixing_two_parameters_is_no_key(tmp_path):
         class Thing:
             pass
 
+        def key_of(*names):
+            return ''.join(names)
+
         class Store:
             def __init__(self):
                 self._items = {}
 
             def put(self, first, second, thing: Thing):
-                self._items[(first, second)] = thing
+                self._items[key_of(first, second)] = thing
 
             def get(self, first, second):
-                return self._items[(first, second)]
+                return self._items[key_of(first, second)]
     '''
     assert registries(tmp_path, source) == []
 
@@ -554,3 +557,23 @@ def test_registry_indexing_protocol_alone_is_a_container(tmp_path):
                 return self._items[index]
     '''
     assert registries(tmp_path, source) == []
+
+
+def test_registry_entry_from_a_handed_factory_is_an_object(tmp_path):
+    source = '''
+        class Thing:
+            pass
+
+        class Store:
+            def __init__(self):
+                self._items = {}
+
+            def add(self, key, factory):
+                self._items[key] = factory(key)
+
+            def get(self, key):
+                return self._items[key]
+    '''
+    assert registries(tmp_path, source) == [
+        ('registry', 'shop.Store', ['shop.Store']),
+    ]

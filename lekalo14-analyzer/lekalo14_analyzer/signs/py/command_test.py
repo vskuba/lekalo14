@@ -469,3 +469,39 @@ def test_command_two_abstract_methods_have_no_single_run(tmp_path):
                     job.act()
     '''
     assert commands(tmp_path, source) == []
+
+
+def test_command_a_hook_called_on_self_is_the_run_method(tmp_path):
+    source = '''
+        class Command:
+            def execute_aggregate(self, invoker):
+                self.execute(invoker)
+
+        class First(Command):
+            def __init__(self, item):
+                self.item = item
+
+            def execute(self, invoker):
+                return self.item.save()
+
+        class Second(Command):
+            def __init__(self, item):
+                self.item = item
+
+            def execute(self, invoker):
+                return self.item.delete()
+
+        class Invoker:
+            def __init__(self):
+                self.queue = []
+
+            def add(self, command):
+                self.queue.append(command)
+
+            def run_all(self):
+                for command in self.queue:
+                    command.execute(self)
+    '''
+    assert commands(tmp_path, source) == [
+        ('command', 'shop.Command', ['shop.Command', 'shop.First', 'shop.Invoker', 'shop.Second']),
+    ]
