@@ -410,3 +410,82 @@ def test_registry_not_dunder_sessions_cache_stats_or_queue(tmp_path):
                 return self._connections[key]
     '''
     assert registries(tmp_path, source) == []
+
+
+def test_registry_alias_of_plain_data_is_no_proof(tmp_path):
+    (tmp_path / 'shop').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'shop' / '__init__.py').write_text('', encoding='utf-8')
+    (tmp_path / 'shop' / 'kinds.py').write_text('AnyValue = str\n', encoding='utf-8')
+    (tmp_path / 'shop' / 'store.py').write_text(textwrap.dedent('''
+        from shop import kinds
+
+        class Bag:
+            def __init__(self):
+                self._dict: dict[str, kinds.AnyValue] = {}
+
+            def put(self, key: str, value: kinds.AnyValue) -> None:
+                self._dict[key] = value
+
+            def get(self, key: str) -> kinds.AnyValue:
+                return self._dict[key]
+    '''), encoding='utf-8')
+    out = tmp_path / 'out.json'
+    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), 'shop'],
+                   check=True, capture_output=True)
+    found = [(one['kind'], one['name'])
+             for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
+    assert ('registry', 'shop.store.Bag') not in found
+
+
+def test_registry_class_makes_the_entry_itself(tmp_path):
+    source = '''
+        class Thing:
+            def __init__(self, name):
+                self.name = name
+
+        class Maker:
+            def __init__(self):
+                self._items = {}
+
+            def make(self, name):
+                self._items[name] = Thing(name)
+                return self._items[name]
+
+            def get(self, name):
+                return self._items[name]
+
+        class Handed:
+            def __init__(self):
+                self._items = {}
+
+            def add(self, name, thing: Thing):
+                self._items[name] = thing
+
+            def get(self, name):
+                return self._items[name]
+    '''
+    assert registries(tmp_path, source) == [
+        ('registry', 'shop.Handed', ['shop.Handed']),
+    ]
+
+
+def test_registry_entry_embedding_the_maker_is_no_registry(tmp_path):
+    source = '''
+        class Node:
+            def __init__(self, name, parent):
+                self.name = name
+                self.parent = parent
+
+        class Tree:
+            def __init__(self):
+                self._nodes: dict[str, Node] = {}
+
+            def path(self, name):
+                if name not in self._nodes:
+                    self._nodes[name] = Node(name, self)
+                return self._nodes[name]
+
+            def find(self, name):
+                return self._nodes[name]
+    '''
+    assert registries(tmp_path, source) == []
