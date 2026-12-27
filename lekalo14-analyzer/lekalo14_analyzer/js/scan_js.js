@@ -505,7 +505,18 @@ function scanFile(root, rel) {
       if (AROUND.test(name)) return (method(home, name, fn, n), false);
     });
   }
-  for (const s of tree.body) {
+  const topStatements = [];
+  for (const raw of tree.body) {
+    const stack = [raw];
+    while (stack.length) {
+      let cur = stack.pop();
+      if (/^Export(Named|Default)Declaration$/.test(cur.type) && cur.declaration) cur = cur.declaration;
+      if (cur.type === "TSModuleDeclaration" && cur.body && cur.body.type === "TSModuleBlock") { stack.push(...cur.body.body); continue; }
+      if (cur.type === "TSModuleDeclaration" && cur.body && cur.body.type === "TSModuleDeclaration") { stack.push(cur.body); continue; }
+      topStatements.push(cur);
+    }
+  }
+  for (const s of topStatements) {
     const d = /^Export(Named|Default)Declaration$/.test(s.type) && s.declaration ? s.declaration : s,
       fallback = path.basename(rel).replace(SOURCE, "");
     if (/^ClassDeclaration$|^ClassExpression$/.test(d.type)) takeClass(d, d.id ? d.id.name : fallback);
