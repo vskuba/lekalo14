@@ -81,6 +81,37 @@ class Second extends Factory { protected function create(): Product { return new
     assert found(tmp_path, {'factory.php': text}) == []
 
 
+def test_a_step_that_creates_through_a_static_factory_or_after_validation_is_factory_method(tmp_path):
+    """A step that only gives back a new object is factory method, however the body is written."""
+    static = '''<?php
+namespace App;
+class Product {}
+abstract class Factory {
+    public function make(): Product { return $this->create(); }
+    abstract protected function create(): Product;
+}
+class First extends Factory { protected function create(): Product { return Product::make(); } }
+class Second extends Factory { protected function create(): Product { return Product::make(); } }
+'''
+    assert found(tmp_path / 'static', {'factory.php': static}) == []
+    checked = '''<?php
+namespace App;
+class Product {}
+abstract class Factory {
+    public function make(): Product { return $this->create(); }
+    abstract protected function create(): Product;
+}
+class First extends Factory { protected function create(): Product { return new Product(); } }
+class Second extends Factory {
+    protected function create(): Product {
+        if (!class_exists(Product::class)) { throw new \\RuntimeException('missing'); }
+        return new Product();
+    }
+}
+'''
+    assert found(tmp_path / 'checked', {'factory.php': checked}) == []
+
+
 def test_a_step_that_only_gives_a_constant_is_not_template_method(tmp_path):
     """A getter of a literal or a class constant is not a step with work in the children."""
     for first, second in (("return 'one';", "return 'two';"), ("return self::NAME;", "return self::NAME;")):

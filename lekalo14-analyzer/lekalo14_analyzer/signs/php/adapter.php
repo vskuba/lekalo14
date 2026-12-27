@@ -15,11 +15,10 @@ class AdapterSign
     public function read(PhpSigns $signs, array $ast, string $file): void
     {
         $finder = $signs->finder();
-        $names = $signs->importedNames($ast);
+        $names = $signs->names();
         $imports = array_values(array_unique(array_map(
             fn (string $one) => strtolower(ltrim($one, '\\')), array_values($names))));
-        $classLikes = array_filter($finder->findInstanceOf($ast, Node\Stmt\ClassLike::class),
-            fn (Node\Stmt\ClassLike $class) => isset($class->namespacedName));
+        $classLikes = $signs->classLikes();
         foreach ($classLikes as $class) {
             $name = $class->namespacedName->toString();
             $kind = $class instanceof Node\Stmt\Interface_ ? 'interface'

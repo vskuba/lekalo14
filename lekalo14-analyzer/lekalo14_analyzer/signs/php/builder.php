@@ -11,8 +11,7 @@ class BuilderSign
     public function read(PhpSigns $signs, array $ast, string $file): void
     {
         $finder = $signs->finder();
-        $classes = array_filter($finder->findInstanceOf($ast, Node\Stmt\Class_::class),
-            fn (Node\Stmt\Class_ $class) => isset($class->namespacedName));
+        $classes = $signs->classes();
         foreach ($classes as $class) {
             $name = $class->namespacedName->toString();
             $methods = $class->getMethods();

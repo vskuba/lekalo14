@@ -11,9 +11,8 @@ class ObserverSign
     public function read(PhpSigns $signs, array $ast, string $file): void
     {
         $finder = $signs->finder();
-        $names = $signs->importedNames($ast);
-        $classes = array_filter($finder->findInstanceOf($ast, Node\Stmt\Class_::class),
-            fn (Node\Stmt\Class_ $class) => isset($class->namespacedName));
+        $names = $signs->names();
+        $classes = $signs->classes();
         foreach ($classes as $class) {
             $name = $class->namespacedName->toString();
             $space = $class->namespacedName->slice(0, -1)?->toString() ?? '';

@@ -92,6 +92,22 @@ class Data {{
         assert found(path, {'data.php': text}) == []
 
 
+def test_a_map_of_class_names_or_template_values_is_not_registry(tmp_path):
+    """A class-string and a template value are not kept objects or functions."""
+    for doc in ('array<string, class-string>', 'array<TKey, TValue>'):
+        text = f'''<?php
+namespace App;
+class Data {{
+    /** @var {doc} */
+    private array $data = [];
+    public function put(string $key, $value): void {{ $this->data[$key] = $value; }}
+    public function get(string $key) {{ return $this->data[$key] ?? null; }}
+}}
+'''
+        path = tmp_path / doc.replace(' ', '_').replace(',', '_').replace('<', '_').replace('>', '_')
+        assert found(path, {'data.php': text}) == []
+
+
 def test_a_getter_that_makes_the_missing_entry_is_not_registry(tmp_path):
     """Lazy load and identity map write the map from the getter itself."""
     text = '''<?php

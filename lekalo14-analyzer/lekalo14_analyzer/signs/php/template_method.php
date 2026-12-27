@@ -13,8 +13,7 @@ class TemplateMethodSign
     public function read(PhpSigns $signs, array $ast, string $file): void
     {
         $finder = $signs->finder();
-        $classes = array_filter($finder->findInstanceOf($ast, Node\Stmt\Class_::class),
-            fn (Node\Stmt\Class_ $class) => isset($class->namespacedName));
+        $classes = $signs->classes();
         foreach ($classes as $class) {
             $name = $class->namespacedName->toString();
             $abstract = [];
@@ -27,8 +26,12 @@ class TemplateMethodSign
                     continue;
                 }
                 $body = 'other';
-                if ($signs->onlyCreates($method)) {
+                if (($method->stmts ?? []) === []) {
+                    $body = 'empty';
+                } elseif ($signs->onlyCreates($method) || $this->returnsNew($method, $finder, $signs)) {
                     $body = 'new';
+                } elseif ($this->singleStatic($method)) {
+                    $body = 'factory';
                 } elseif ($this->onlyLiteral($method)) {
                     $body = 'literal';
                 }
@@ -97,10 +100,15 @@ class TemplateMethodSign
                 if (count($parts) < 2) {
                     continue;
                 }
-                if (count(array_filter($bodies, fn (string $body) => $body === 'new')) === count($bodies)) {
+                $nonEmpty = array_values(array_filter($bodies, fn (string $body) => $body !== 'empty'));
+                if (!$nonEmpty) {
+                    continue; // no child does any work in the step
+                }
+                if (count(array_filter($nonEmpty, fn (string $body) => in_array($body, ['new', 'factory'], true)))
+                    === count($nonEmpty)) {
                     continue; // the step only gives back a new object: factory method
                 }
-                if (count(array_filter($bodies, fn (string $body) => $body === 'literal')) === count($bodies)) {
+                if (count(array_filter($nonEmpty, fn (string $body) => $body === 'literal')) === count($nonEmpty)) {
                     continue; // the step only gives back a constant
                 }
                 $parts[] = $parent;
@@ -128,6 +136,42 @@ class TemplateMethodSign
             $name = $records[$byName[$name]]['ext'][0] ?? '';
         }
         return null;
+    }
+
+    /** Every answer of the method is a new object, even when the body validates or loops first. */
+    private function returnsNew(Node\Stmt\ClassMethod $method, $finder, PhpSigns $signs): bool
+    {
+        $isNew = fn (?Node $node) => $node instanceof Node\Expr\New_ && $node->class instanceof Node\Name;
+        $made = [];
+        foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
+            $name = $signs->variable($assign->var);
+            if ($name !== null) {
+                $made[$name] = ($made[$name] ?? true) && $isNew($assign->expr);
+            }
+        }
+        $returns = $finder->findInstanceOf($method->stmts ?? [], Node\Stmt\Return_::class);
+        if (!$returns) {
+            return false;
+        }
+        foreach ($returns as $return) {
+            if ($isNew($return->expr)) {
+                continue;
+            }
+            $name = $signs->variable($return->expr);
+            if ($name !== null && ($made[$name] ?? false)) {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /** A body of one return of a static factory call. */
+    private function singleStatic(Node\Stmt\ClassMethod $method): bool
+    {
+        $stmts = $method->stmts ?? [];
+        return count($stmts) === 1 && $stmts[0] instanceof Node\Stmt\Return_
+            && $stmts[0]->expr instanceof Node\Expr\StaticCall;
     }
 
     /** A body of one return of a literal or a class constant. */

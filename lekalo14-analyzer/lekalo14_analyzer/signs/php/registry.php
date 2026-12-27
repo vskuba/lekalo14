@@ -5,15 +5,14 @@ use PhpParser\Node;
 
 class RegistrySign
 {
-    /** [owner, file, line] */
+    /** [owner, file, line, proofs, imports] */
     private array $found = [];
 
     public function read(PhpSigns $signs, array $ast, string $file): void
     {
         $finder = $signs->finder();
-        $names = $signs->importedNames($ast);
-        $classes = array_filter($finder->findInstanceOf($ast, Node\Stmt\Class_::class),
-            fn (Node\Stmt\Class_ $class) => isset($class->namespacedName));
+        $names = $signs->names();
+        $classes = $signs->classes();
         foreach ($classes as $class) {
             $name = $class->namespacedName->toString();
             $space = $class->namespacedName->slice(0, -1)?->toString() ?? '';
@@ -48,7 +47,7 @@ class RegistrySign
                     }
                 }
             }
-            $puts = [];
+            $puts = $proofs = [];
             foreach ($methods as $method) {
                 $methodName = $method->name->toString();
                 foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
@@ -68,6 +67,12 @@ class RegistrySign
                         continue;
                     }
                     $puts[$field][] = $methodName;
+                    if ($this->objectOrFunction($types[$methodName][$valueName])) {
+                        $proofs[$field][] = $this->proofName($types[$methodName][$valueName], $name);
+                    }
+                    if ($this->objectOrFunction($maps[$field])) {
+                        $proofs[$field][] = $this->proofName($maps[$field], $name);
+                    }
                 }
             }
             if (!$puts) {
@@ -94,7 +99,10 @@ class RegistrySign
                         if ($this->reachesWriter($methodName, $writers[$field] ?? [], $calls)) {
                             continue;
                         }
-                        $this->found[$name] = [$file, $return->getStartLine()];
+                        $this->found[$name] = [$file, $return->getStartLine(),
+                            array_values(array_unique($proofs[$field])),
+                            array_values(array_unique(array_map(
+                                fn (string $one) => strtolower(ltrim($one, '\\')), array_values($names))))];
                         break 3;
                     }
                 }
@@ -108,7 +116,10 @@ class RegistrySign
         foreach ($records as $i => $one) {
             $byName[$one['name']] = $i;
         }
-        foreach ($this->found as $owner => [$file, $line]) {
+        foreach ($this->found as $owner => [$file, $line, $proofs, $imports]) {
+            if (!$this->realProof($proofs, $imports, $byName)) {
+                continue;
+            }
             if (isset($byName[$owner])) {
                 $records[$byName[$owner]]['groups'][] = ['kind' => 'registry', 'name' => strtr($owner, '\\', '.'),
                     'file' => $file, 'line' => $line, 'parts' => [$owner]];
@@ -181,6 +192,29 @@ class RegistrySign
         $short = strtolower(substr(strrchr('\\'.$type, '\\'), 1));
         return !in_array($short, ['int', 'float', 'string', 'bool', 'array', 'iterable', 'mixed', 'null', 'void',
             'resource', 'false', 'true', 'list'], true);
+    }
+
+    /** self and static name the class that keeps the map. */
+    private function proofName(string $type, string $owner): string
+    {
+        return in_array(strtolower($type), ['self', 'static'], true) ? $owner : $type;
+    }
+
+    /** A proof is a class of this project, an imported class or a function type, not a template name. */
+    private function realProof(array $proofs, array $imports, array $byName): bool
+    {
+        foreach ($proofs as $type) {
+            $low = strtolower(ltrim($type, '\\'));
+            $short = strtolower(substr(strrchr('\\'.$type, '\\'), 1));
+            if (in_array($short, ['callable', 'closure'], true)) {
+                return true;
+            }
+            if (isset($byName[$type]) || isset($byName[ltrim($type, '\\')])
+                || in_array($low, $imports, true)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
 

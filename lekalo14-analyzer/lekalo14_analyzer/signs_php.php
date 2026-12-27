@@ -44,6 +44,10 @@ class PhpSigns
     private NodeFinder $finder;
     /** @var object[] The signs of the folder signs/php, in the order of their file names */
     private array $signs = [];
+    /** The classes of the file being read, and the imported names of its file. */
+    private array $currentClasses = [];
+    private array $currentClassLikes = [];
+    private array $currentNames = [];
 
     public function __construct()
     {
@@ -70,12 +74,34 @@ class PhpSigns
         return $this->fields[$class] ?? [];
     }
 
+    /** The classes of the file being read. */
+    public function classes(): array
+    {
+        return $this->currentClasses;
+    }
+
+    /** Every class, interface and trait of the file being read. */
+    public function classLikes(): array
+    {
+        return $this->currentClassLikes;
+    }
+
+    /** The imported names of the file being read. */
+    public function names(): array
+    {
+        return $this->currentNames;
+    }
+
     /** The loops of a file over parts whose type the comment of the property names. */
     public function read(array $ast, string $file): void
     {
         $names = $this->importedNames($ast);
-        $classes = array_values(array_filter($this->finder->findInstanceOf($ast, Node\Stmt\Class_::class),
-            fn (Node\Stmt\Class_ $class) => isset($class->namespacedName)));
+        $this->currentNames = $names;
+        $classLikes = array_values(array_filter($this->finder->findInstanceOf($ast, Node\Stmt\ClassLike::class),
+            fn (Node\Stmt\ClassLike $class) => isset($class->namespacedName)));
+        $this->currentClassLikes = $classLikes;
+        $classes = array_values(array_filter($classLikes, fn (Node\Stmt\ClassLike $class) => $class instanceof Node\Stmt\Class_));
+        $this->currentClasses = $classes;
         foreach ([0, 1] as $_) { // a second look lets a field name a class declared later in the file
             foreach ($classes as $class) {
                 $this->fields[$class->namespacedName->toString()] = $this->fieldTypes($class, $names);
