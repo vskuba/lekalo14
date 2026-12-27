@@ -149,6 +149,42 @@ class Group implements Node {
     assert found(tmp_path, {'tree.php': text}) == []
 
 
+def test_a_composite_forwarding_a_caller_chosen_method_is_not_observer(tmp_path):
+    """A dynamic method name forwarded to every part is a composite, not a fixed notification."""
+    text = '''<?php
+namespace App;
+class Item { public function run(): void {} }
+class Composite {
+    /** @var Item[] */
+    private array $items = [];
+    public function add(Item $item): void { $this->items[] = $item; }
+    public function __call($method, array $args): self {
+        foreach ($this->items as $item) { $item->{$method}(...$args); }
+        return $this;
+    }
+}
+'''
+    assert found(tmp_path, {'composite.php': text}) == []
+
+
+def test_own_parts_that_hold_the_owner_are_not_observers(tmp_path):
+    """A table refreshing its own columns walks its parts, not subscribers."""
+    text = '''<?php
+namespace App;
+class Table {
+    /** @var Column[] */
+    private array $columns = [];
+    public function addColumn(Column $column): void { $this->columns[] = $column; }
+    public function refresh(): void { foreach ($this->columns as $column) { $column->update(); } }
+}
+class Column {
+    public function __construct(private Table $table) {}
+    public function update(): void {}
+}
+'''
+    assert found(tmp_path, {'table.php': text}) == []
+
+
 def test_a_closure_that_keeps_the_callback_is_not_a_call(tmp_path):
     """A loop that builds closures is not calling the kept ones."""
     text = '''<?php
@@ -198,6 +234,24 @@ class Wrapper {
 }
 '''
     assert found(tmp_path, {'wrapper.php': text}) == []
+
+
+def test_a_stack_the_class_empties_itself_is_its_own_work(tmp_path):
+    """A list filled by the class and taken out by array_shift is a stack, not a subscription."""
+    text = '''<?php
+namespace App;
+class Item {
+    public function update(): void {}
+}
+class Stack {
+    /** @var Item[] */
+    private array $loops = [];
+    public function enter(Item $node): void { $this->loops[] = $node; }
+    public function leave(): void { array_shift($this->loops); }
+    public function mark(): void { foreach ($this->loops as $loop) { $loop->update(); } }
+}
+'''
+    assert found(tmp_path, {'stack.php': text}) == []
 
 
 def test_an_object_built_and_handed_on_is_not_a_notice(tmp_path):

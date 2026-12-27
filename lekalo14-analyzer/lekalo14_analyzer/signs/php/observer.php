@@ -71,6 +71,27 @@ class ObserverSign
                     }
                 });
             }
+            // A list the class empties itself is a stack or queue of its own work, not a set of subscribers.
+            $emptied = [];
+            foreach ($methods as $method) {
+                $copies = $this->fieldCopies($method, $signs);
+                foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\FuncCall::class) as $call) {
+                    if (!$call->name instanceof Node\Name
+                        || !in_array(strtolower($call->name->getLast()), ['array_shift', 'array_pop', 'array_splice'], true)
+                        || !isset($call->args[0])) {
+                        continue;
+                    }
+                    $field = $this->ownField($call->args[0]->value, $signs);
+                    if ($field === null) {
+                        $name = $signs->variable($call->args[0]->value);
+                        $field = $name !== null ? ($copies[$name] ?? null) : null;
+                    }
+                    if ($field !== null && isset($lists[$field])) {
+                        $emptied[$field] = true;
+                    }
+                }
+            }
+            $puts = array_diff_key($puts, $emptied);
             if (!$puts) {
                 continue;
             }
@@ -148,6 +169,22 @@ class ObserverSign
                     $chosen = $type;
                     break;
                 }
+            }
+            $ownerRecord = $records[$byName[$owner]];
+            $ownPart = false;
+            foreach ($types as $type) {
+                if (!isset($byName[$type])) {
+                    continue;
+                }
+                $item = $records[$byName[$type]];
+                if (in_array($owner, $item['ctor'] ?? [], true)
+                    || in_array($type, $ownerRecord['new'] ?? [], true)) {
+                    $ownPart = true;
+                    break;
+                }
+            }
+            if ($ownPart) {
+                continue; // the kept objects are this class's own parts, made by it or holding it
             }
             $parts = [$owner];
             if ($chosen !== null) {
@@ -344,7 +381,10 @@ class ObserverSign
         $first = $calls[0];
         $method = null;
         if ($first instanceof Node\Expr\MethodCall || $first instanceof Node\Expr\NullsafeMethodCall) {
-            $method = $first->name instanceof Node\Identifier ? $first->name->toString() : null;
+            if (!$first->name instanceof Node\Identifier) {
+                return null; // forwarding a caller-chosen method name is a composite, not a notification
+            }
+            $method = $first->name->toString();
         }
         return ['line' => $first->getStartLine(), 'method' => $method];
     }
