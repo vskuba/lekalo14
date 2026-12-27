@@ -21,8 +21,8 @@ type Registry struct {
 	handlers map[string]Handler
 }
 
-func (r *Registry) Register(h Handler) {
-	r.handlers[h.Name()] = h
+func (r *Registry) Register(name string, h Handler) {
+	r.handlers[name] = h
 }
 
 func (r *Registry) Get(name string) Handler {
@@ -30,6 +30,82 @@ func (r *Registry) Get(name string) Handler {
 }
 `
 	oneSign(t, map[string]string{"a.go": src}, "registry", "a.Registry", []string{"a.HandlerImpl", "a.Registry"})
+}
+
+func TestAKeyFromTheValueIsNotRegistry(t *testing.T) {
+	src := `package a
+
+type Dependency interface {
+	String() string
+}
+
+type Set struct {
+	set map[string]Dependency
+}
+
+func (s *Set) Add(d Dependency) bool {
+	s.set[d.String()] = d
+	return true
+}
+
+func (s *Set) Get(v string) Dependency {
+	return s.set[v]
+}
+`
+	noSign(t, map[string]string{"a.go": src}, "registry")
+}
+
+func TestAPrivatePutAndGetAreNotRegistry(t *testing.T) {
+	src := `package a
+
+type Job interface {
+	Run()
+}
+
+type Store struct {
+	jobs map[string]Job
+}
+
+func (s *Store) register(id string, j Job) {
+	s.jobs[id] = j
+}
+
+func (s *Store) get(id string) Job {
+	return s.jobs[id]
+}
+
+func (s *Store) Use(id string, j Job) Job {
+	s.register(id, j)
+	return s.get(id)
+}
+`
+	noSign(t, map[string]string{"a.go": src}, "registry")
+}
+
+func TestADeletedEntryIsRegistry(t *testing.T) {
+	src := `package a
+
+type Job interface {
+	Run()
+}
+
+type Store struct {
+	jobs map[string]Job
+}
+
+func (s *Store) Register(id string, j Job) {
+	s.jobs[id] = j
+}
+
+func (s *Store) Get(id string) Job {
+	return s.jobs[id]
+}
+
+func (s *Store) Clear(id string) {
+	delete(s.jobs, id)
+}
+`
+	oneSign(t, map[string]string{"a.go": src}, "registry", "a.Store", []string{"a.Store"})
 }
 
 func TestANamedRegistry(t *testing.T) {
@@ -49,8 +125,8 @@ type Registry struct {
 	handlers map[string]Handler
 }
 
-func (r *Registry) Register(h *NamedHandler) {
-	r.handlers[h.Name] = h
+func (r *Registry) Register(name string, h *NamedHandler) {
+	r.handlers[name] = h
 }
 
 func (r *Registry) Get(name string) Handler {
@@ -90,8 +166,8 @@ type Store struct {
 	plugins map[string]Plugin
 }
 
-func (s *Store) Add(p Plugin) {
-	s.plugins[p.ID()] = p
+func (s *Store) Add(id string, p Plugin) {
+	s.plugins[id] = p
 }
 
 type PluginImpl struct{}

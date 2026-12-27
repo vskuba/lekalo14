@@ -36,7 +36,7 @@ func findRegistry(sg *signFinder) {
 			hit := false
 			for _, g := range getters {
 				for _, p := range puts {
-					if p.method != g.method {
+					if p.method != g.method && registryVisible(sg, t, p.method) && registryVisible(sg, t, g.method) {
 						hit = true
 					}
 				}
@@ -52,6 +52,36 @@ func findRegistry(sg *signFinder) {
 			break
 		}
 	}
+}
+
+// registryVisible says a method is exported or is called from a method of another type.
+func registryVisible(sg *signFinder, t *typeInfo, name string) bool {
+	if name != "" && name[0] >= 'A' && name[0] <= 'Z' {
+		return true
+	}
+	for _, u := range sg.structs {
+		if u == t || u.from == nil || t.from == nil || u.from.dir != t.from.dir {
+			continue
+		}
+		for i := range sg.methods[u] {
+			md := &sg.methods[u][i]
+			if md.decl.Body == nil {
+				continue
+			}
+			found := false
+			ast.Inspect(md.decl.Body, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == name {
+					found = true
+					return false
+				}
+				return true
+			})
+			if found {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type registryPut struct {
@@ -176,23 +206,11 @@ func isFieldIndex(e ast.Expr, recv, field string) bool {
 	return ok && id.Name == recv && sel.Sel.Name == field
 }
 
-// registryKeyIsParam says a put's key is a parameter, or read from a parameter (the kept thing's name).
+// registryKeyIsParam says a put's key is a parameter itself: the key comes from the
+// caller, in the put as in the get, not from the kept thing.
 func registryKeyIsParam(key ast.Expr, params map[string]bool) bool {
-	switch x := unwrapParen(key).(type) {
-	case *ast.Ident:
-		return params[x.Name]
-	case *ast.SelectorExpr:
-		if id, ok := unwrapParen(x.X).(*ast.Ident); ok {
-			return params[id.Name]
-		}
-	case *ast.CallExpr:
-		if sel, ok := unwrapParen(x.Fun).(*ast.SelectorExpr); ok {
-			if id, ok := unwrapParen(sel.X).(*ast.Ident); ok {
-				return params[id.Name]
-			}
-		}
-	}
-	return false
+	id, ok := unwrapParen(key).(*ast.Ident)
+	return ok && params[id.Name]
 }
 
 // isStringKey says a map key type is string or a named string type.
