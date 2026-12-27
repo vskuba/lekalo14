@@ -85,6 +85,10 @@ class RegistrySign
                                 ?? ($this->objectOrFunction($maps[$field]) ? $maps[$field] : null);
                         }
                     } elseif ($expr instanceof Node\Expr\New_ && $expr->class instanceof Node\Name) {
+                        // a parameter wrapped in a new object is not the parameter the caller gave
+                        if ($this->wrapsObjectParameter($expr, $types[$methodName], $signs)) {
+                            continue;
+                        }
                         // the parser already resolved the class name to its full name
                         $proof = ltrim($expr->class->toString(), '\\');
                     }
@@ -92,8 +96,12 @@ class RegistrySign
                     if ($proof === null) {
                         continue;
                     }
+                    $proof = $this->proofName($proof, $name);
+                    if ($this->sameClass($proof, $name)) {
+                        continue; // the tree keeps its own kind: children, not registered services
+                    }
                     $puts[$field][] = $methodName;
-                    $proofs[$field][] = $this->proofName($proof, $name);
+                    $proofs[$field][] = $proof;
                 }
             }
             if (!$puts) {
@@ -301,6 +309,30 @@ class RegistrySign
     private function proofName(string $type, string $owner): string
     {
         return in_array(strtolower($type), ['self', 'static'], true) ? $owner : $type;
+    }
+
+    /** Whether a new object takes one of the method's object parameters as its content. */
+    private function wrapsObjectParameter(Node\Expr\New_ $new, array $types, PhpSigns $signs): bool
+    {
+        foreach ($signs->finder()->findInstanceOf($new, Node\Expr\Variable::class) as $var) {
+            $name = $signs->variable($var);
+            if ($name !== null && array_key_exists($name, $types) && $this->objectOrFunction($types[$name])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a proof names the class that keeps the map. */
+    private function sameClass(string $type, string $owner): bool
+    {
+        $proof = strtolower(ltrim($type, '\\'));
+        $class = strtolower(ltrim($owner, '\\'));
+        if ($proof === $class) {
+            return true;
+        }
+        $short = substr(strrchr('\\'.$proof, '\\'), 1);
+        return $short === substr(strrchr('\\'.$class, '\\'), 1);
     }
 
     /** A proof is a class of this project, an imported class or a function type, not a template name. */

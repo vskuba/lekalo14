@@ -281,6 +281,39 @@ class Store {
     assert found(tmp_path, {'store.php': text}) == [('App.Store', ['Store'], 8)]
 
 
+def test_the_tree_keeping_its_own_children_is_not_registry(tmp_path):
+    """A node map keeps the class itself: those are children of a tree, not services."""
+    text = '''<?php
+namespace App;
+class Node {
+    /** @var array<string, Node> */
+    private array $nodes = [];
+    public function setNode(string $name, self $node): void { $this->nodes[$name] = $node; }
+    public function getNode(string $name): self { return $this->nodes[$name]; }
+}
+'''
+    assert found(tmp_path, {'node.php': text}) == []
+
+
+def test_a_parameter_wrapped_in_a_new_object_is_not_the_given_value(tmp_path):
+    """A block kept as a new wrapper around the argument is not the argument that was given."""
+    text = '''<?php
+namespace App;
+class Item { public function work(): void {} }
+class Wrapper {
+    public function __construct(private Item $item) {}
+    public function work(): void {}
+}
+class Store {
+    /** @var array<string, Wrapper> */
+    private array $items = [];
+    public function put(string $id, Item $item): void { $this->items[$id] = new Wrapper($item); }
+    public function get(string $id): ?Wrapper { return $this->items[$id] ?? null; }
+}
+'''
+    assert found(tmp_path, {'store.php': text}) == []
+
+
 def test_a_map_filled_only_by_the_constructor_is_not_registry(tmp_path):
     """Tokens seeded once by the constructor are not put by a method."""
     text = '''<?php
