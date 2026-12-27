@@ -16,13 +16,8 @@ func findLazyLoad(sg *signFinder) {
 		if sg.s.records[t.name] == nil {
 			continue
 		}
-		for _, f := range sg.fields[t] {
-			if f.embedded {
-				continue
-			}
-			switch sg.kindOf(f.typ, f.from, 0) {
-			case kindObject, kindInterface:
-			default:
+		for _, f := range promotedFields(sg, t) {
+			if !lazyFieldKind(sg, f) {
 				continue
 			}
 			for i := range sg.methods[t] {
@@ -105,6 +100,53 @@ func lazyLoadField(sg *signFinder, md *methodInfo, f fieldInfo) bool {
 	return false
 }
 
+// lazyFieldKind says the made thing is a pointer or an interface. A value type — text,
+// numbers, times, a position, a slice or a map of them — is plain data, however many
+// accessor methods it carries.
+func lazyFieldKind(sg *signFinder, f fieldInfo) bool {
+	switch unwrapParen(f.typ).(type) {
+	case *ast.StarExpr:
+		return true
+	case *ast.InterfaceType:
+		return true
+	case *ast.Ident, *ast.SelectorExpr:
+		one := sg.typeInfoOf(f.typ, f.from)
+		if one == nil {
+			return false
+		}
+		_, isIface := one.spec.Type.(*ast.InterfaceType)
+		return isIface
+	}
+	return false
+}
+
+// promotedFields lists a type's own fields plus the fields of embedded local structs.
+func promotedFields(sg *signFinder, t *typeInfo) []fieldInfo {
+	seen := map[string]bool{}
+	var out []fieldInfo
+	var walk func(one *typeInfo, depth int)
+	walk = func(one *typeInfo, depth int) {
+		if depth > 3 {
+			return
+		}
+		for _, f := range sg.fields[one] {
+			if f.embedded {
+				if f.info != nil {
+					walk(f.info, depth+1)
+				}
+				continue
+			}
+			if seen[f.name] {
+				continue
+			}
+			seen[f.name] = true
+			out = append(out, f)
+		}
+	}
+	walk(t, 0)
+	return out
+}
+
 // hasSyncOnce says a sync.Once of the class fills the field inside Do.
 func (sg *signFinder) hasSyncOnce(md *methodInfo, f fieldInfo) bool {
 	for _, st := range flattenStmts(md.decl.Body) {
@@ -131,14 +173,16 @@ func (sg *signFinder) hasSyncOnce(md *methodInfo, f fieldInfo) bool {
 		if !ok {
 			continue
 		}
-		for _, f2 := range sg.fields[md.owner] {
+		for _, f2 := range promotedFields(sg, md.owner) {
 			if f2.name == base.Sel.Name && f2.embedded == false && sg.isSyncOnceExpr(f2.typ, f2.from) {
 				// the closure must fill the field
 				for _, inner := range flattenStmts(fl.Body) {
-					if a, ok := inner.(*ast.AssignStmt); ok && len(a.Lhs) == 1 && len(a.Rhs) == 1 {
-						if s2, ok := unwrapParen(a.Lhs[0]).(*ast.SelectorExpr); ok {
-							if id2, ok := unwrapParen(s2.X).(*ast.Ident); ok && id2.Name == md.recv && s2.Sel.Name == f.name {
-								return true
+					if a, ok := inner.(*ast.AssignStmt); ok && len(a.Rhs) == 1 {
+						for _, lhs := range a.Lhs {
+							if s2, ok := unwrapParen(lhs).(*ast.SelectorExpr); ok {
+								if id2, ok := unwrapParen(s2.X).(*ast.Ident); ok && id2.Name == md.recv && s2.Sel.Name == f.name {
+									return true
+								}
 							}
 						}
 					}

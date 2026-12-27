@@ -2409,6 +2409,10 @@ func (sg *signFinder) kindOf(e ast.Expr, from *source, depth int) int {
 			}
 		}
 		return kindUnknown // interface{} and any carry anything
+	case *ast.IndexExpr:
+		return sg.kindOf(t.X, from, depth)
+	case *ast.IndexListExpr:
+		return sg.kindOf(t.X, from, depth)
 	case *ast.Ident:
 		if basicNames[t.Name] {
 			if t.Name == "any" {
