@@ -929,3 +929,29 @@ class PythonSigns:
                     home.setdefault('groups', []).append({'kind': 'strategy', 'name': table, 'file': rel, 'line': line, 'parts': sorted(parts)})
         for sign in self.signs:
             sign.join(records, types)
+        keep_more_exact(records)
+
+
+EXACT_ORDER = ('command', 'identity_map', 'lazy_load', 'abstract_factory', 'null_object', 'builder', 'adapter',
+               'observer', 'registry', 'template_method')
+
+
+def keep_more_exact(records):
+    """A place that fits two signs keeps the more exact one: command, identity_map, lazy_load, abstract_factory,
+    null_object, builder, adapter, observer, registry, then template_method."""
+    rank = {kind: index for index, kind in enumerate(EXACT_ORDER)}
+    for record in records:
+        groups = record.get('groups')
+        if not groups:
+            continue
+        best = {}
+        for one in groups:
+            kind = one['kind']
+            if kind not in rank:
+                continue
+            place = (one['file'], one['name'].split('::', 1)[0])
+            if place not in best or rank[kind] < best[place]:
+                best[place] = rank[kind]
+        if best:
+            record['groups'] = [one for one in groups if one['kind'] not in rank
+                                or rank[one['kind']] == best[(one['file'], one['name'].split('::', 1)[0])]]
