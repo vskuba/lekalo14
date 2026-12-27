@@ -172,7 +172,7 @@ class NullObjectSign:
             for method, node in one.provided.items():
                 if works(node) and not self.delegates(node, one):
                     return True
-            queue += [signs.language.find(word, one.source, one.space) or word for word in one.parents]
+            queue += [signs.resolve(word, one.source, one.space) or word for word in one.parents]
         return False
 
     def delegates(self, node, info):

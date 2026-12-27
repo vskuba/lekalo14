@@ -377,6 +377,7 @@ class RustSigns:
         self.file_impls = {}  # source -> [ImplInfo] of that file
         self.record_impls = {}  # record -> [ImplInfo] of that type, written in several blocks
         self.patterns = patterns()
+        self.resolved = {}  # (word, source, space) -> the project name behind it, remembered
 
     def join(self, records):
         Types(records)
@@ -418,15 +419,22 @@ class RustSigns:
             elif one.type == 'mod_item' and one.child_by_field_name('body') is not None and not for_tests(one):
                 self.visit(source, one.child_by_field_name('body'), space + '.' + text(one.child_by_field_name('name')))
 
+    def resolve(self, word, source, space):
+        """The project name behind a word. The whole tree is read before any sign runs, so a name, once found, stays found."""
+        key = (word, source.rel if source is not None else '', space)
+        if key not in self.resolved:
+            self.resolved[key] = self.language.find(word, source, space)
+        return self.resolved[key]
+
     def learn_impl(self, source, space, node):
         at = node.child_by_field_name
         info = ImplInfo(source, space, node)
-        full = self.language.find(info.word, source, space) if info.word else None
+        full = self.resolve(info.word, source, space) if info.word else None
         info.record = full if full in self.language.kinds and full.startswith(self.language.at(source) + '.') \
             else full if full in self.language.kinds else self.language.at(source, info.word.split('.')[-1])
         if at('trait') is not None:
             info.trait_word = base(at('trait'))
-            info.trait_full = self.language.find(info.trait_word, source, space) or info.trait_word
+            info.trait_full = self.resolve(info.trait_word, source, space) or info.trait_word
             info.trait_key = info.trait_full if info.trait_full in self.language.kinds else info.trait_word.split('.')[-1]
             self.trait_impls.setdefault(info.trait_key, set()).add(info.record)
         self.impls.append(info)
@@ -437,14 +445,14 @@ class RustSigns:
             self.functions.append((source, space, function, info.record))
 
     def trait_key(self, word, source, space):
-        full = self.language.find(word, source, space) if word else None
+        full = self.resolve(word, source, space) if word else None
         return full if full and full in self.language.kinds else word.split('.')[-1]
 
     def resolve_fn(self, word, source, space):
         """The full name of a function: module + name, when the module is known."""
         if not word:
             return None
-        mod = self.language.find(word, source, space)
+        mod = self.resolve(word, source, space)
         if mod and mod in self.language.records and self.language.records[mod]['kind'] == 'module':
             return mod + '.' + word.split('.')[-1]
         return None
@@ -487,7 +495,7 @@ class RustSigns:
 
     def contract(self, word, source, space):
         """The trait of this project a written word names, or None."""
-        full = self.language.find(word, source, space) if word else None
+        full = self.resolve(word, source, space) if word else None
         if full and full in self.traits:
             return self.traits[full]
         if full and full in self.language.kinds and self.language.kinds[full] == 'interface':
@@ -538,7 +546,7 @@ class RustSigns:
         """`Foo::build(..)` names the made type when the project declares that function to give `Foo` back."""
         method = parts[-1]
         if len(parts) > 1:
-            full = self.language.find(parts[0], source, space) or parts[0]
+            full = self.resolve(parts[0], source, space) or parts[0]
             owners = [one for one in self.record_impls if one == full or one.split('.')[-1] == parts[0]]
         else:
             owners = list(self.record_impls)
@@ -588,7 +596,7 @@ class RustSigns:
         """Whether a type word names a thing of a library: not declared in this project, yet named in its imports."""
         if not word:
             return False
-        full = self.language.find(word, source, space)
+        full = self.resolve(word, source, space)
         if full and (full in self.language.kinds or full in self.language.records):
             return False
         last = word.split('.')[-1]
@@ -605,7 +613,7 @@ class RustSigns:
         if kind == 'dyn':
             return self.trait_key(word, source, space) == impl.trait_key
         if kind == 'concrete':
-            full = self.language.find(word, source, space)
+            full = self.resolve(word, source, space)
             return bool(full and impl.trait_full in self.language.records.get(full, {}).get('impl', ()))
         return False
 
@@ -771,7 +779,7 @@ class RustSigns:
                 self.singleton_of(source, space, node, match.group(1), match.group(2))
 
     def singleton_of(self, source, space, node, name, word):
-        full = self.language.find(word, source, space)
+        full = self.resolve(word, source, space)
         if not full or full not in self.language.kinds or full not in self.language.records:
             return
 
@@ -811,7 +819,7 @@ class RustSigns:
                     word = base(kind.child_by_field_name('type').child_by_field_name('trait'))
                 elif kind is not None:
                     word = base(kind)
-                name = self.language.find(word, impl.source, impl.space) if word else None
+                name = self.resolve(word, impl.source, impl.space) if word else None
                 for one in walk(function):
                     if one.type == 'call_expression' and one.child_by_field_name('function') is not None \
                             and one.child_by_field_name('function').type == 'field_expression' \
@@ -989,15 +997,15 @@ class RustSigns:
                 continue
             for function in impl.functions:
                 return_type = function.child_by_field_name('return_type')
-                made = self.language.find(base(return_type), impl.source, impl.space) if return_type is not None else None
+                made = self.resolve(base(return_type), impl.source, impl.space) if return_type is not None else None
                 if not made or made == impl.record or made not in self.language.kinds:
                     continue
-                if any((one.type == 'struct_expression' and self.language.find(base(one.child_by_field_name('name')),
+                if any((one.type == 'struct_expression' and self.resolve(base(one.child_by_field_name('name')),
                           impl.source, impl.space) == made)
                        or (one.type == 'call_expression' and one.child_by_field_name('function') is not None
                            and one.child_by_field_name('function').type == 'scoped_identifier'
                            and text(one.child_by_field_name('function')).endswith('::new')
-                           and self.language.find(base(one.child_by_field_name('function')).split('.')[0],
+                           and self.resolve(base(one.child_by_field_name('function')).split('.')[0],
                                                   impl.source, impl.space) == made)
                        for one in walk(function)):
                     add(self.language.records[impl.record], 'builder', impl.record, impl.source.rel,
@@ -1017,7 +1025,7 @@ class RustSigns:
                 key = self.trait_key(h[1], struct.source, struct.space)
                 implementers = self.trait_impls.get(key, set())
                 if len(implementers) >= 3 and self.nexts_one_of(key, h[1]):
-                    name = self.language.find(h[1], struct.source, struct.space) or h[1]
+                    name = self.resolve(h[1], struct.source, struct.space) or h[1]
                     add(self.language.records[record_name], 'state', name, struct.source.rel, line, implementers)
                     break
 

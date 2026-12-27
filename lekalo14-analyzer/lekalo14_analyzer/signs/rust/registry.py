@@ -130,7 +130,7 @@ class RegistrySign:
         """The full name of a kept type, as this file reads it."""
         if holds is None or not holds[1]:
             return holds
-        full = signs.language.find(holds[1], struct.source, struct.space)
+        full = signs.resolve(holds[1], struct.source, struct.space)
         return holds[0], full or holds[1].split('.')[-1]
 
     def key_is_name(self, key, value, names, types):

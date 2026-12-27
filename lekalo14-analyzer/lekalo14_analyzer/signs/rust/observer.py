@@ -89,7 +89,7 @@ class ObserverSign:
                 row = self.found.setdefault(impl.record, [impl.source.rel, line, []])
                 row[1] = min(row[1], line)
                 if item[1]:
-                    full = signs.language.find(item[1], impl.source, impl.space)
+                    full = signs.resolve(item[1], impl.source, impl.space)
                     row[2].append(full if full and full in signs.language.kinds else item[1].split('.')[-1])
 
     def filled(self, signs, impl, field):

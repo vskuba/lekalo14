@@ -60,9 +60,16 @@ def error_answer(node):
     return False
 
 
+def field_of(node):
+    """The name behind `self.<name>`."""
+    return text(node.child_by_field_name('field')) if node is not None and node.type == 'field_expression' else ''
+
+
 class LazyLoadSign:
     def __init__(self):
         self.found = {}  # record -> [[field, file, line]]
+        self.emptied_by = {}  # record -> the set of fields some method takes back out
+        self.lazy_by = {}  # record -> the line where a `LazyLock::new(..)` makes a value
 
     # ---- read: one file at a time ----
 
@@ -80,13 +87,14 @@ class LazyLoadSign:
                     cells[field] = kind
             if not cells:
                 continue
+            taken = self.taken(signs, impl)
             methods = [one for block in signs.record_impls.get(impl.record, [impl]) for one in block.functions]
             for function in impl.functions:
                 body = signs.body(function)
                 if body is None:
                     continue
                 for field, kind in cells.items():
-                    if self.empties(signs, impl, field):
+                    if field in taken:
                         continue  # another method takes the value out again: a buffer, not a lazy field
                     line = self.lazy(signs, function, body, field, kind, impl, methods)
                     if line is None:
@@ -95,15 +103,20 @@ class LazyLoadSign:
                     if not any(one[0] == field for one in rows):
                         rows.append([field, impl.source.rel, line])
 
-    def empties(self, signs, impl, field):
-        """`self.x.take()` in any method of the type hands the value away and leaves the field empty."""
+    def taken(self, signs, impl):
+        """The fields some method of the type pulls back out with `take()` — buffers, not lazy fields."""
+        if impl.record in self.emptied_by:
+            return self.emptied_by[impl.record]
+        out = set()
         for block in signs.record_impls.get(impl.record, [impl]):
             for function in block.functions:
                 for one in walk(function):
-                    if one.type == 'call_expression' and method_of(one)[0] == 'take' \
-                            and is_self_field(method_of(one)[1], field):
-                        return True
-        return False
+                    if one.type == 'call_expression' and method_of(one)[0] == 'take':
+                        receiver = method_of(one)[1]
+                        if is_self_field(receiver):
+                            out.add(field_of(receiver))
+        self.emptied_by[impl.record] = out
+        return out
 
     # ---- the one method that fills its field and gives it ----
 
@@ -167,6 +180,8 @@ class LazyLoadSign:
 
     def made_later(self, signs, field, impl, methods):
         """A `LazyLock` field is filled by the language itself: the maker stands in `LazyLock::new(..)`."""
+        if impl.record in self.lazy_by:
+            return self.lazy_by[impl.record]
         for function in methods:
             for one in walk(function):
                 if one.type != 'call_expression' or method_of(one)[0] != 'new':
@@ -181,7 +196,9 @@ class LazyLoadSign:
                     continue
                 args = method_of(one)[2]
                 if args and self.makes(args[0]):
+                    self.lazy_by[impl.record] = one.start_point.row + 1
                     return one.start_point.row + 1
+        self.lazy_by[impl.record] = None
         return None
 
     def only_field(self, node, field):
