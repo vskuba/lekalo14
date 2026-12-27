@@ -11,8 +11,9 @@ A change that finds less is named first.
   through a table inside a function, Provider through a context given out and read, Module through a function
   that gives back its inner functions.
 - A new tab "Found" lists every find with its files and roles; a click opens its circle or marks its parts.
-- A circle that holds only a part of a found pattern says so, "Part of Provider pattern", with the roles of its
-  files, the proposed structure and a button to the whole pattern. Before it said "No pattern yet".
+- A circle that holds only a part of a found pattern is drawn in green stripes; the pattern itself stays plain
+  green. Its box says "Part of Provider pattern", with the roles of the files, the proposed structure and a
+  button to the whole pattern. Before it said "No pattern yet".
 - A circle opened from a list is always drawn: the slider no longer rounds past it.
 - Logic in the declaration of a Go type, as a computed array size, no longer stops the Go part of the map.
 

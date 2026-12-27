@@ -518,7 +518,16 @@ main:has(> .az) {
   margin: 4px 0 6px;
 }
 .az .zbar i {
+  background: var(--c);
   border-radius: 2px;
+}
+.az .zkey span.part::before,
+.az .zbar i.part {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--c) 0 3px,
+    color-mix(in srgb, var(--c) 13%, var(--paper)) 3px 6px
+  );
 }
 .az #box {
   position: relative;

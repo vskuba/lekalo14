@@ -68,6 +68,7 @@ const analyzerText = {
   patternCover: "pattern</b> cover",
   patternCovers: "pattern</b> covers",
   inPattern: "Found by the analyzer",
+  partInStripes: "In stripes: only a part of the pattern",
   described: "Your design patterns",
   describedFiles: "Your patterns",
   yourDesignPattern: "Your design pattern",
@@ -193,7 +194,7 @@ const analyzerText = {
   movedFrom: "from",
   notDescribed: "Found by the analyzer, not in your .lekalo14 yet",
   partOf: "Part of ",
-  partHere: (name, here, all) => `${name}: ${here} of its ${all} parts are here.`,
+  partHere: (name, here, all) => `${name}: ${here} of its ${all} parts are here${here < all ? ", the rest are in other circles" : ""}.`,
   showWholePattern: "Show the whole pattern",
   canBecome: "Can become: ",
   differs: "Differs: ",
@@ -801,6 +802,7 @@ function analyzer(root, DT, options) {
   let statusColors = [],
     lightColors = [],
     innerColors = [],
+    stripeColor = "",
     inkColor = "",
     mutedColor = "";
   function readColors() {
@@ -821,6 +823,7 @@ function analyzer(root, DT, options) {
     statusColors = ["--az-p", "--az-r", "--az-l", "--az-o", "--az-f"].map(property);
     lightColors = statusColors.map(c => mix(c, property("--paper"), 0.13));
     innerColors = statusColors.map(c => mix(c, property("--paper"), 0.27));
+    stripeColor = mix(statusColors[0], property("--paper"), 0.4);
     inkColor = property("--ink");
     mutedColor = property("--muted");
   }
@@ -871,7 +874,7 @@ function analyzer(root, DT, options) {
       ];
       const inside = radius > 60 && !q ? nestedOf(node).count || 0 : 0;
       if (inside) rows.push([plural(inside, analyzerText.pattern) + analyzerText.inside, 12, 1.4, "700", statusColors[0]]);
-      if (radius > 52) rows.push([formatNumber(weight[node]), 12.5, 1.5, "400", mutedColor]);
+      if (radius > 52) rows.push([formatNumber(weight[node]), 12.5, 1.5, "400", isPart(node) ? inkColor : mutedColor]);
       const T = rows.reduce((s, q) => s + q[1] * q[2], 0);
       if (T > radius * 1.72 && fs > 11) continue;
       let y = circle.y - T / 2;
@@ -942,6 +945,29 @@ function analyzer(root, DT, options) {
     ctx.arc(circle.x, circle.y, radius, 0, 7);
     ctx.fill();
   }
+  // a green circle that holds no whole pattern: only a part of a found one is here
+  const isPart = node =>
+    statusOrder.every(i => statusCounts[i][node] <= statusCounts[0][node]) &&
+    statusCounts[0][node] > 0 &&
+    !hasPattern(node) &&
+    !nestedOf(node).count;
+  // the stripes lie by the centre of the circle, so they do not run when it moves
+  function drawStripes(circle, radius) {
+    const width = Math.min(12, Math.max(2.5, radius * 0.14));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(circle.x, circle.y, radius, 0, 7);
+    ctx.clip();
+    ctx.translate(circle.x, circle.y);
+    ctx.rotate(-Math.PI / 4);
+    // under a name the stripes stay light, a circle without one is too small for a light colour
+    ctx.fillStyle = radius < 30 ? statusColors[0] : stripeColor;
+    for (let y = width / 2; y < radius; y += 2 * width) {
+      ctx.fillRect(-radius, y, 2 * radius, width);
+      ctx.fillRect(-radius, -y - width, 2 * radius, width);
+    }
+    ctx.restore();
+  }
   function drawCircle(node, circle, inside) {
     // a pattern of files stays blue inside a design pattern too
     const files = describedStatus(node) == 4,
@@ -952,6 +978,7 @@ function analyzer(root, DT, options) {
     else {
       const shell = isShell(node, circle);
       fillCircle(circle, radius, (inside ? innerColors : lightColors)[top]);
+      if (top == 0 && isPart(node)) drawStripes(circle, radius);
       const lineWidth = inside ? Math.min(4, 1.2 + radius * 0.03) : Math.min(9, 2 + radius * 0.06);
       ctx.lineWidth = lineWidth;
       let angle = -Math.PI / 2;
@@ -1205,7 +1232,7 @@ function analyzer(root, DT, options) {
     return s.sort((a, b) => weight[b] - weight[a]);
   }
   const statusBar = q =>
-      `<div class="zbar">${statusOrder.map(i => (statusCounts[i][q] ? `<i style="flex:${statusCounts[i][q]};background:${statusCss[i]}"></i>` : "")).join("")}</div><div class="zkey">${legendHtml(q)}</div>`,
+      `<div class="zbar">${statusOrder.map(i => (statusCounts[i][q] ? `<i${i == 0 && isPart(q) ? ' class="part"' : ""} style="flex:${statusCounts[i][q]};--c:${statusCss[i]}"></i>` : "")).join("")}</div><div class="zkey">${legendHtml(q)}</div>`,
     legendHtml = q =>
       [
         [3, analyzerText.described],
@@ -1216,7 +1243,9 @@ function analyzer(root, DT, options) {
       ]
         .filter(([i]) => i < 3 || DT.lk)
         .map(([i, t]) => `<span style="--c:${statusCss[i]}">${t} ${Math.round((100 * statusCounts[i][q]) / weight[q])} %</span>`)
-        .join("");
+        .join("") +
+      // the whole project and a circle in stripes tell what the stripes mean
+      (statusCounts[0][q] && (q == nodeCount - 1 || isPart(q)) ? `<span class="part" style="--c:${statusCss[0]}">${analyzerText.partInStripes}</span>` : "");
   const copyWord = (DT.lk && DT.lk.w) || "copy";
   const fileLink = (p, name = p) => (options.file ? options.file(p, name) : `<span class="mid">${escapeHtml(name)}</span>`);
   /* The files of a group as a tree. The folders of the providers have the same shape, so they stand as one folder {provider};

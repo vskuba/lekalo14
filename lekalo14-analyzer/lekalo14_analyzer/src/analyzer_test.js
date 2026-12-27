@@ -243,6 +243,20 @@ test("every opened circle is on the screen: the slider does not round past its c
   }
 });
 
+test("a green circle without a whole pattern is in stripes, a named one and one around it are not", () => {
+  const start = source.indexOf("const isPart = node =>") + "const isPart = ".length,
+    code = source.slice(start, source.indexOf(";\n", start));
+  // [found, repeated, outside, design patterns, patterns of files] of the circles 0 to 4
+  const counts = [[9, 0, 1, 0, 0], [9, 0, 1, 0, 0], [9, 0, 1, 0, 0], [4, 0, 6, 0, 0], [0, 0, 0, 0, 0]],
+    statusCounts = [0, 1, 2, 3, 4].map(i => counts.map(row => row[i]));
+  const isPart = new Function("statusOrder", "statusCounts", "hasPattern", "nestedOf", `return ${code}`)(
+    [3, 4, 0, 1, 2], statusCounts, node => node == 1, node => Object.assign([], { count: node == 2 ? 1 : 0 }));
+  assert.deepEqual([0, 1, 2, 3, 4].map(isPart), [true, false, false, false, false],
+    "a part; the pattern itself; around a whole pattern; mostly outside; empty");
+  assert.ok(source.includes("if (top == 0 && isPart(node)) drawStripes(circle, radius);"), "the canvas draws the stripes");
+  assert.ok(source.includes("analyzerText.partInStripes"), "the legend tells what they mean");
+});
+
 test("a find with no method of the data marks by its first file", () => {
   const at = (needle, from) => source.indexOf(needle, from);
   const collect = at("function collectFoundData", 0);
