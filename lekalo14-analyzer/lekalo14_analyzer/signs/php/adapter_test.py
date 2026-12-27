@@ -130,10 +130,12 @@ class Busy implements Notifier {
 
 
 def test_a_date_logger_or_collection_is_not_the_kept_object(tmp_path):
-    """Dates, loggers, containers and collections are not the library object of the sign."""
+    """Dates, errors, identifiers, loggers, containers and collections are not the library object of the sign."""
     for use, field, call in (
         ('use DateTimeImmutable;', 'DateTimeImmutable', 'format'),
         ('use Library\\Logger;', 'Logger', 'info'),
+        ('use Throwable;', 'Throwable', 'getMessage'),
+        ('use Library\\UuidInterface;', 'UuidInterface', 'toString'),
         ('use Library\\Container;', 'Container', 'get'),
     ):
         text = f'''<?php

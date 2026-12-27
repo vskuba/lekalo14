@@ -607,9 +607,13 @@ class AdapterSign
             || in_array($short, ['splobjectstorage', 'splfixedarray', 'arrayobject', 'traversable', 'generator'], true);
     }
 
+    /** A value the class only carries: a date, an error, an identifier, or a common service. */
     private function excludedType(string $type): bool
     {
         $short = strtolower(substr(strrchr('\\'.$type, '\\'), 1));
+        if (preg_match('/^throwable$|exception(interface)?$|^(uuid|ulid)(interface|v\d)?$/', $short)) {
+            return true;
+        }
         return $this->collectionType($type) || str_contains($short, 'datetime') || str_contains($short, 'logger')
             || str_contains($short, 'container') || in_array($short, ['carbon', 'carbonimmutable', 'dateperiod',
                 'dateinterval', 'carbonperiod'], true);

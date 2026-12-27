@@ -114,6 +114,9 @@ class NullObjectSign
                 if (!$abstract) {
                     continue; // the contract has no abstract method
                 }
+                if ($this->inheritsWork($one['parents'])) {
+                    continue 2; // its parent works for it: one empty answer inside a working object
+                }
                 $writesAll = true;
                 foreach ($abstract as $methodName) {
                     if (!isset($one['methods'][$methodName])) {
@@ -155,6 +158,21 @@ class NullObjectSign
             }
         }
         return $found;
+    }
+
+    /** Whether a parent or an ancestor has a ready method that does something. */
+    private function inheritsWork(array $parents): bool
+    {
+        foreach ($parents as $parent) {
+            foreach ([$parent, ...$this->ancestors($parent)] as $name) {
+                foreach ($this->classes[$name]['methods'] ?? [] as $method) {
+                    if (!$method['abstract'] && !$method['neutral']) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** The abstract methods a parent and its ancestors declare. */

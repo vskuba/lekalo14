@@ -107,3 +107,19 @@ def test_writing_only_one_of_two_abstract_methods_is_not_null_object(tmp_path):
         "class NullContext implements Context {\n    public function getBasePath(): string { return ''; }\n    public function isSecure(): bool { return false; }\n}",
         "class NullContext implements Context {\n    public function getBasePath(): string { return ''; }\n}")
     assert found(tmp_path, {'context.php': text}) == []
+
+
+def test_an_empty_answer_under_a_working_parent_is_not_null_object(tmp_path):
+    """A request without a body: its parent signs and sends it, so the object does work."""
+    text = '''<?php
+namespace App;
+abstract class Request {
+    abstract public function body(): array;
+    public function headers(): array { return ['Sign' => md5(json_encode($this->body()))]; }
+}
+class Pay extends Request { public function body(): array { return ['sum' => 5]; } }
+class ListCoins extends Request { public function body(): array { return []; } }
+'''
+    assert found(tmp_path, {'request.php': text}) == []
+    quiet = text.replace("return ['Sign' => md5(json_encode($this->body()))];", 'return [];')
+    assert [one[0] for one in found(tmp_path, {'request.php': quiet})] == ['App.ListCoins']
