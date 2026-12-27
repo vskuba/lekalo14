@@ -413,3 +413,76 @@ func (s *Subject) Notify() {
 `
 	noSign(t, map[string]string{"a.go": src}, "observer")
 }
+
+func TestANamedMapTypeOfListsIsObserver(t *testing.T) {
+	src := `package a
+
+type Hook interface {
+	Levels() []string
+	Fire(entry string) error
+}
+
+type LevelHooks map[string][]Hook
+
+func (hooks LevelHooks) Add(hook Hook) {
+	for _, level := range hook.Levels() {
+		hooks[level] = append(hooks[level], hook)
+	}
+}
+
+func (hooks LevelHooks) Fire(level string, entry string) error {
+	for _, hook := range hooks[level] {
+		if err := hook.Fire(entry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+`
+	oneSign(t, map[string]string{"a.go": src}, "observer", "a.LevelHooks", []string{"a.LevelHooks"})
+}
+
+func TestASingleKeptFunctionIsObserver(t *testing.T) {
+	src := `package a
+
+type Watcher struct {
+	onChange func(string)
+}
+
+func (w *Watcher) OnChange(run func(string)) {
+	w.onChange = run
+}
+
+func (w *Watcher) Watch() {
+	for {
+		event := <-events
+		if w.onChange != nil {
+			w.onChange(event)
+		}
+	}
+}
+
+var events = make(chan string)
+`
+	oneSign(t, map[string]string{"a.go": src}, "observer", "a.Watcher", []string{"a.Watcher"})
+}
+
+func TestAFunctionSetButNotLoopCalledIsNotObserver(t *testing.T) {
+	src := `package a
+
+type Watcher struct {
+	onChange func(string)
+}
+
+func (w *Watcher) OnChange(run func(string)) {
+	w.onChange = run
+}
+
+func (w *Watcher) Notify(event string) {
+	if w.onChange != nil {
+		w.onChange(event)
+	}
+}
+`
+	noSign(t, map[string]string{"a.go": src}, "observer")
+}

@@ -36,6 +36,8 @@ type observerClass struct {
 }
 
 func findObserver(sg *signFinder) {
+	findObserverMapTypes(sg)
+	findObserverSingleFunc(sg)
 	// read: one class at a time: which fields keep, which methods put, call or read.
 	var classes []*observerClass
 	for _, t := range sg.structs {
@@ -987,4 +989,209 @@ func usedAfter(body *ast.BlockStmt, name string, after token.Pos) bool {
 		return true
 	})
 	return found
+}
+
+// findObserverMapTypes: a named map type of lists, e.g. `type LevelHooks map[Level][]Hook`,
+// whose own methods put a parameter in and walk a list calling every kept one.
+func findObserverMapTypes(sg *signFinder) {
+	for _, t := range sg.s.types {
+		mt, ok := t.spec.Type.(*ast.MapType)
+		if !ok {
+			continue
+		}
+		elt, ok := sliceOf(mt.Value)
+		if !ok {
+			continue
+		}
+		switch sg.kindOf(elt, t.from, 0) {
+		case kindObject, kindInterface, kindFunc:
+		default:
+			continue
+		}
+		puts := false
+		var notify *methodInfo
+		var notifyPos token.Pos
+		read := false
+		for i := range sg.methods[t] {
+			md := &sg.methods[t][i]
+			if md.decl.Body == nil || md.recv == "" {
+				continue
+			}
+			for _, st := range flattenStmts(md.decl.Body) {
+				switch x := st.(type) {
+				case *ast.AssignStmt:
+					if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
+						continue
+					}
+					idx, ok := unwrapParen(x.Lhs[0]).(*ast.IndexExpr)
+					if !ok || !isRecvIndex(idx, md.recv) {
+						continue
+					}
+					if call, ok := unwrapParen(x.Rhs[0]).(*ast.CallExpr); ok && isAppend(call) {
+						params := paramsOf(md.decl)
+						for _, arg := range call.Args[1:] {
+							if id, ok := unwrapParen(arg).(*ast.Ident); ok && params[id.Name] {
+								puts = true
+							}
+						}
+					}
+				case *ast.ReturnStmt:
+					for _, res := range x.Results {
+						if idx, ok := unwrapParen(res).(*ast.IndexExpr); ok && isRecvIndex(idx, md.recv) {
+							read = true
+						}
+					}
+				}
+			}
+			if notify == nil {
+				for _, st := range flattenStmts(md.decl.Body) {
+					if rs, ok := st.(*ast.RangeStmt); ok {
+						if idx, ok := unwrapParen(rs.X).(*ast.IndexExpr); ok && isRecvIndex(idx, md.recv) {
+							if item, ok := rs.Value.(*ast.Ident); ok && item.Name != "_" {
+								if pos, ok := mapTypeNotifyCall(rs.Body, item.Name); ok {
+									notify, notifyPos = md, pos
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if !puts || notify == nil || read {
+			continue
+		}
+		parts := []string{t.name}
+		if iface := sg.interfaceOf(elt, t.from); iface != nil {
+			parts = append(parts, sg.belowTypes(iface)...)
+		}
+		addGroup(t.name, "observer", t.name, notify.from.rel, sg.s.line(notifyPos), parts)
+	}
+}
+
+func isRecvIndex(idx *ast.IndexExpr, recv string) bool {
+	sel, ok := unwrapParen(idx.X).(*ast.SelectorExpr)
+	if ok {
+		_ = sel
+		return false
+	}
+	id, ok := unwrapParen(idx.X).(*ast.Ident)
+	return ok && id.Name == recv
+}
+
+// mapTypeNotifyCall says a loop body calls every kept one: as a statement, or in an
+// if condition taking the answer. Other uses of the item keep it a gather.
+func mapTypeNotifyCall(body *ast.BlockStmt, item string) (token.Pos, bool) {
+	called := false
+	var pos token.Pos
+	for _, st := range flattenStmts(body) {
+		switch x := st.(type) {
+		case *ast.ExprStmt:
+			if call, ok := unwrapParen(x.X).(*ast.CallExpr); ok {
+				if sel, ok := unwrapParen(call.Fun).(*ast.SelectorExpr); ok {
+					if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == item {
+						called, pos = true, call.Pos()
+					}
+				}
+				if id, ok := unwrapParen(call.Fun).(*ast.Ident); ok && id.Name == item {
+					called, pos = true, call.Pos()
+				}
+			}
+		case *ast.IfStmt:
+			ast.Inspect(x.Init, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok {
+					if sel, ok := unwrapParen(call.Fun).(*ast.SelectorExpr); ok {
+						if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == item {
+							called, pos = true, call.Pos()
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	if !called {
+		return 0, false
+	}
+	// the item is used only in the call: no other SelectorExpr or Ident of the item
+	uses := 0
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := unwrapParen(x.X).(*ast.Ident); ok && id.Name == item {
+				uses++
+			}
+		case *ast.CallExpr:
+			if id, ok := unwrapParen(x.Fun).(*ast.Ident); ok && id.Name == item {
+				uses++
+			}
+		}
+		return true
+	})
+	return pos, uses == 1
+}
+
+// findObserverSingleFunc: a class keeps one function, a method hands it a parameter, and
+// another method calls it from inside a loop.
+func findObserverSingleFunc(sg *signFinder) {
+	for _, t := range sg.structs {
+		if sg.s.records[t.name] == nil {
+			continue
+		}
+		for _, f := range sg.fields[t] {
+			if f.embedded || sg.kindOf(f.typ, f.from, 0) != kindFunc {
+				continue
+			}
+			put, call := false, false
+			var callMd *methodInfo
+			var callPos token.Pos
+			for i := range sg.methods[t] {
+				md := &sg.methods[t][i]
+				if md.decl.Body == nil || md.recv == "" {
+					continue
+				}
+				params := paramsOf(md.decl)
+				for _, st := range flattenStmts(md.decl.Body) {
+					if a, ok := st.(*ast.AssignStmt); ok && len(a.Lhs) == 1 && len(a.Rhs) == 1 {
+						if sel, ok := unwrapParen(a.Lhs[0]).(*ast.SelectorExpr); ok {
+							if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == md.recv && sel.Sel.Name == f.name {
+								if id, ok := unwrapParen(a.Rhs[0]).(*ast.Ident); ok && params[id.Name] {
+									put = true
+								}
+							}
+						}
+					}
+				}
+				if !call {
+					ast.Inspect(md.decl.Body, func(n ast.Node) bool {
+						var body *ast.BlockStmt
+						switch x := n.(type) {
+						case *ast.ForStmt:
+							body = x.Body
+						case *ast.RangeStmt:
+							body = x.Body
+						}
+						if body == nil {
+							return true
+						}
+						ast.Inspect(body, func(m ast.Node) bool {
+							if ce, ok := m.(*ast.CallExpr); ok {
+								if sel, ok := unwrapParen(ce.Fun).(*ast.SelectorExpr); ok {
+									if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == md.recv && sel.Sel.Name == f.name {
+										call, callMd, callPos = true, md, ce.Pos()
+										return false
+									}
+								}
+							}
+							return true
+						})
+						return !call
+					})
+				}
+			}
+			if put && call {
+				addGroup(t.name, "observer", t.name, callMd.from.rel, sg.s.line(callPos), []string{t.name})
+				break
+			}
+		}
+	}
 }
