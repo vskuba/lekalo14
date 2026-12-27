@@ -9,6 +9,8 @@ const fs = require("fs"),
 const SKIP = new Set([".git", "node_modules", "dist", "build", "coverage", "vendor"]);
 const SOURCE = /\.(?:js|jsx|mjs|cjs|ts|tsx)$/;
 const NOT_SOURCE = /\.min\.js$|\.d\.ts$/;
+// Linguist's minified measure: bytes per line above 110 is built, not written by hand.
+const BUILT_AVG_LINE = 110;
 
 // the libraries that tell what a call on them means
 const FAMILIES = {
@@ -543,6 +545,13 @@ function resolved(root, rel, source, files) {
   return null;
 }
 
+function isBuilt(full) {
+  const data = fs.readFileSync(full);
+  if (!data.length) return false;
+  const lines = data.filter(b => b === 10).length + (data.at(-1) === 10 ? 0 : 1);
+  return data.length / lines > BUILT_AVG_LINE;
+}
+
 function sources(root, dirs) {
   const out = [];
   const visit = rel => {
@@ -551,7 +560,7 @@ function sources(root, dirs) {
     if (stat.isDirectory()) {
       if (rel === "." || !SKIP.has(path.basename(rel)))
         for (const one of fs.readdirSync(full).sort()) if (!one.startsWith(".")) visit(path.posix.join(rel, one));
-    } else if (stat.isFile() && SOURCE.test(rel) && !NOT_SOURCE.test(rel)) out.push(rel);
+    } else if (stat.isFile() && SOURCE.test(rel) && !NOT_SOURCE.test(rel) && !isBuilt(full)) out.push(rel);
   };
   for (const one of dirs) visit(one);
   return [...new Set(out)];

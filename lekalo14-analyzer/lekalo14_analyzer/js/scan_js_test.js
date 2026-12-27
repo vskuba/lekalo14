@@ -89,6 +89,16 @@ test("parameters are counted, a broken file is named and stops nothing", () => {
   assert.equal(got.bad.length, 1);
   assert.match(got.bad[0], /^b\.js/);
 });
+test("a built file with long lines is left out, a hand file at 110 is kept", () => {
+  const got = facts({
+    "hand.js": "function f() { return 1; }\n",
+    "built.js": `function f() { return '${"x".repeat(160)}'; }`,
+    "edge.js": "//" + "x".repeat(108),
+  });
+  assert.equal(got.files, 2);
+  assert.deepEqual(Object.keys(got.at).sort(), ["edge", "hand"]);
+});
+
 test("files that load each other are linked, libraries stay outside", () => {
   const { at } = facts({
     "x/a.js": "const { go } = require('../y');\nconst l = require('lodash');\nfunction f() { go(l); }",
@@ -134,7 +144,7 @@ test("not a singleton: a new object each time, an unconditional field, another c
 test("an iterator walks its own items through Symbol.iterator", () => {
   for (const text of [
     "class Bag { constructor(items) { this.items = items; } *[Symbol.iterator]() { yield* this.items; } }",
-    "class Bag { constructor(items) { this.items = items; } async *[Symbol.asyncIterator]() { for (const x of this.items) yield x; } }",
+    "class Bag {\n constructor(items) { this.items = items; }\n async *[Symbol.asyncIterator]() { for (const x of this.items) yield x; }\n }",
   ]) {
     const got = signGroups({ "a.js": text });
     assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [["iterator", "a.Bag", ["a.Bag"]]]);
