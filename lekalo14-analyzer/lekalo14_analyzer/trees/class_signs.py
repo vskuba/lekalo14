@@ -83,11 +83,13 @@ PLAIN_SHORTS = {'byte', 'short', 'int', 'long', 'float', 'double', 'boolean', 'c
                 'String', 'string', 'bool', 'decimal', 'sbyte', 'uint', 'ulong', 'ushort', 'object', 'dynamic',
                 'var', 'null', 'true', 'false', 'BigDecimal', 'BigInteger'}
 MAP_TYPES = {'Map', 'Dictionary', 'IDictionary', 'Hashtable', 'SortedMap', 'SortedDictionary',
-             'ConcurrentMap', 'ConcurrentDictionary', 'ImmutableMap', 'ImmutableDictionary'}
+             'ConcurrentMap', 'ConcurrentDictionary', 'ImmutableMap', 'ImmutableDictionary', 'HashMap',
+             'TreeMap', 'LinkedHashMap', 'ConcurrentHashMap', 'WeakHashMap', 'IdentityHashMap', 'EnumMap'}
 LIST_TYPES = {'List', 'Collection', 'Set', 'HashSet', 'SortedSet', 'Queue', 'Stack', 'ArrayDeque',
               'ICollection', 'IList', 'IReadOnlyList', 'IReadOnlyCollection', 'IEnumerable', 'Iterable',
               'ObservableCollection', 'LinkedList', 'PriorityQueue', 'BlockingQueue', 'Array', 'ISet',
-              'ImmutableList', 'ImmutableSet', 'ImmutableCollection'}
+              'ImmutableList', 'ImmutableSet', 'ImmutableCollection', 'ArrayList', 'Vector',
+              'CopyOnWriteArrayList', 'TreeSet'}
 FUNCTION_SHORTS = {'Runnable', 'Callable', 'Supplier', 'Consumer', 'Function', 'BiConsumer', 'BiFunction',
                    'Predicate', 'Action', 'Func', 'Predicate', 'EventHandler', 'Delegate'}
 COLLECTIONS = LIST_TYPES | MAP_TYPES  # every list, set, map and queue type of Java and C#

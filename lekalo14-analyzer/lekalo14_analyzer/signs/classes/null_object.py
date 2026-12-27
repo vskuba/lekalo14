@@ -2,8 +2,8 @@
 empty or with a neutral value, a sibling writes the same with work, and the parents have no
 ready method that does something."""
 from ...sign_groups import add
-from ...trees.class_signs import (CREATES, bare, function_name, is_abstract_function, marks,
-                                  return_values, steps_of, walk)
+from ...trees.class_signs import (COLLECTIONS, CREATES, bare, function_name, is_abstract_function, marks,
+                                  return_values, short_of, steps_of, walk)
 from ...trees.nodes import text
 
 
@@ -62,7 +62,10 @@ class NullObjectSign:
             return True
         if node.type in CREATES:
             holder = next((c for c in node.named_children if c.type == 'argument_list'), None)
-            return holder is not None and not holder.named_children
+            holder = next((c for c in node.named_children if c.type == 'argument_list'), None)
+            type_node = next((c for c in node.named_children if c.type not in ('argument_list',)), None)
+            return holder is not None and not holder.named_children and type_node is not None \
+                and short_of(text(type_node)) in COLLECTIONS
         if node.type in ('prefix_unary_expression', 'unary_expression') and node.named_children:
             return text(node) in ('-0', '+0') or NullObjectSign.is_neutral(node.named_children[-1]) \
                 and text(node.children[0]) == '-'

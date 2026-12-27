@@ -43,6 +43,8 @@ class RegistrySign:
             if function in one.creates or 'private' in marks(function):
                 continue
             name = function_name(function)
+            if not name.lower().startswith(('put', 'register', 'add', 'store', 'with', 'update', 'define', 'map')):
+                continue  # a writer named set is a plain map wrapper, not a registry entry
             params = dict(given(function.child_by_field_name('parameters')))
             locals_ = {}
             for node in walk(function):

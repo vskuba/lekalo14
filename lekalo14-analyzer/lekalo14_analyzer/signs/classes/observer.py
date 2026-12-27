@@ -313,6 +313,8 @@ class ObserverSign:
         for owner, events in self.raises.items():
             if owner not in types.all or owner in groups:
                 continue
+            if any('test' in seg.lower() for seg in types.all[owner]['file'].replace('\\', '/').split('/')):
+                continue  # a test fixture raising an event, not a subject
             for name, line in events.items():
                 if name in self.events.get(owner, {}) and name in self.subscribed:
                     groups[owner] = (types.all[owner]['file'], line, {owner})

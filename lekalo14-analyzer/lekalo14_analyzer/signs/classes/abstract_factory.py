@@ -59,8 +59,9 @@ class AbstractFactorySign:
             kinds = set()
             ok = True
             for word, resolved in abstract.values():
-                if not word or is_plain_type(word) or word in ('Object', 'object') or not resolved:
-                    ok = False
+                if not word or is_plain_type(word) or word in ('Object', 'object') or not resolved \
+                        or resolved not in types.all:
+                    ok = False  # a product is a type of this project, not a plain value type
                     break
                 kinds.add(resolved)
             if not ok or len(kinds) < 2:
