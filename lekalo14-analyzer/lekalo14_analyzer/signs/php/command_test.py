@@ -128,6 +128,22 @@ def test_a_command_picked_by_key_is_not_command(tmp_path):
     assert found(tmp_path, {'queue.php': text}) == []
 
 
+def test_a_loop_call_whose_answer_is_used_is_not_command(tmp_path):
+    """A walk that uses the answer asks each object in turn; the run result decides something."""
+    text = LOOP_COMMANDS.replace(
+        "public function runAll(): void { foreach ($this->queue as $job) { $job->execute(); } }",
+        "public function runAll(): array { $answers = []; foreach ($this->queue as $job) { $answers[] = $job->execute(); } return $answers; }")
+    assert found(tmp_path, {'queue.php': text}) == []
+
+
+def test_a_loop_call_that_stops_at_the_first_answer_is_not_command(tmp_path):
+    """Returning the first non-null answer is asking in turn, not running every command."""
+    text = LOOP_COMMANDS.replace(
+        "public function runAll(): void { foreach ($this->queue as $job) { $job->execute(); } }",
+        "public function runAll(): mixed { foreach ($this->queue as $job) { if (null !== $answer = $job->execute()) { return $answer; } } return null; }")
+    assert found(tmp_path, {'queue.php': text}) == []
+
+
 def test_a_direct_call_whose_answer_is_used_is_not_command(tmp_path):
     """The run method gives something back that the caller uses: not the textbook shape."""
     text = COMMANDS.replace(
@@ -138,6 +154,53 @@ def test_a_direct_call_whose_answer_is_used_is_not_command(tmp_path):
         "public function doSomethingImportant(): void { $this->onStart->execute(); }",
         "public function doSomethingImportant(): string { return $this->onStart->execute(); }")
     assert found(tmp_path, {'commands.php': text}) == []
+
+
+def test_a_shift_call_whose_answer_is_used_is_not_command(tmp_path):
+    """Taking jobs out one by one and using each answer asks them, it does not run commands."""
+    text = LOOP_COMMANDS.replace(
+        "public function runAll(): void { foreach ($this->queue as $job) { $job->execute(); } }",
+        "public function runAll(): array { $answers = []; while ($job = array_shift($this->queue)) { $answers[] = $job->execute(); } return $answers; }")
+    assert found(tmp_path, {'queue.php': text}) == []
+
+
+def test_a_getter_loop_whose_answer_is_used_is_not_command(tmp_path):
+    """A walk over a getter's list is no invocation when the run answer decides something."""
+    text = '''<?php
+namespace App;
+
+interface Job {
+    public function execute(): void;
+}
+
+class SendJob implements Job {
+    public function __construct(private string $address) {}
+    public function execute(): void {}
+}
+
+class LogJob implements Job {
+    public function __construct(private string $message) {}
+    public function execute(): void {}
+}
+
+class Queue {
+    /** @var Job[] */
+    private array $queue = [];
+    public function push(Job $job): void { $this->queue[] = $job; }
+    /** @return Job[] */
+    public function all(): array { return $this->queue; }
+}
+
+class Invoker {
+    public function __construct(private Queue $queue) {}
+    public function runAll(): array {
+        $answers = [];
+        foreach ($this->queue->all() as $job) { $answers[] = $job->execute(); }
+        return $answers;
+    }
+}
+'''
+    assert found(tmp_path, {'getter.php': text}) == []
 
 
 def test_a_put_and_a_loop_in_the_same_method_is_not_command(tmp_path):

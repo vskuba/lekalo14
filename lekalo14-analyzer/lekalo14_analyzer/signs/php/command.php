@@ -140,7 +140,8 @@ class CommandSign
                     if ($call->name instanceof Node\Identifier && $call->var instanceof Node\Expr\Variable
                         && $call->var->name === $loop->valueVar->name) {
                         $keeps['loops'][] = ['method' => $methodName] + $shape
-                            + ['call' => $call->name->toString(), 'line' => $call->getStartLine()];
+                            + ['call' => $call->name->toString(), 'line' => $call->getStartLine(),
+                                'used' => !isset($bare[spl_object_id($call)])];
                     }
                 }
             }
@@ -153,7 +154,8 @@ class CommandSign
                     if ($call->name instanceof Node\Identifier && $call->var instanceof Node\Expr\Variable
                         && $call->var->name === $shifted) {
                         $keeps['shifts'][] = ['method' => $methodName, 'field' => $this->shiftedField($loop->cond, $signs, $copies),
-                            'call' => $call->name->toString(), 'line' => $call->getStartLine()];
+                            'call' => $call->name->toString(), 'line' => $call->getStartLine(),
+                            'used' => !isset($bare[spl_object_id($call)])];
                     }
                 }
             }
@@ -172,7 +174,8 @@ class CommandSign
                     if ($call->name instanceof Node\Identifier && $call->var instanceof Node\Expr\Variable
                         && $call->var->name === $assign->var->name && $call->getStartLine() > $assign->getStartLine()) {
                         $keeps['shifts'][] = ['method' => $methodName, 'field' => $field,
-                            'call' => $call->name->toString(), 'line' => $call->getStartLine()];
+                            'call' => $call->name->toString(), 'line' => $call->getStartLine(),
+                            'used' => !isset($bare[spl_object_id($call)])];
                     }
                 }
             }
@@ -275,13 +278,14 @@ class CommandSign
                     }
                     foreach ($keep['loops'] as $loop) {
                         if ($loop['kind'] === 'field' && $loop['field'] === $field && $loop['call'] === $run
-                            && $loop['method'] !== $put[0]) {
+                            && $loop['method'] !== $put[0] && !$loop['used']) {
                             $invokers[] = $owner;
                             $line = min($line, $loop['line']);
                         }
                     }
                     foreach ($keep['shifts'] as $shift) {
-                        if ($shift['field'] === $field && $shift['call'] === $run && $shift['method'] !== $put[0]) {
+                        if ($shift['field'] === $field && $shift['call'] === $run && $shift['method'] !== $put[0]
+                            && !$shift['used']) {
                             $invokers[] = $owner;
                             $line = min($line, $shift['line']);
                         }
@@ -296,7 +300,7 @@ class CommandSign
                     }
                 }
                 foreach ($keep['loops'] as $loop) {
-                    if ($loop['kind'] !== 'getter' || $loop['call'] !== $run) {
+                    if ($loop['kind'] !== 'getter' || $loop['call'] !== $run || $loop['used']) {
                         continue;
                     }
                     $keeperTypes = $this->classes[$owner]['fields'][$loop['receiver']] ?? null;
