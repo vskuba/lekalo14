@@ -86,6 +86,25 @@ test("a same-file part joins the circle before the pattern is named", () => {
   assert.ok(texts.every(t => !t.includes("3 of its 4 parts")), texts.join(" | "));
 });
 
+test("a part that another find has taken is not waited for", () => {
+  const data = dt(),
+    others = 6,
+    owners = [[3, [0]]];
+  // the last part of SHAPE belongs to COLOUR too, and stands there among many functions
+  for (let i = 0; i < others; i++) {
+    data.m.push([0, "other" + i, "Other " + i, [4 + i]]);
+    data.h.push([4 + i, 0, 5 + i, "x"]);
+    owners.push([4 + i, [1 + (i % 2)]]);
+  }
+  data.B = Buffer.concat([Buffer.from(data.B, "base64"), ...Array(others).fill(Buffer.from([10, 0, 0, 0, 0, 0, 0, 0]))]).toString("base64");
+  const colour = ["strategy", "COLOUR", "src/choose.js", 40, 3, owners, ["a", "b", "c"].map(x => [x, "src/shapes.js"])];
+  data.fg = [colour, ...data.fg];
+  const engine = new Function(fs.readFileSync(path.join(__dirname, "engine.js"), "utf8") + ";return engine")()(data);
+  const texts = engine(["collect"]).groupPatterns.flatMap(p => (p && p[2].includes("the table SHAPE") ? [p[2]] : []));
+  assert.equal(texts.length, 1, texts.join(" | "));
+  assert.ok(texts[0].includes("3 of its 4 parts are here"), texts[0]);
+});
+
 test("a found design pattern goes before a pattern of files, a described one before both", () => {
   const colours = lk => {
     const engine = new Function(fs.readFileSync(path.join(__dirname, "engine.js"), "utf8") + ";return engine")()({ ...dt(), ...lk });

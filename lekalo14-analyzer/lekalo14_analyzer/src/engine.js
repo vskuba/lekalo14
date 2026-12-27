@@ -409,6 +409,32 @@ function engine(DT) {
           for (const p of parts) if (!g.partFile.has(p)) g.partFile.set(p, file);
         }
       }
+      const parentGroup = new Map(),
+        sizes = new Uint32Array(nodeCount).fill(1, 0, methodCount);
+      merges.forEach(([x, y], j) => {
+        parentGroup.set(x, methodCount + j).set(y, methodCount + j);
+        sizes[methodCount + j] = sizes[x] + sizes[y];
+      });
+      // how many of its functions and which parts of a find every group holds
+      function heldBy(g) {
+        if (g.held) return g.held;
+        g.held = new Map();
+        for (const [i, own] of g.partsOf)
+          for (let u = i; u !== undefined; u = parentGroup.get(u)) {
+            if (!g.held.has(u)) g.held.set(u, { count: 0, parts: new Set() });
+            const at = g.held.get(u);
+            at.count++;
+            if (own.length < g.partCount || own.length == 1) for (const p of own) at.parts.add(p);
+          }
+        return g.held;
+      }
+      // a bigger group is still the pattern and holds more of its parts
+      function growsLater(g, node, partsHere) {
+        const held = heldBy(g);
+        for (let u = parentGroup.get(node); u !== undefined; u = parentGroup.get(u))
+          if (held.get(u).parts.size > partsHere && held.get(u).count >= patternRules.share * sizes[u]) return true;
+        return false;
+      }
       function bySigns(node) {
         for (const g of foundGroups) {
           const parts = new Set();
@@ -421,7 +447,8 @@ function engine(DT) {
             if (own.length < g.partCount || own.length == 1) for (const p of own) parts.add(p);
           }
           // a part in the same file as the others joins the circle: do not name the pattern
-          // until it is here, unless a bigger found group already claims it
+          // until it is here, unless a bigger found group already claims it or it never comes:
+          // where it comes the pattern may be lost among other functions
           const waiting = [...g.seenParts].some(p => {
             if (parts.has(p)) return false;
             const file = g.partFile.get(p);
@@ -429,7 +456,7 @@ function engine(DT) {
             return !foundGroups.some(h => h !== g && h.partCount > g.partCount && [...h.partsOf.values()].some(ps => ps.includes(p)));
           });
           if (
-            !waiting &&
+            (!waiting || !growsLater(g, node, parts.size)) &&
             parts.size >= Math.max(g.least, patternRules.share * g.seen) &&
             count >= patternRules.share * members[node].length
           )
