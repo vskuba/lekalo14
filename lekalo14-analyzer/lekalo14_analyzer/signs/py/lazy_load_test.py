@@ -96,9 +96,26 @@ def test_lazy_load_not_caller_cache_or_plain_data(tmp_path):
                     engine = Engine()
                     self._engines[alias] = engine
                 return engine
+
+            def begin(self):
+                if self._transaction is None:
+                    self._transaction = Engine()
+                    return self._transaction
+                else:
+                    raise ValueError('already begun')
+
+            def _do_get(self):
+                if self._other:
+                    raise AssertionError('checked out')
+                if not self._conn:
+                    self._conn = Engine()
+                self._taken = True
+                return self._conn
     '''
     found = lazy(tmp_path, source)
     assert all(one[1] != 'shop.Handler::__getitem__' for one in found)
     assert all(one[1] != 'shop.Handler::config' for one in found)
     assert all(one[1] != 'shop.Handler::nonempty' for one in found)
     assert all(one[1] != 'shop.Handler::by_alias' for one in found)
+    assert all(one[1] != 'shop.Handler::begin' for one in found)
+    assert all(one[1] != 'shop.Handler::_do_get' for one in found)

@@ -1,4 +1,5 @@
-"""Lazy Load: a method checks its own field, makes an object only when empty, keeps it there and returns it."""
+"""Lazy Load: a method checks its own field, makes an object only when empty, keeps it there and returns it;
+with a full field the method gives the same field, it never raises."""
 import ast
 
 from ...sign_groups import add
@@ -200,6 +201,9 @@ class Sign:
                                 and one.value.id == value.id:
                             gives = True
                     if not gives:
+                        continue
+                    # with a full field the method must give the same field back: no raise may depend on it
+                    if any(isinstance(one, ast.Raise) for one in nodes):
                         continue
                     made_kind = call_kind(value, resolver) if isinstance(value, ast.Call) else (
                         call_kind(local_calls.get(value.id), resolver) if isinstance(value, ast.Name)
