@@ -636,6 +636,7 @@ class Signs {
     this.singletons();
     this.iterators();
     this.strategies();
+    this.observers();
     this.composites();
     this.wrappers();
     this.visitors();
@@ -757,7 +758,7 @@ class Signs {
   scopeLabel(fn) {
     if (fn.id && fn.id.name) return fn.id.name;
     let node = fn, parent = fn.parent;
-    while (parent && parent.type === "CallExpression" && parent.callee === node) { node = parent; parent = parent.parent; } // an IIFE is named by what it is assigned to
+    while (parent && parent.type === "CallExpression" && (parent.callee === node || parent.arguments.includes(node))) { node = parent; parent = parent.parent; } // an IIFE or a wrapped callback is named by what it is assigned to
     if (parent) {
       if (parent.type === "VariableDeclarator" && parent.id && parent.id.type === "Identifier") return parent.id.name;
       if (parent.type === "AssignmentExpression") {
@@ -1011,6 +1012,293 @@ class Signs {
     }
   }
 
+
+  /** The full name of a function wherever it is written: module, class, enclosing functions, then its own label. */
+  functionName(fn, file) {
+    if (fn.type === "ClassMethod" || fn.type === "ClassPrivateMethod") {
+      let cur = fn.parent;
+      while (cur && cur.type !== "ClassDeclaration" && cur.type !== "ClassExpression") cur = cur.parent;
+      const key = propName(fn.key);
+      if (cur && cur.id && key) return moduleOf(file) + "." + cur.id.name + "." + key;
+    }
+    const chain = [];
+    let cur = fn.parent;
+    while (cur) {
+      if (isFunction(cur)) chain.unshift(this.scopeLabel(cur));
+      cur = cur.parent;
+    }
+    return moduleOf(file) + (chain.length ? "." + chain.join(".") : "") + "." + this.scopeLabel(fn);
+  }
+
+  /** Identifier names bound by a function's parameters. */
+  paramNames(fn) {
+    const out = new Set();
+    const collect = pat => {
+      if (!pat || typeof pat.type !== "string") return;
+      if (pat.type === "Identifier") out.add(pat.name);
+      else if (pat.type === "AssignmentPattern") collect(pat.left);
+      else if (pat.type === "RestElement") collect(pat.argument);
+      else if (pat.type === "ObjectPattern") for (const p of pat.properties || []) collect(p.value || p.key);
+      else if (pat.type === "ArrayPattern") for (const e of pat.elements || []) collect(e);
+      else if (pat.type === "TSParameterProperty") collect(pat.parameter);
+    };
+    for (const raw of fn.params || []) collect(raw);
+    return out;
+  }
+
+  /** Visit a function's own body, never going into a nested function. */
+  ownWalk(fn, see) {
+    if (!fn.body) return;
+    const visit = node => {
+      if (!isNode(node)) return;
+      if (node !== fn.body && isFunction(node)) return;
+      see(node);
+      for (const c of children(node)) visit(c);
+    };
+    visit(fn.body);
+  }
+
+  /** Visit a statement or body, never going into a nested function. */
+  traverseBody(root, see) {
+    const visit = node => {
+      if (!isNode(node)) return;
+      if (node !== root && isFunction(node)) return;
+      see(node);
+      for (const c of children(node)) visit(c);
+    };
+    visit(root);
+  }
+
+  /** Functions made in a function itself: declarations and variables holding a function. */
+  localFunctionNames(fn) {
+    const out = new Set();
+    this.ownWalk(fn, node => {
+      if (node.type === "FunctionDeclaration" && node.id) out.add(node.id.name);
+      else if (node.type === "VariableDeclarator" && node.id && node.id.type === "Identifier" && node.init && isFunction(node.init)) out.add(node.id.name);
+    });
+    return out;
+  }
+
+  /** The function a local name stands for in a function, or null. */
+  findLocalFunction(fn, name) {
+    let found = null;
+    this.ownWalk(fn, node => {
+      if (found) return;
+      if (node.type === "FunctionDeclaration" && node.id && node.id.name === name) found = node;
+      else if (node.type === "VariableDeclarator" && node.id && node.id.type === "Identifier" && node.id.name === name && node.init && isFunction(node.init)) found = node.init;
+    });
+    return found;
+  }
+
+  /** Aliases taken from a holder in a function and in the functions around it, innermost first. */
+  observerContext(fn) {
+    const aliases = new Map();
+    const chain = [fn];
+    let cur = fn.parent;
+    while (cur) {
+      if (isFunction(cur)) chain.push(cur);
+      cur = cur.parent;
+    }
+    for (const scopeFn of chain)
+      this.ownWalk(scopeFn, node => {
+        if (node.type === "VariableDeclarator" && node.id && node.id.type === "Identifier" && node.init && !aliases.has(node.id.name)) aliases.set(node.id.name, node.init);
+        else if (node.type === "AssignmentExpression" && node.operator === "=" && node.left && node.left.type === "Identifier" && !aliases.has(node.left.name))
+          aliases.set(node.left.name, node.right);
+      });
+    return { aliases, params: this.paramNames(fn), localFuncs: this.localFunctionNames(fn) };
+  }
+
+  /** The holder an expression goes through: the holder itself, an alias, .get(key), holder[key], Array.from(...) or [...x]. */
+  resolveHolderSource(node, holders, ctx, seen = new Set()) {
+    while (node && (node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" || node.type === "TSNonNullExpression" || node.type === "ParenthesizedExpression"))
+      node = node.expression;
+    if (!node) return null;
+    if (node.type === "Identifier") {
+      if (ctx.aliases.has(node.name) && !seen.has(node.name)) {
+        seen.add(node.name);
+        const through = this.resolveHolderSource(ctx.aliases.get(node.name), holders, ctx, seen);
+        if (through) return through;
+      }
+      if (ctx.params.has(node.name)) return null;
+      return holders.find(h => h.varName === node.name && !h.classInfo) || null;
+    }
+    if (isMember(node) && node.object.type === "ThisExpression" && !node.computed) {
+      const name = propName(node.property);
+      return holders.find(h => h.classInfo && h.varName === name) || null;
+    }
+    if (isMember(node) && node.computed) return this.resolveHolderSource(node.object, holders, ctx, seen);
+    if (isCall(node) && isMember(node.callee) && !node.callee.computed) {
+      const method = keyName(node.callee.property);
+      if (method === "get" || method === "values") return this.resolveHolderSource(node.callee.object, holders, ctx, seen);
+      if (method === "from" && node.callee.object.type === "Identifier" && node.callee.object.name === "Array" && node.arguments.length)
+        return this.resolveHolderSource(node.arguments[0], holders, ctx, seen);
+    }
+    if (node.type === "ArrayExpression") {
+      const spread = (node.elements || []).find(e => e && e.type === "SpreadElement");
+      if (spread) return this.resolveHolderSource(spread.argument, holders, ctx, seen);
+    }
+    return null;
+  }
+
+  isFunctionArg(node, ctx) {
+    if (isFunction(node)) return true;
+    if (node && node.type === "Identifier") return ctx.params.has(node.name) || ctx.localFuncs.has(node.name);
+    return false;
+  }
+
+  /** A function that puts a function of its own into the holder. */
+  isSubscribe(fn, holder, holders) {
+    const ctx = this.observerContext(fn);
+    let found = null;
+    this.ownWalk(fn, node => {
+      if (found || !isCall(node) || !isMember(node.callee) || node.callee.computed) return;
+      const method = keyName(node.callee.property);
+      if (method === "add" || method === "push") {
+        if (node.arguments.length >= 1 && this.resolveHolderSource(node.callee.object, holders, ctx) === holder && this.isFunctionArg(node.arguments[0], ctx)) found = node;
+      } else if (method === "set") {
+        if (node.arguments.length >= 2 && this.resolveHolderSource(node.callee.object, holders, ctx) === holder && this.isFunctionArg(node.arguments[1], ctx)) found = node;
+      }
+    });
+    return found;
+  }
+
+  /** A body that calls a loop variable for every element, without handing the result on or taking elements out. */
+  notifyBody(body, loopVar, holder, holders, ctx) {
+    let calls = false, chain = false, takesOut = false;
+    const isVarCall = callee => callee.type === "Identifier" && callee.name === loopVar
+      || isMember(callee) && !callee.computed && /^(apply|call)$/.test(keyName(callee.property) || "") && callee.object.type === "Identifier" && callee.object.name === loopVar;
+    this.traverseBody(body, node => {
+      if (isCall(node)) {
+        if (isVarCall(node.callee)) calls = true;
+        if (isMember(node.callee) && !node.callee.computed && /^(shift|pop|splice)$/.test(keyName(node.callee.property) || "") &&
+            this.resolveHolderSource(node.callee.object, holders, ctx) === holder) takesOut = true;
+      }
+      if (node.type === "AssignmentExpression" && node.right && isCall(node.right) && isVarCall(node.right.callee)) chain = true;
+    });
+    return calls && !chain && !takesOut;
+  }
+
+  /** A function that walks the holder and calls every element it keeps. */
+  isNotify(fn, holder, holders) {
+    const ctx = this.observerContext(fn);
+    let found = null;
+    this.ownWalk(fn, node => {
+      if (found) return;
+      if (node.type === "ForOfStatement") {
+        if (this.resolveHolderSource(node.right, holders, ctx) !== holder) return;
+        let loopVar = null;
+        if (node.left.type === "VariableDeclaration" && node.left.declarations.length === 1 && node.left.declarations[0].id.type === "Identifier")
+          loopVar = node.left.declarations[0].id.name;
+        else if (node.left.type === "Identifier") loopVar = node.left.name;
+        if (loopVar && this.notifyBody(node.body, loopVar, holder, holders, ctx)) found = node;
+        return;
+      }
+      if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "forEach" && node.arguments.length) {
+        if (this.resolveHolderSource(node.callee.object, holders, ctx) !== holder) return;
+        let callback = node.arguments[0];
+        if (!isFunction(callback) && callback.type === "Identifier") callback = this.findLocalFunction(fn, callback.name);
+        if (!callback || !isFunction(callback)) return;
+        const first = callback.params && callback.params[0];
+        if (!first || first.type !== "Identifier") return;
+        if (this.notifyBody(callback.body, first.name, holder, holders, ctx)) found = node;
+      }
+    });
+    return found;
+  }
+
+  /** A function that takes a function out of the holder, by delete, splice or a filter it writes back. */
+  isUnsubscribe(fn, holder, holders) {
+    const ctx = this.observerContext(fn);
+    let found = false;
+    this.ownWalk(fn, node => {
+      if (found) return;
+      if (isCall(node) && isMember(node.callee) && !node.callee.computed) {
+        const method = keyName(node.callee.property);
+        if ((method === "delete" || method === "splice") && this.resolveHolderSource(node.callee.object, holders, ctx) === holder) found = true;
+        return;
+      }
+      if (node.type === "AssignmentExpression" && node.right && isCall(node.right) && isMember(node.right.callee) && !node.right.callee.computed &&
+          keyName(node.right.callee.property) === "filter" && this.resolveHolderSource(node.right.callee.object, holders, ctx) === holder &&
+          this.resolveHolderSource(node.left, holders, ctx) === holder) found = true;
+    });
+    return found;
+  }
+
+  holderInScope(fn, holder) {
+    let cur = fn;
+    while (cur) {
+      if (cur === holder.scopeNode) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  /** Holders of functions: a Set, a Map, an empty array or an empty object, in module or function scope, and class fields. */
+  observers() {
+    for (const [file, tree] of this.asts) {
+      const holders = [];
+      const kindOf = init => {
+        if (!init) return null;
+        if (init.type === "NewExpression" && init.callee.type === "Identifier" && !init.arguments.length)
+          return init.callee.name === "Set" ? "set" : init.callee.name === "Map" ? "map" : null;
+        if (init.type === "ArrayExpression" && !init.elements.length) return "array";
+        if (init.type === "ObjectExpression" && !init.properties.length) return "object";
+        return null;
+      };
+      const stack = [];
+      const visit = node => {
+        if (!isNode(node)) return;
+        if (node.type === "Program" || isFunction(node)) {
+          stack.push(node);
+          for (const c of children(node)) visit(c);
+          stack.pop();
+          return;
+        }
+        if (node.type === "VariableDeclaration")
+          for (const v of node.declarations)
+            if (v.id && v.id.type === "Identifier" && kindOf(v.init))
+              holders.push({ name: this.qualifiedForScope(stack[stack.length - 1], v.id.name, file), varName: v.id.name, file, scopeNode: stack[stack.length - 1], kind: kindOf(v.init) });
+        for (const c of children(node)) visit(c);
+      };
+      visit(tree);
+      for (const info of this.classes.values()) {
+        if (info.file !== file) continue;
+        const seen = new Set();
+        const addField = (name, init) => {
+          if (!name || seen.has(name) || !kindOf(init)) return;
+          seen.add(name);
+          holders.push({ name: info.full + "." + name, varName: name, file, scopeNode: info.node, kind: kindOf(init), classInfo: info });
+        };
+        for (const [name, field] of info.fields) addField(name, field.value);
+        if (info.ctor && info.ctor.body)
+          walk(info.ctor.body, n => {
+            if (n.type === "AssignmentExpression" && n.operator === "=" && isMember(n.left) && !n.left.computed && n.left.object.type === "ThisExpression")
+              addField(propName(n.left.property), n.right);
+          });
+      }
+      if (!holders.length) continue;
+      const functions = [];
+      walk(tree, n => { if (isFunction(n)) functions.push(n); });
+      for (const holder of holders) {
+        const subscribes = [], notifies = [], unsubs = [];
+        for (const fn of functions) {
+          if (!this.holderInScope(fn, holder)) continue;
+          if (this.isSubscribe(fn, holder, holders)) subscribes.push(fn);
+          if (this.isNotify(fn, holder, holders)) notifies.push(fn);
+          if (this.isUnsubscribe(fn, holder, holders)) unsubs.push(fn);
+        }
+        if (!subscribes.length || !notifies.length || !subscribes.some(s => notifies.some(n => n !== s))) continue;
+        const owner = this.ownerOf(file);
+        if (!owner) continue;
+        const parts = [...new Set([...subscribes, ...notifies].map(fn => this.functionName(fn, file)))];
+        this.addGroup(owner, "observer", holder.name, file, lineOf(notifies[0]), parts);
+        if (unsubs.length) {
+          const group = owner.groups[owner.groups.length - 1];
+          if (group && group.kind === "observer" && group.name === holder.name) group.unsubscribe = true;
+        }
+      }
+    }
+  }
 
   /** The method names a class or interface itself has. */
   methodsOfType(name) {

@@ -145,7 +145,7 @@ PARTS={
     'builder': {'contract': 'Builder', 'shared': 'Builder', 'variant': 'ConcreteBuilder'},
     'adapter': {'contract': 'Target', 'variant': 'Adapter'},
     'command': {'contract': 'Command', 'shared': 'Command', 'variant': 'ConcreteCommand'},
-    'observer': {'contract': 'Observer', 'shared': 'Observer', 'variant': 'ConcreteObserver'},
+    'observer': {'choice': 'Subject', 'contract': 'Observer', 'shared': 'Observer', 'variant': 'ConcreteObserver'},
     'pipes_and_filters': {'chain': 'Pipe', 'contract': 'Filter', 'shared': 'Filter', 'variant': 'Filter'},
     'message_dispatcher': {'variant': 'Performer'},
 }
