@@ -89,7 +89,8 @@ class AdapterSign
             $adaptee = $objectFields[0];
             $kept = $fact['fields'][$adaptee];
             if ($kept['collection'] || $kept['type'] === null || isset($byName[$kept['type']])
-                || $this->excludedType($kept['type'])
+                || $this->typeIsCollection($kept['type'], $records, $byName)
+                || $this->excludedType($kept['type'], $records, $byName)
                 || !in_array(strtolower(ltrim($kept['type'], '\\')), $fact['imports'], true)) {
                 continue;
             }
@@ -267,7 +268,10 @@ class AdapterSign
             if ($call['field'] !== $field || isset($fact['chained'][spl_object_id($call['node'])])) {
                 continue; // the answer goes on into another call, not back to the caller
             }
-            $passed = !$fact['params'] || $this->callTakesParam($call['node'], $paramSet, $fact['locals']);
+            if (!$fact['params']) {
+                continue; // forwarding a call with no argument hands none of the method's parameters over
+            }
+            $passed = $this->callTakesParam($call['node'], $paramSet, $fact['locals']);
             if ($passed && $this->answerReturned($fact, $call['node'])) {
                 return $call['line'];
             }
@@ -443,7 +447,7 @@ class AdapterSign
             if ($this->plainType($base)) {
                 return ['kind' => 'plain', 'type' => $base, 'collection' => false];
             }
-            return ['kind' => 'object', 'type' => $base, 'collection' => $this->collectionType($base)];
+            return ['kind' => 'object', 'type' => $base, 'collection' => false];
         }
         return ['kind' => 'unknown', 'type' => null, 'collection' => false];
     }
@@ -520,7 +524,7 @@ class AdapterSign
     {
         if ($expr instanceof Node\Expr\New_ && $expr->class instanceof Node\Name) {
             $raw = $expr->class->toString();
-            return ['kind' => 'object', 'type' => $raw, 'collection' => $this->collectionType($raw)];
+            return ['kind' => 'object', 'type' => $raw, 'collection' => false];
         }
         if ($expr instanceof Node\Scalar || $expr instanceof Node\Expr\Array_
             || ($expr instanceof Node\Expr\ConstFetch && in_array(strtolower($expr->name->toString()),
@@ -586,8 +590,7 @@ class AdapterSign
             return ['kind' => 'object', 'type' => $type, 'collection' => false];
         }
         $full = str_contains($type, '\\') ? $type : $signs->fullName($type, $names, $space);
-        return ['kind' => 'object', 'type' => ltrim($full, '\\'),
-            'collection' => $this->collectionType($full)];
+        return ['kind' => 'object', 'type' => ltrim($full, '\\'), 'collection' => false];
     }
 
     private function plainType(?string $type): bool
@@ -600,23 +603,75 @@ class AdapterSign
             'resource', 'false', 'true', 'list'], true);
     }
 
-    private function collectionType(string $type): bool
+    /** Standard interfaces and classes that are collections, by their full names or hierarchy. */
+    private function typeIsCollection(string $type, array $records, array $byName): bool
     {
-        $short = strtolower(substr(strrchr('\\'.$type, '\\'), 1));
-        return str_contains($short, 'collection') || str_contains($short, 'iterator')
-            || in_array($short, ['splobjectstorage', 'splfixedarray', 'arrayobject', 'traversable', 'generator'], true);
-    }
-
-    /** A value the class only carries: a date, an error, an identifier, or a common service. */
-    private function excludedType(string $type): bool
-    {
-        $short = strtolower(substr(strrchr('\\'.$type, '\\'), 1));
-        if (preg_match('/^throwable$|exception(interface)?$|^(uuid|ulid)(interface|v\d)?$/', $short)) {
+        $low = strtolower(ltrim($type, '\\'));
+        if (in_array($low, ['traversable', 'iterator', 'iteratoraggregate', 'generator'], true)) {
             return true;
         }
-        return $this->collectionType($type) || str_contains($short, 'datetime') || str_contains($short, 'logger')
-            || str_contains($short, 'container') || in_array($short, ['carbon', 'carbonimmutable', 'dateperiod',
-                'dateinterval', 'carbonperiod'], true);
+        $parents = $this->ancestors($type, $records, $byName);
+        foreach ($parents as $parent) {
+            if (in_array(strtolower(ltrim($parent, '\\')),
+                ['traversable', 'iterator', 'iteratoraggregate', 'generator'], true)) {
+                return true;
+            }
+        }
+        return $this->isLibraryInstance($type, \Traversable::class);
+    }
+
+    /** A value the class only carries: a date, an error, a collection, or a PSR service. */
+    private function excludedType(string $type, array $records, array $byName): bool
+    {
+        $low = strtolower(ltrim($type, '\\'));
+        if (in_array($low, ['throwable', 'exception', 'error', 'datetimeinterface', 'datetime',
+            'datetimeimmutable', 'dateinterval', 'dateperiod', 'datetimezone',
+            'psr\\log\\loggerinterface', 'psr\\container\\containerinterface'], true)) {
+            return true;
+        }
+        foreach ($this->ancestors($type, $records, $byName) as $parent) {
+            $name = strtolower(ltrim($parent, '\\'));
+            if (in_array($name, ['throwable', 'exception', 'error', 'datetimeinterface',
+                'psr\\log\\loggerinterface', 'psr\\container\\containerinterface'], true)) {
+                return true;
+            }
+        }
+        return $this->typeIsCollection($type, $records, $byName)
+            || $this->isLibraryInstance($type, \Throwable::class)
+            || $this->isLibraryInstance($type, \DateTimeInterface::class);
+    }
+
+    /** Parent type names of a project class or interface, as recorded by the scan. */
+    private function ancestors(string $type, array $records, array $byName): array
+    {
+        $parents = [];
+        for ($queue = [$type], $seen = []; $queue;) {
+            $name = array_pop($queue);
+            if (isset($seen[$name])) {
+                continue;
+            }
+            $seen[$name] = true;
+            if (!isset($byName[$name])) {
+                continue;
+            }
+            $one = $records[$byName[$name]];
+            foreach ([...($one['ext'] ?? []), ...($one['impl'] ?? [])] as $parent) {
+                $parents[] = $parent;
+                $queue[] = $parent;
+            }
+        }
+        return $parents;
+    }
+
+    /** Whether an imported type is a standard library class that implements or extends a known type. */
+    private function isLibraryInstance(string $type, string $known): bool
+    {
+        $raw = ltrim($type, '\\');
+        $short = substr(strrchr('\\'.$raw, '\\'), 1);
+        if (str_contains($raw, '\\') && class_exists($raw, false) && is_a($raw, $known, true)) {
+            return true;
+        }
+        return class_exists($short, false) && is_a($short, $known, true);
     }
 
     private function ownField(Node $expr, PhpSigns $signs): ?string

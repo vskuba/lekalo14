@@ -130,13 +130,14 @@ class Busy implements Notifier {
 
 
 def test_a_date_logger_or_collection_is_not_the_kept_object(tmp_path):
-    """Dates, errors, identifiers, loggers, containers and collections are not the library object of the sign."""
+    """Standard dates, errors, collections and PSR services are not the library object of the sign."""
     for use, field, call in (
         ('use DateTimeImmutable;', 'DateTimeImmutable', 'format'),
-        ('use Library\\Logger;', 'Logger', 'info'),
+        ('use Psr\\Log\\LoggerInterface;', 'LoggerInterface', 'info'),
         ('use Throwable;', 'Throwable', 'getMessage'),
-        ('use Library\\UuidInterface;', 'UuidInterface', 'toString'),
-        ('use Library\\Container;', 'Container', 'get'),
+        ('use RuntimeException;', 'RuntimeException', 'getMessage'),
+        ('use Psr\\Container\\ContainerInterface;', 'ContainerInterface', 'get'),
+        ('use ArrayObject;', 'ArrayObject', 'count'),
     ):
         text = f'''<?php
 namespace App;
@@ -162,6 +163,47 @@ class Adapter implements Contract {
 }
 '''
     assert found(tmp_path / 'collection', {'adapter.php': collection}) == []
+
+
+def test_forwarding_a_same_name_method_without_parameters_is_not_adapter(tmp_path):
+    """A no-argument method that only forwards its own name to the kept object hands no parameter over."""
+    text = '''<?php
+namespace App;
+use Library\\Bytes;
+interface Contract { public function label(): string; }
+class Adapter implements Contract {
+    private Bytes $bytes;
+    public function __construct(Bytes $bytes) { $this->bytes = $bytes; }
+    public function label(): string { return $this->bytes->label(); }
+}
+'''
+    assert found(tmp_path, {'adapter.php': text}) == []
+
+
+def test_a_foreign_class_named_logger_or_collection_is_adapter(tmp_path):
+    """The kept class is judged by what it is, not by words in its name."""
+    logger = '''<?php
+namespace App;
+use Library\\Logger;
+interface Contract { public function log(string $message): void; }
+class Adapter implements Contract {
+    private Logger $logger;
+    public function __construct(Logger $logger) { $this->logger = $logger; }
+    public function log(string $message): void { $this->logger->info($message); }
+}
+'''
+    assert found(tmp_path / 'logger', {'adapter.php': logger}) == [('App.Contract', ['Adapter'], 8)]
+    collection = '''<?php
+namespace App;
+use Library\\Collection;
+interface Store { public function find(string $id): string; }
+class Adapter implements Store {
+    private Collection $items;
+    public function __construct(Collection $items) { $this->items = $items; }
+    public function find(string $id): string { return $this->items->find($id); }
+}
+'''
+    assert found(tmp_path / 'collection', {'adapter.php': collection}) == [('App.Store', ['Adapter'], 8)]
 
 
 def test_only_one_method_or_an_unused_answer_is_not_adapter(tmp_path):
