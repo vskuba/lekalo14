@@ -105,3 +105,28 @@ def test_factories_making_the_same_classes_are_not_abstract_factory(tmp_path):
         "    public function createProductA(): ProductA { return new ProductA2(); }\n    public function createProductB(): ProductB { return new ProductB2(); }",
         "    public function createProductA(): ProductA { return new ConcreteProductA(); }\n    public function createProductB(): ProductB { return new ConcreteProductB(); }")
     assert found(tmp_path, {'factory.php': text}) == []
+
+
+def test_two_methods_of_the_same_kind_are_not_abstract_factory(tmp_path):
+    """Two or more different kinds of object: both methods give ProductA here."""
+    text = '''<?php
+namespace App;
+interface ProductA {}
+interface Factory {
+    public function createProductA(): ProductA;
+    public function createProductB(): ProductA;
+}
+class A1 implements ProductA {}
+class A2 implements ProductA {}
+class A3 implements ProductA {}
+class A4 implements ProductA {}
+class FactoryOne implements Factory {
+    public function createProductA(): ProductA { return new A1(); }
+    public function createProductB(): ProductA { return new A2(); }
+}
+class FactoryTwo implements Factory {
+    public function createProductA(): ProductA { return new A3(); }
+    public function createProductB(): ProductA { return new A4(); }
+}
+'''
+    assert found(tmp_path, {'factory.php': text}) == []

@@ -114,3 +114,23 @@ class Gateway {
 }
 '''
     assert found(tmp_path, {'gateway.php': text}) == []
+
+
+def test_a_keyed_branch_elsewhere_makes_it_a_cache(tmp_path):
+    """A method that also takes a key from the caller is a cache, even in its plain branch."""
+    text = '''<?php
+namespace App;
+class Client {}
+class Gateway {
+    private ?Client $default = null;
+    /** @var array<string, Client> */
+    private array $clients = [];
+    public function getClient(?string $name = null): Client {
+        if ($name === null) {
+            return $this->default ??= new Client();
+        }
+        return $this->clients[$name] ??= new Client();
+    }
+}
+'''
+    assert found(tmp_path, {'gateway.php': text}) == []

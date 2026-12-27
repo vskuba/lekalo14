@@ -138,3 +138,23 @@ def test_a_direct_call_whose_answer_is_used_is_not_command(tmp_path):
         "public function doSomethingImportant(): void { $this->onStart->execute(); }",
         "public function doSomethingImportant(): string { return $this->onStart->execute(); }")
     assert found(tmp_path, {'commands.php': text}) == []
+
+
+def test_a_put_and_a_loop_in_the_same_method_is_not_command(tmp_path):
+    """The run happens in another method than the one that put the objects there."""
+    text = LOOP_COMMANDS.replace(
+        "public function runAll(): void { foreach ($this->queue as $job) { $job->execute(); } }",
+        "public function enqueueAndRun(Job $job): void { $this->queue[] = $job; foreach ($this->queue as $job) { $job->execute(); } }")
+    assert found(tmp_path, {'queue.php': text}) == []
+
+
+def test_a_run_method_with_a_parameter_is_not_command(tmp_path):
+    """The textbook shape needs a run method that takes no parameters."""
+    text = COMMANDS.replace(
+        "    public function execute(): void;\n}",
+        "    public function execute(string $reason): void;\n}").replace(
+        "    public function execute(): void {}",
+        "    public function execute(string $reason): void {}").replace(
+        "public function doSomethingImportant(): void { $this->onStart->execute(); }",
+        "public function doSomethingImportant(): void { $this->onStart->execute('now'); }")
+    assert found(tmp_path, {'commands.php': text}) == []
