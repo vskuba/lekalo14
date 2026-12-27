@@ -245,3 +245,143 @@ test("Made of does not draw a second line when it repeats the title", () => {
   assert.ok(madeOf >= 0, "Made of is in analyzer.js");
   assert.ok(source.indexOf('z.d === z.t', madeOf) > madeOf, "the description is drawn only when it differs from the title");
 });
+
+function partOfFindWith(context) {
+  const start = source.indexOf("function partOfFind(n)"),
+    end = source.indexOf("\n  // the circle that carries the find's name", start);
+  assert.ok(start >= 0 && end > start, "partOfFind is in analyzer.js");
+  const names = Object.keys(context),
+    code = source.slice(start, end);
+  return new Function(...names, `return (${code})`)(...names.map(name => context[name]));
+}
+
+function partContext(overrides = {}) {
+  const node = 12,
+    parentOf = [];
+  parentOf[node] = -1;
+  const weight = [];
+  weight[node] = 4;
+  return {
+    node,
+    patternOfNode: () => null,
+    isDescribed: () => false,
+    hasPattern: () => false,
+    parentOf,
+    actionsIn: () => [0, 1, 2, 3],
+    model: { actions: [[0], [1], [2], [3]] },
+    weight,
+    DT: { pj: { share: 0.7 } },
+    foundFlat: [],
+    ...overrides,
+  };
+}
+
+test("a nameless circle in the methods of one find is part of that find", () => {
+  const entry = {
+    sign: ["provider", "PageContext", "src/x.jsx", 1, 3, [], []],
+    methodPositions: new Set([0, 1, 2]),
+    partsAt: new Map([
+      [0, [0, 1, 2]],
+      [1, [1]],
+      [2, [2]],
+    ]),
+  };
+  const partOfFind = partOfFindWith(partContext({ foundFlat: [entry] })),
+    result = partOfFind(12);
+  assert.equal(result.entry, entry, "the find of the circle comes back");
+  assert.equal(result.parts, 2, "a method that carries all parts proves no choice");
+});
+
+test("logic of two finds stays without a pattern", () => {
+  const one = { sign: ["provider", "A", "a.jsx", 1, 1, [], []], methodPositions: new Set([0, 1, 2]), partsAt: new Map() },
+    two = { sign: ["provider", "B", "b.jsx", 1, 1, [], []], methodPositions: new Set([0, 1, 2]), partsAt: new Map() };
+  const partOfFind = partOfFindWith(partContext({ foundFlat: [one, two] })),
+    result = partOfFind(12);
+  assert.equal(result, null, "two finds give no answer");
+  const box = source.indexOf("function patternBox");
+  assert.ok(source.indexOf("if (part) return partBox(part);", box) > box, "the old box follows when there is no part");
+  assert.ok(source.indexOf("analyzerText.noPatternYet", box) > box, "No pattern yet stays");
+});
+
+test("a circle inside a described pattern keeps its box", () => {
+  const entry = { sign: ["provider", "A", "a.jsx", 1, 1, [], []], methodPositions: new Set([0, 1, 2]), partsAt: new Map() };
+  const inside = partContext({
+      parentOf: (() => {
+        const parentOf = [];
+        parentOf[12] = 20;
+        parentOf[20] = -1;
+        return parentOf;
+      })(),
+      patternOfNode: n => (n == 20 ? [1, "provider", "described", "", [], "described", 0] : null),
+      hasPattern: n => n == 20,
+      isDescribed: n => n == 20,
+      foundFlat: [entry],
+    }),
+    own = partContext({
+      patternOfNode: () => [1, "provider", "described", "", [], "described", 0],
+      isDescribed: () => true,
+      foundFlat: [entry],
+    });
+  assert.equal(partOfFindWith(inside)(12), null, "a part inside a described pattern keeps its old box");
+  assert.equal(partOfFindWith(own)(12), null, "a described circle keeps its old box");
+});
+
+test("below the share of the circle stays without a pattern", () => {
+  const entry = { sign: ["provider", "A", "a.jsx", 1, 1, [], []], methodPositions: new Set([0, 1]), partsAt: new Map() };
+  const partOfFind = partOfFindWith(partContext({ foundFlat: [entry] })),
+    result = partOfFind(12);
+  assert.equal(result, null, "two of four actions are below the share");
+  const box = source.indexOf("function patternBox");
+  assert.ok(source.indexOf("if (!pattern)", box) > box, "the old No pattern yet branch stays");
+  assert.ok(source.indexOf("analyzerText.noPatternYet", box) > box, "No pattern yet stays");
+});
+
+test("the part box is green, names the find and has the whole pattern button", () => {
+  const box = source.indexOf("function partBox");
+  assert.ok(source.indexOf("analyzerText.notDescribed", box) > box, "the box says the analyzer found it");
+  assert.ok(source.indexOf("analyzerText.partOf", box) > box, "the box says Part of");
+  assert.ok(source.indexOf("googleLink(patternName(entry.kind))", box) > box, "the pattern name is a link as today");
+  assert.ok(source.indexOf("model.patternDescriptions[entry.kind]", box) > box, "the description of the find stands");
+  assert.ok(source.indexOf("analyzerText.partHere", box) > box, "the parts of the find are counted");
+  assert.ok(source.indexOf("namedCircle(entry) >= 0", box) > box, "no named circle: no button");
+  assert.ok(source.indexOf("data-find-open", box) > box, "the button is a real button");
+  assert.ok(source.indexOf("analyzerText.showWholePattern", box) > box, "the button says Show the whole pattern");
+});
+
+test("the whole pattern button opens the biggest named circle through the Found list path", () => {
+  const handler = source.indexOf('element("a").addEventListener', 0),
+    open = source.indexOf("function openFound", 0);
+  assert.ok(source.indexOf('closest("[data-find-open]")', handler) > handler, "the box button is handled");
+  assert.ok(source.indexOf("openFound(entry)", handler) > handler, "the box button uses the shared opening");
+  assert.ok(source.indexOf("openFindCircle(entry);", open) > open, "the slider moves to the named circle");
+  assert.ok(source.indexOf("markFind(entry);", open) > open, "the find is marked");
+  assert.ok(source.indexOf("aria-pressed", open) > open, "the row of the list becomes pressed");
+  assert.equal(source.split("openFindCircle(entry);").length, 2, "one opening path");
+});
+
+test("a part with no named circle has no switch and takes roles from the find's parts", () => {
+  const proposed = source.indexOf("function proposedFiles", 0),
+    roles = source.indexOf("function rolesToday", 0),
+    files = source.indexOf("function filesBox", 0);
+  assert.ok(source.indexOf("return named >= 0 ? proposedFiles(named) : null;", proposed) > proposed, "no named circle: no proposed files");
+  assert.ok(source.indexOf("foundFiles(part.entry.sign)", roles) > roles, "roles come from the find's own parts");
+  assert.ok(source.indexOf("if (!rows && !blocks)", files) > files, "without rows or blocks no switch is drawn");
+});
+
+test("roles stand beside the files of a part", () => {
+  const files = source.indexOf("function filesBox", 0),
+    foundFiles = source.indexOf("function foundFiles", 0),
+    roles = source.indexOf("function rolesToday", 0),
+    tree = source.indexOf("function fileTree", 0);
+  assert.ok(source.indexOf("fileTree(found, rolesToday(n, found))", files) > files, "the files tree asks for the roles");
+  assert.ok(source.indexOf("roleMark([...places.keys()])", tree) > tree, "the role stands beside the file");
+  assert.ok(source.indexOf("sign[6]", foundFiles) > foundFiles, "the parts of the find are read");
+  assert.ok(source.indexOf("roleMap.set(path, words[row.role])", foundFiles) > foundFiles, "the role dictionary gives the word");
+  assert.ok(source.indexOf("foundFiles(part.entry.sign)", roles) > roles, "a part without a named circle takes the roles of its find");
+});
+
+test("the part box words are entries of analyzerText", () => {
+  assert.ok(source.includes('partOf: "Part of "'), "Part of is a word of analyzerText");
+  assert.ok(source.includes("partHere:"), "the parts line is a word of analyzerText");
+  assert.ok(source.includes('showWholePattern: "Show the whole pattern"'), "Show the whole pattern is a word of analyzerText");
+});
