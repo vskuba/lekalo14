@@ -1348,7 +1348,7 @@ function analyzer(root, DT, options) {
           `<h3>${analyzerText.madeOf}</h3><ul>${partsOf(node)
             .map(q => {
               const z = nodeInfo(q);
-              return `<li><button data-n="${q}"><b>${escapeHtml(z.t)}</b> <span class="mid">${formatNumber(weight[q])}</span><br><span class="mid">${escapeHtml(z.d)}</span></button></li>`;
+              return `<li><button data-n="${q}"><b>${escapeHtml(z.t)}</b> <span class="mid">${formatNumber(weight[q])}</span>${z.d === z.t ? "" : `<br><span class="mid">${escapeHtml(z.d)}</span>`}</button></li>`;
             })
             .join("")}</ul>`,
         ) +

@@ -46,3 +46,9 @@ test("the file that makes the choice stands in the Files list once, with its rol
   assert.ok(at("words[choice.role]", roles) > roles, "the role comes from the same dictionary");
   assert.ok(at("!roles.has(choice.place)", roles) > roles, "the first role of the file stays");
 });
+
+test("Made of does not draw a second line when it repeats the title", () => {
+  const madeOf = source.indexOf('analyzerText.madeOf');
+  assert.ok(madeOf >= 0, "Made of is in analyzer.js");
+  assert.ok(source.indexOf('z.d === z.t', madeOf) > madeOf, "the description is drawn only when it differs from the title");
+});
