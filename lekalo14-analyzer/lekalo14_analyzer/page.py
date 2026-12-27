@@ -151,8 +151,8 @@ def _reader_command(language, root, facts, folders):
                 str(root), str(facts), *folders]
     if kind == 'go':
         folder = PACKAGE_DIR / 'golang'
-        return ['go', 'run', str(folder / 'scan_go.go'), str(folder / 'signs_go.go'),
-                str(root), str(facts), *folders]
+        sources = sorted(str(one) for one in folder.glob('*.go') if not one.name.endswith('_test.go'))
+        return ['go', 'run', *sources, str(root), str(facts), *folders]
     if kind == 'module':
         return [*PYTHON, '-m', reader['module'], str(root), str(facts), *folders]
     return [*PYTHON, '-m', 'lekalo14_analyzer.trees.scan_tree', language,

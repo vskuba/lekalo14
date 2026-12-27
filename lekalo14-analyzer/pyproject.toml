@@ -44,7 +44,9 @@ lekalo14-analyzer = "lekalo14_analyzer.__main__:main"
 packages = [
     "lekalo14_analyzer",
     "lekalo14_analyzer.signs",
+    "lekalo14_analyzer.signs.classes",
     "lekalo14_analyzer.signs.py",
+    "lekalo14_analyzer.signs.rust",
     "lekalo14_analyzer.steps",
     "lekalo14_analyzer.trees",
     "lekalo14_analyzer.trees.languages",
@@ -56,6 +58,7 @@ lekalo14_analyzer = [
     "patterns.json",
     "scan.php",
     "signs_php.php",
+    "signs/js/*.js",
     "signs/php/*.php",
     "src/engine.js",
     "src/analyzer.js",
@@ -71,5 +74,6 @@ lekalo14_analyzer = [
     "js/vendor/babel-parser/package.json",
     "golang/scan_go.go",
     "golang/signs_go.go",
+    "golang/sign_*.go",
     "golang/go.mod",
 ]

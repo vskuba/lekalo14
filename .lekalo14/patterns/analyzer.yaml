@@ -72,16 +72,25 @@ signs:
 
 sign:
   description: How one design pattern looks in one language, a file for a pattern
-  files: "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/{pattern}.*"
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/{pattern}.*"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/sign_{pattern}.go"
   except:
     - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/__init__.py"
     - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/*_test.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/sign_*_test.go"
 
 sign_test:
   description: Proves a sign on small sources, what it finds and what it must not find
   files: "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/{pattern}_test.py"
   anywhere:
     contain: ["def test_*"]
+
+sign_go_test:
+  description: Proves a sign of Go on small sources, Go keeps a test beside its source
+  files: "lekalo14-analyzer/lekalo14_analyzer/golang/sign_{pattern}_test.go"
+  anywhere:
+    contain: ["func Test*"]
 
 sign_package:
   description: The folder of the signs, it names no pattern
