@@ -15,7 +15,7 @@ class NullObjectSign {
       for (const entry of info.methods.values()) {
         if (entry.static || !entry.node || !entry.node.body || entry.node.body.type !== "BlockStatement") continue;
         const neutral = this.neutral(entry.node, signs, file);
-        if (neutral !== null) methods.set(entry.name, { neutral, line: lineOf(entry.node) });
+        methods.set(entry.name, { neutral, line: lineOf(entry.node) });
       }
       this.classes.set(info.full, {
         file, parents: [...(info.ext || []), ...(info.impl || [])], methods,
@@ -24,6 +24,29 @@ class NullObjectSign {
   }
 
   join(signs) {
+    // plain JavaScript has no contract to write down: the shape is the shared method name
+    const shapes = new Map();
+    for (const [full, fact] of this.classes) {
+      if (!fact.methods.size || fact.parents.length) continue; // a contract already names the shape
+      for (const [name, one] of fact.methods) {
+        if (!one.neutral) continue;
+        if (!shapes.has(name)) shapes.set(name, []);
+        shapes.get(name).push(full);
+      }
+    }
+    for (const [run, owners] of shapes) {
+      if (!owners.length) continue;
+      const work = [...this.classes.entries()].some(([other, fact]) => !owners.includes(other) && fact.methods.has(run) && fact.methods.get(run).neutral !== true);
+      if (!work) continue;
+      for (const full of owners) {
+        const fact = this.classes.get(full);
+        const other = [...this.classes.entries()].some(([o, fact]) => o !== full && fact.methods.has(run) && fact.methods.get(run).neutral !== true);
+        if (!other) continue;
+        const ownerRecord = signs.byName.get(full);
+        if (ownerRecord) signs.addGroup(ownerRecord, "null_object", run, fact.file, Math.min(...[...fact.methods.values()].filter(m => m.neutral).map(m => m.line)), [full]);
+        break;
+      }
+    }
     for (const [full, fact] of this.classes) {
       if (!fact.methods.size || /[/\\](tests?|specs?)[/\\]/i.test(fact.file) || /\.(spec|test)\.(ts|js|mjs|cjs)$/i.test(fact.file)) continue;
       for (const parent of fact.parents) {
