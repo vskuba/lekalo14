@@ -39,6 +39,70 @@ def ignored(call, parents):
     return isinstance(parent, ast.Expr) and parent.value is node
 
 
+def answer_names(expr):
+    return {one.id for one in ast.walk(expr) if isinstance(one, ast.Name)}
+
+
+def answer_expressions(method):
+    """The expressions the method returns or yields, and the ones that feed them (changed in form or not)."""
+    roots = []
+    needed = set()
+    for one in nodes_of(method.body):
+        if isinstance(one, (ast.Return, ast.Yield, ast.YieldFrom)) and one.value is not None:
+            roots.append(one.value)
+            needed |= answer_names(one.value)
+    changed = True
+    while changed:
+        changed = False
+        for one in nodes_of(method.body):
+            if isinstance(one, ast.Assign):
+                targets, value = one.targets, one.value
+            elif isinstance(one, ast.AnnAssign):
+                targets, value = [one.target], one.value
+            else:
+                continue
+            if value is None or any(value is root for root in roots):
+                continue
+            if any(isinstance(target, ast.Name) and target.id in needed for target in targets):
+                roots.append(value)
+                needed |= answer_names(value)
+                changed = True
+        for one in nodes_of(method.body):
+            if not isinstance(one, (ast.For, ast.AsyncFor)):
+                continue
+            target = one.target
+            names = {target.id} if isinstance(target, ast.Name) else \
+                {part.id for part in target.elts if isinstance(part, ast.Name)} \
+                if isinstance(target, (ast.Tuple, ast.List)) else set()
+            if names & needed and not any(one.iter is root for root in roots):
+                roots.append(one.iter)
+                needed |= answer_names(one.iter)
+                changed = True
+    return roots
+
+
+def in_answer(call, roots):
+    return any(one is call for root in roots for one in ast.walk(root))
+
+
+def whole_work(method, call, parents):
+    """The call is the only work of the method: what the kept object does is the whole method."""
+    node = call
+    while isinstance(parents.get(node), ast.Await) and parents[node].value is node:
+        node = parents[node]
+    stmt = parents.get(node)
+    if not (isinstance(stmt, ast.Expr) and stmt.value is node):
+        return False
+    for one in method.body:
+        if one is stmt or isinstance(one, ast.Pass):
+            continue
+        if isinstance(one, ast.Expr) and isinstance(one.value, ast.Constant) \
+                and isinstance(one.value.value, str):
+            continue  # a docstring
+        return False
+    return True
+
+
 def alias_fields(nodes, fields):
     found = {}
     for one in nodes:
@@ -188,12 +252,18 @@ class Sign:
             for method in methods:
                 nodes, parents = collect(method)
                 aliases = alias_fields(nodes, names)
+                roots = answer_expressions(method)
                 for one in nodes:
                     if not isinstance(one, ast.Call):
                         continue
                     field = call_field(one, names, aliases)
-                    if field is None or ignored(one, parents):
+                    if field is None:
                         continue
+                    if ignored(one, parents):
+                        if not whole_work(method, one, parents):
+                            continue  # a helper inside own calculation, not the whole work of the method
+                    elif not in_answer(one, roots):
+                        continue  # the kept object is a helper here; its answer is not the method's answer
                     found.setdefault(method.name, {}).setdefault(field, []).append(one.lineno)
             if found:
                 self.delegations[full] = found

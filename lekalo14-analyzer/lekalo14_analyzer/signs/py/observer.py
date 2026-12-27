@@ -158,6 +158,45 @@ def calls_of(body, target):
     return found
 
 
+def refers_to_element(expr, name, derived):
+    """Whether an expression reads the loop element itself, or a local made from it."""
+    for one in ast.walk(expr):
+        if isinstance(one, ast.Name) and (one.id == name or one.id in derived):
+            return True
+    return False
+
+
+def element_derived(body, name):
+    """Locals of a loop body whose value is computed from the element itself."""
+    derived = set()
+    changed = True
+    while changed:
+        changed = False
+        for one in nodes_of(body):
+            if isinstance(one, ast.Assign):
+                targets, value = one.targets, one.value
+            elif isinstance(one, ast.AnnAssign):
+                targets, value = [one.target], one.value
+            else:
+                continue
+            if value is None or not refers_to_element(value, name, derived):
+                continue
+            for target in targets:
+                names = [target] if isinstance(target, ast.Name) else \
+                    list(target.elts) if isinstance(target, (ast.Tuple, ast.List)) else []
+                for one_name in names:
+                    if isinstance(one_name, ast.Name) and one_name.id not in derived:
+                        derived.add(one_name.id)
+                        changed = True
+    return derived
+
+
+def made_from_element(call, name, derived):
+    """Whether what the call says is computed from the element it is told to."""
+    given = list(call.args) + [one.value for one in call.keywords]
+    return any(refers_to_element(one, name, derived) for one in given)
+
+
 def inner_list_loops(body, listvar):
     """Loops in a body that walk a list kept as the value of a map entry."""
     found = []
@@ -397,9 +436,12 @@ class Sign:
                     for body, name in targets:
                         if stops_early(body):
                             continue
+                        derived = element_derived(body, name)
                         for call, method_name in calls_of(body, name):
                             if not call.args and not call.keywords and method_name is not None:
                                 continue  # a bare method call on each kept thing is a worker, not a notification
+                            if made_from_element(call, name, derived):
+                                continue  # each is told news computed from itself: layout or a query, not an observer
                             self.found.append((full, rel, call.lineno, item_type, method_name, method.name))
 
     def join(self, records, types):

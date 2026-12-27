@@ -398,3 +398,42 @@ def test_observer_put_through_a_helper_of_the_module(tmp_path):
     assert observers(tmp_path, source) == [
         ('observer', 'shop.Manager', ['shop.Manager']),
     ]
+
+
+def test_observer_element_told_news_computed_from_itself(tmp_path):
+    source = '''
+        from typing import Protocol
+
+        class Widget(Protocol):
+            def bbox(self): ...
+            def move(self, x, y): ...
+
+        class Align:
+            def __init__(self):
+                self.children = []
+
+            def add(self, child):
+                self.children.append(child)
+
+            def align(self, top, bot):
+                return (top + bot) / 2
+
+            def update(self, child):
+                top, bot = child.bbox()
+                y = self.align(top, bot)
+                for item in self.children:
+                    x1, y1, x2, y2 = item.bbox()
+                    item.move(0, y - self.align(y1, y2))
+
+        class Inline:
+            def __init__(self):
+                self.children = []
+
+            def add(self, child):
+                self.children.append(child)
+
+            def update(self):
+                for item in self.children:
+                    item.move(item.bbox()[0], 0)
+    '''
+    assert observers(tmp_path, source) == []

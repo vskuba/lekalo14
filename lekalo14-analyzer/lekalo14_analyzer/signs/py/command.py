@@ -195,6 +195,8 @@ def run_names(parent_methods):
     abstract = [one.name for one in abstract_methods(parent_methods) if not one.name.startswith('_')]
     names = abstract if len(abstract) == 1 else []
     for method in parent_methods:
+        if method.name.startswith('__') and method.name.endswith('__'):
+            continue  # a protocol method on self is no invoker of commands
         for one in nodes_of(method.body):
             if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute) \
                     and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' \

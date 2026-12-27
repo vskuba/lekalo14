@@ -505,3 +505,40 @@ def test_command_a_hook_called_on_self_is_the_run_method(tmp_path):
     assert commands(tmp_path, source) == [
         ('command', 'shop.Command', ['shop.Command', 'shop.First', 'shop.Invoker', 'shop.Second']),
     ]
+
+
+def test_command_a_protocol_method_calling_self_is_no_invoker(tmp_path):
+    source = '''
+        class Closing:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, type, value, traceback):
+                self.close()
+
+        class Channel(Closing):
+            def __init__(self, sock):
+                self.sock = sock
+
+            def close(self):
+                self.sock.close()
+
+        class Client(Closing):
+            def __init__(self, sock):
+                self.sock = sock
+
+            def close(self):
+                self.sock.close()
+
+        class Server:
+            def __init__(self):
+                self.handles = []
+
+            def add(self, handle):
+                self.handles.append(handle)
+
+            def finish(self):
+                for handle in self.handles:
+                    handle.close()
+    '''
+    assert commands(tmp_path, source) == []

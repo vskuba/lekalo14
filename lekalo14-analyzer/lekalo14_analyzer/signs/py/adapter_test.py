@@ -216,8 +216,10 @@ def test_adapter_half_and_bare_or_helper_only(tmp_path):
                     return self.client.send(value)
         ''',
     }
+    # A call that is the whole work of the method delegates: BareCalls hands send and recv over whole.
     # OneDelegated and OneOfThree each write three interface methods and delegate one, less than half.
-    assert adapters(tmp_path, files) == []
+    assert adapters(tmp_path, files) == [
+        ('adapter', 'app.adapters.Port', ['app.adapters.BareCalls'])]
 
 
 def test_adapter_not_second_foreign_or_plain_things(tmp_path):
@@ -614,3 +616,89 @@ def test_adapter_a_typeshed_callable_stub_is_no_object_of_a_library(tmp_path):
         ''',
     }
     assert adapters(tmp_path, files) == []
+
+
+def test_adapter_kept_object_is_helper_inside_own_calculation(tmp_path):
+    files = {
+        'lib.py': LIB,
+        'app/adapters.py': '''
+            from typing import Protocol
+            from lib import Client
+
+            class Port(Protocol):
+                def sample(self, values): ...
+                def classify(self, value): ...
+
+            class KMeans(Port):
+                def __init__(self, rng: Client):
+                    self._rng = rng
+                    self._means = []
+
+                def sample(self, values):
+                    self._means = self._rng.send(values)
+                    return len(self._means)
+
+                def classify(self, value):
+                    self._last = self._rng.recv()
+                    return 'ok'
+        ''',
+    }
+    assert adapters(tmp_path, files) == []
+
+
+def test_adapter_answer_changed_in_locals(tmp_path):
+    files = {
+        'lib.py': LIB,
+        'app/adapters.py': '''
+            from typing import Protocol
+            from lib import Client
+
+            class Port(Protocol):
+                def send(self, value): ...
+                def recv(self): ...
+
+            class Wrapped(Port):
+                def __init__(self, client: Client):
+                    self.client = client
+
+                def send(self, value):
+                    result = self.client.send(value)
+                    return {'value': result}
+
+                def recv(self):
+                    data = self.client.recv()
+                    return str(data)
+        ''',
+    }
+    assert adapters(tmp_path, files) == [
+        ('adapter', 'app.adapters.Port', ['app.adapters.Wrapped'])]
+
+
+def test_adapter_answer_yielded_from_loop(tmp_path):
+    files = {
+        'lib.py': LIB,
+        'app/adapters.py': '''
+            from typing import Protocol
+            from lib import Client
+
+            class Port(Protocol):
+                def send(self, values): ...
+                def recv(self): ...
+
+            class Streamed(Port):
+                def __init__(self, client: Client):
+                    self.client = client
+
+                def send(self, values):
+                    records = self.client.send(values)
+                    for record in records:
+                        yield record
+
+                def recv(self):
+                    records = self.client.recv()
+                    for record in records:
+                        yield record
+        ''',
+    }
+    assert adapters(tmp_path, files) == [
+        ('adapter', 'app.adapters.Port', ['app.adapters.Streamed'])]
