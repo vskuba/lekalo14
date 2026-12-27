@@ -1757,6 +1757,9 @@ function analyzer(root, DT, options) {
   function partOfFind(n) {
     const q = patternOfNode(n);
     if ((q && q[1]) || isDescribed(n)) return null;
+    // the circle is green only when that colour wins over the others
+    const top = [3, 4, 0, 1, 2].reduce((best, i) => (statusCounts[i][n] > statusCounts[best][n] ? i : best));
+    if (top != 0) return null;
     let u = parentOf[n];
     while (u >= 0 && !hasPattern(u)) u = parentOf[u];
     if (u >= 0 && isDescribed(u)) return null;

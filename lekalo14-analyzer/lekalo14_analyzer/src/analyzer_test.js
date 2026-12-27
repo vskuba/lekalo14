@@ -261,6 +261,8 @@ function partContext(overrides = {}) {
   parentOf[node] = -1;
   const weight = [];
   weight[node] = 4;
+  const statusCounts = [0, 1, 2, 3, 4].map(() => Array(node + 1).fill(0));
+  statusCounts[0][node] = weight[node];
   return {
     node,
     patternOfNode: () => null,
@@ -270,6 +272,7 @@ function partContext(overrides = {}) {
     actionsIn: () => [0, 1, 2, 3],
     model: { actions: [[0], [1], [2], [3]] },
     weight,
+    statusCounts,
     DT: { pj: { share: 0.7 } },
     foundFlat: [],
     ...overrides,
@@ -290,6 +293,14 @@ test("a nameless circle in the methods of one find is part of that find", () => 
     result = partOfFind(12);
   assert.equal(result.entry, entry, "the find of the circle comes back");
   assert.equal(result.parts, 2, "a method that carries all parts proves no choice");
+});
+
+test("a red circle of one find keeps its old box", () => {
+  const entry = { sign: ["provider", "A", "a.jsx", 1, 1, [], []], methodPositions: new Set([0, 1, 2]), partsAt: new Map() },
+    statusCounts = [0, 1, 2, 3, 4].map(() => Array(13).fill(0));
+  statusCounts[2][12] = 4;
+  const partOfFind = partOfFindWith(partContext({ foundFlat: [entry], statusCounts }));
+  assert.equal(partOfFind(12), null, "only a green circle gets the part box");
 });
 
 test("logic of two finds stays without a pattern", () => {
