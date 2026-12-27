@@ -19,16 +19,19 @@ class AbstractFactorySign
                 || ($class instanceof Node\Stmt\Class_ && $class->isAbstract());
             if ($isContract) {
                 $methods = [];
+                $every = true;
                 foreach ($class->getMethods() as $method) {
                     if (!$method->isAbstract() && ($method->stmts ?? []) !== []) {
                         continue; // interface methods have no body at all
                     }
                     $type = $this->returnClass($method);
-                    if ($type !== null) {
-                        $methods[$method->name->toString()] = $type;
+                    if ($type === null) {
+                        $every = false; // every contract method must make an object
+                        continue;
                     }
+                    $methods[$method->name->toString()] = $type;
                 }
-                if (count($methods) >= 2) {
+                if ($every && count($methods) >= 2 && count(array_unique($methods)) >= 2) {
                     $this->contracts[$name] = $methods;
                 }
                 continue;
@@ -119,6 +122,15 @@ class AbstractFactorySign
             }
             if (count($makers) < 2) {
                 continue;
+            }
+            $seenMade = [];
+            foreach ($makers as $made) {
+                foreach (array_column($made, 'made') as $madeClass) {
+                    if (isset($seenMade[$madeClass])) {
+                        continue 3; // each implementation makes its own classes
+                    }
+                    $seenMade[$madeClass] = true;
+                }
             }
             $line = PHP_INT_MAX;
             foreach ($makers as $made) {

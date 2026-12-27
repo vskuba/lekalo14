@@ -40,14 +40,16 @@ interface Factory {
 
 class ConcreteProductA implements ProductA {}
 class ConcreteProductB implements ProductB {}
+class ProductA2 implements ProductA {}
+class ProductB2 implements ProductB {}
 
 class FactoryOne implements Factory {
     public function createProductA(): ProductA { return new ConcreteProductA(); }
     public function createProductB(): ProductB { return new ConcreteProductB(); }
 }
 class FactoryTwo implements Factory {
-    public function createProductA(): ProductA { return new ConcreteProductA(); }
-    public function createProductB(): ProductB { return new ConcreteProductB(); }
+    public function createProductA(): ProductA { return new ProductA2(); }
+    public function createProductB(): ProductB { return new ProductB2(); }
 }
 '''
 
@@ -55,7 +57,7 @@ class FactoryTwo implements Factory {
 def test_two_factories_making_two_kinds_is_abstract_factory(tmp_path):
     """Two implementations, each making both kinds of object."""
     assert found(tmp_path, {'factory.php': FACTORY}) == [
-        ('App.Factory', ['Factory', 'FactoryOne', 'FactoryTwo'], 16)]
+        ('App.Factory', ['Factory', 'FactoryOne', 'FactoryTwo'], 18)]
 
 
 def test_one_making_method_is_a_factory_method(tmp_path):
@@ -84,4 +86,22 @@ def test_implementations_giving_the_same_class_are_not_abstract_factory(tmp_path
     """Both methods must give different kinds."""
     text = FACTORY.replace("public function createProductB(): ProductB { return new ConcreteProductB(); }",
                            "public function createProductB(): ProductB { return new ConcreteProductA(); }")
+    assert found(tmp_path, {'factory.php': text}) == []
+
+
+def test_one_plain_method_in_the_contract_is_not_abstract_factory(tmp_path):
+    """Every method of the contract must make an object, not just two of them."""
+    text = FACTORY.replace(
+        "    public function createProductB(): ProductB;\n",
+        "    public function createProductB(): string;\n").replace(
+        "    public function createProductB(): ProductB { return new ConcreteProductB(); }",
+        "    public function createProductB(): string { return 'b'; }")
+    assert found(tmp_path, {'factory.php': text}) == []
+
+
+def test_factories_making_the_same_classes_are_not_abstract_factory(tmp_path):
+    """Each implementation makes its own classes."""
+    text = FACTORY.replace(
+        "    public function createProductA(): ProductA { return new ProductA2(); }\n    public function createProductB(): ProductB { return new ProductB2(); }",
+        "    public function createProductA(): ProductA { return new ConcreteProductA(); }\n    public function createProductB(): ProductB { return new ConcreteProductB(); }")
     assert found(tmp_path, {'factory.php': text}) == []
