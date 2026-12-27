@@ -1146,36 +1146,48 @@ class Signs {
     return false;
   }
 
-  /** A function that puts a function of its own into the holder. */
+  /** A function that puts a function or an object of its own into the holder. */
   isSubscribe(fn, holder, holders) {
     const ctx = this.observerContext(fn);
     let found = null;
     this.ownWalk(fn, node => {
       if (found || !isCall(node) || !isMember(node.callee) || node.callee.computed) return;
       const method = keyName(node.callee.property);
-      if (method === "add" || method === "push") {
-        if (node.arguments.length >= 1 && this.resolveHolderSource(node.callee.object, holders, ctx) === holder && this.isFunctionArg(node.arguments[0], ctx)) found = node;
-      } else if (method === "set") {
-        if (node.arguments.length >= 2 && this.resolveHolderSource(node.callee.object, holders, ctx) === holder && this.isFunctionArg(node.arguments[1], ctx)) found = node;
-      }
+      let arg = null;
+      if ((method === "add" || method === "push") && node.arguments.length >= 1) arg = node.arguments[0];
+      else if (method === "set" && node.arguments.length >= 2) arg = node.arguments[1];
+      if (arg && this.resolveHolderSource(node.callee.object, holders, ctx) === holder &&
+          (isFunction(arg) || (arg.type === "Identifier" && (ctx.params.has(arg.name) || ctx.localFuncs.has(arg.name)))))
+        found = { node, functionArg: this.isFunctionArg(arg, ctx), paramArg: arg.type === "Identifier" && ctx.params.has(arg.name) };
     });
     return found;
   }
 
   /** A body that calls a loop variable for every element, without handing the result on or taking elements out. */
   notifyBody(body, loopVar, holder, holders, ctx) {
-    let calls = false, chain = false, takesOut = false;
+    const direct = [], methods = [];
+    let chain = false, takesOut = false;
     const isVarCall = callee => callee.type === "Identifier" && callee.name === loopVar
       || isMember(callee) && !callee.computed && /^(apply|call)$/.test(keyName(callee.property) || "") && callee.object.type === "Identifier" && callee.object.name === loopVar;
+    const isEmptyArg = arg => arg.type === "Identifier" && arg.name === "undefined"
+      || arg.type === "Literal" && arg.value === null
+      || arg.type === "UnaryExpression" && arg.operator === "void";
     this.traverseBody(body, node => {
       if (isCall(node)) {
-        if (isVarCall(node.callee)) calls = true;
+        if (isVarCall(node.callee)) direct.push(node);
+        else if (isMember(node.callee) && !node.callee.computed && node.callee.object.type === "Identifier" && node.callee.object.name === loopVar)
+          methods.push(node);
         if (isMember(node.callee) && !node.callee.computed && /^(shift|pop|splice)$/.test(keyName(node.callee.property) || "") &&
             this.resolveHolderSource(node.callee.object, holders, ctx) === holder) takesOut = true;
       }
       if (node.type === "AssignmentExpression" && node.right && isCall(node.right) && isVarCall(node.right.callee)) chain = true;
     });
-    return calls && !chain && !takesOut;
+    if (chain || takesOut) return null;
+    const hasArg = calls => calls.some(call => call.arguments.some(arg => !isEmptyArg(arg)));
+    if (direct.length) return { direct: true, method: null, hasArg: hasArg(direct) };
+    const names = [...new Set(methods.map(call => keyName(call.callee.property)))];
+    if (methods.length && names.length === 1) return { direct: false, method: names[0], hasArg: hasArg(methods) };
+    return null;
   }
 
   /** A function that walks the holder and calls every element it keeps. */
@@ -1190,7 +1202,8 @@ class Signs {
         if (node.left.type === "VariableDeclaration" && node.left.declarations.length === 1 && node.left.declarations[0].id.type === "Identifier")
           loopVar = node.left.declarations[0].id.name;
         else if (node.left.type === "Identifier") loopVar = node.left.name;
-        if (loopVar && this.notifyBody(node.body, loopVar, holder, holders, ctx)) found = node;
+        const info = loopVar && this.notifyBody(node.body, loopVar, holder, holders, ctx);
+        if (info) found = { node, ...info };
         return;
       }
       if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "forEach" && node.arguments.length) {
@@ -1200,26 +1213,66 @@ class Signs {
         if (!callback || !isFunction(callback)) return;
         const first = callback.params && callback.params[0];
         if (!first || first.type !== "Identifier") return;
-        if (this.notifyBody(callback.body, first.name, holder, holders, ctx)) found = node;
+        const info = this.notifyBody(callback.body, first.name, holder, holders, ctx);
+        if (info) found = { node, ...info };
       }
     });
     return found;
   }
 
-  /** A function that takes a function out of the holder, by delete, splice or a filter it writes back. */
+  /** Whether a function empties the holder: clear(), length = 0, or writing back an empty array. */
+  holderEmptied(fn, holder, holders) {
+    const ctx = this.observerContext(fn);
+    let emptied = false;
+    walk(fn, node => {
+      if (emptied) return;
+      if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "clear" &&
+          this.resolveHolderSource(node.callee.object, holders, ctx) === holder) emptied = true;
+      if (node.type === "AssignmentExpression" && node.operator === "=") {
+        if (isMember(node.left) && !node.left.computed && keyName(node.left.property) === "length" && node.right.type === "NumericLiteral" && node.right.value === 0 &&
+            this.resolveHolderSource(node.left.object, holders, ctx) === holder) emptied = true;
+        if (node.right.type === "ArrayExpression" && !node.right.elements.length && this.resolveHolderSource(node.left, holders, ctx) === holder) emptied = true;
+      }
+    });
+    return emptied;
+  }
+
+  /** A function that takes one subscriber out of the holder: delete by the function or by a Map key, splice by indexOf, or a filter written back. */
   isUnsubscribe(fn, holder, holders) {
     const ctx = this.observerContext(fn);
     let found = false;
+    const leavesInFilter = callback => {
+      if (!isFunction(callback) || !callback.params.length || callback.params[0].type !== "Identifier") return false;
+      const param = callback.params[0].name;
+      let leaves = false;
+      this.traverseBody(callback.body, node => {
+        if (leaves || node.type !== "BinaryExpression") return;
+        const one = n => n.type === "Identifier" && n.name === param;
+        const other = n => n.type === "Identifier";
+        if ((node.operator === "!==" || node.operator === "!=") && ((one(node.left) && other(node.right)) || (one(node.right) && other(node.left)))) leaves = true;
+        if (node.operator === "instanceof" && one(node.left) && other(node.right)) leaves = true;
+      });
+      return leaves;
+    };
     this.ownWalk(fn, node => {
       if (found) return;
       if (isCall(node) && isMember(node.callee) && !node.callee.computed) {
         const method = keyName(node.callee.property);
-        if ((method === "delete" || method === "splice") && this.resolveHolderSource(node.callee.object, holders, ctx) === holder) found = true;
+        if (method === "delete" && node.arguments.length === 1 && node.arguments[0].type === "Identifier" &&
+            this.resolveHolderSource(node.callee.object, holders, ctx) === holder) found = true;
+        if (method === "splice" && node.arguments.length >= 2 && node.arguments[1].type === "NumericLiteral" && node.arguments[1].value === 1 &&
+            isCall(node.arguments[0]) && isMember(node.arguments[0].callee) && !node.arguments[0].callee.computed &&
+            keyName(node.arguments[0].callee.property) === "indexOf" && node.arguments[0].arguments.length === 1 && node.arguments[0].arguments[0].type === "Identifier" &&
+            this.resolveHolderSource(node.callee.object, holders, ctx) === holder && this.resolveHolderSource(node.arguments[0].callee.object, holders, ctx) === holder) found = true;
         return;
       }
-      if (node.type === "AssignmentExpression" && node.right && isCall(node.right) && isMember(node.right.callee) && !node.right.callee.computed &&
+      if (node.type === "AssignmentExpression" && node.operator === "=" && node.right && isCall(node.right) && isMember(node.right.callee) && !node.right.callee.computed &&
           keyName(node.right.callee.property) === "filter" && this.resolveHolderSource(node.right.callee.object, holders, ctx) === holder &&
-          this.resolveHolderSource(node.left, holders, ctx) === holder) found = true;
+          this.resolveHolderSource(node.left, holders, ctx) === holder) {
+        let callback = node.right.arguments[0];
+        if (callback && !isFunction(callback) && callback.type === "Identifier") callback = this.findLocalFunction(fn, callback.name);
+        if (leavesInFilter(callback)) found = true;
+      }
     });
     return found;
   }
@@ -1283,15 +1336,22 @@ class Signs {
         const subscribes = [], notifies = [], unsubs = [];
         for (const fn of functions) {
           if (!this.holderInScope(fn, holder)) continue;
-          if (this.isSubscribe(fn, holder, holders)) subscribes.push(fn);
-          if (this.isNotify(fn, holder, holders)) notifies.push(fn);
+          const sub = this.isSubscribe(fn, holder, holders);
+          if (sub) subscribes.push({ fn, ...sub });
+          const note = this.isNotify(fn, holder, holders);
+          if (note) notifies.push({ fn, ...note, emptied: this.holderEmptied(fn, holder, holders) });
           if (this.isUnsubscribe(fn, holder, holders)) unsubs.push(fn);
         }
-        if (!subscribes.length || !notifies.length || !subscribes.some(s => notifies.some(n => n !== s))) continue;
+        // a subscriber can leave, or the notify passes an event and the holder is not emptied;
+        // objects need a leaving subscriber, a function holder needs one of the two
+        const proved = subscribes.some(s => notifies.some(n => n.fn !== s.fn &&
+          ((n.direct && s.functionArg && (unsubs.length || (n.hasArg && !n.emptied))) ||
+           (!n.direct && s.paramArg && unsubs.length && n.hasArg))));
+        if (!proved) continue;
         const owner = this.ownerOf(file);
         if (!owner) continue;
-        const parts = [...new Set([...subscribes, ...notifies].map(fn => this.functionName(fn, file)))];
-        this.addGroup(owner, "observer", holder.name, file, lineOf(notifies[0]), parts);
+        const parts = [...new Set([...subscribes, ...notifies].map(x => this.functionName(x.fn, file)))];
+        this.addGroup(owner, "observer", holder.name, file, lineOf(notifies[0].node), parts);
         if (unsubs.length) {
           const group = owner.groups[owner.groups.length - 1];
           if (group && group.kind === "observer" && group.name === holder.name) group.unsubscribe = true;

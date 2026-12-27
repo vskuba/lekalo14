@@ -362,6 +362,44 @@ test("an unsubscribe by filter written back is marked on the observer group", ()
   assert.equal(got[0].unsubscribe, true);
 });
 
+test("not an observer: deferred work run once, or emptied after the walk", () => {
+  for (const text of [
+    "const pending = [];\nfunction run(action) { pending.push(action); }\nfunction flush() { for (const action of pending) action(); }",
+    "const tasks = [];\nfunction queue(fn) { tasks.push(fn); }\nfunction runAll() { tasks.forEach(fn => fn()); tasks.length = 0; }",
+    "const tasks = [];\nfunction queue(fn) { tasks.push(fn); }\nfunction runAll(x) { tasks.forEach(fn => fn(x)); tasks.length = 0; }",
+  ])
+    assert.deepEqual(signGroups({ "a.js": text }), [], text);
+});
+
+test("a subscriber can leave by splice, and objects with one method are observers", () => {
+  const spliced = [
+    "const handlers = [];",
+    "function subscribe(fn) { handlers.push(fn); }",
+    "function notify(payload) { for (const fn of handlers) fn(payload); }",
+    "function unsubscribe(fn) { handlers.splice(handlers.indexOf(fn), 1); }",
+  ].join("\n");
+  assert.deepEqual(signGroups({ "a.js": spliced }).map(g => [g.kind, g.name, g.parts]),
+    [["observer", "a.handlers", ["a.notify", "a.subscribe"]]]);
+  const classic = [
+    "class Product {",
+    " constructor() { this.actions = []; }",
+    " register(observer) { this.actions.push(observer); }",
+    " unregister(observer) { this.actions = this.actions.filter(el => el !== observer); }",
+    " notifyAll() { this.actions.forEach(el => el.update(this)); }",
+    "}",
+  ].join("\n");
+  assert.deepEqual(signGroups({ "a.js": classic }).map(g => [g.kind, g.name, g.parts]),
+    [["observer", "a.Product.actions", ["a.Product.notifyAll", "a.Product.register"]]]);
+  const noLeave = [
+    "class Product {",
+    " constructor() { this.actions = []; }",
+    " register(observer) { this.actions.push(observer); }",
+    " notifyAll() { this.actions.forEach(el => el.update(this)); }",
+    "}",
+  ].join("\n");
+  assert.deepEqual(signGroups({ "a.js": noLeave }), []);
+});
+
 test("a wrapper that always passes the call on is a decorator", () => {
   const text = [
     "class Mail { send(x) {} }",
