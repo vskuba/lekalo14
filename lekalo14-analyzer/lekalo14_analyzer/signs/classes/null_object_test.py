@@ -64,3 +64,35 @@ public class Cache : Transformer {
     public object Lookup(object value) { return value; }
 }'''
     assert found(tmp_path, 'cs', {'Cache.cs': text}) == []
+
+
+def test_java_null_object_with_throwing_constructors_is_not_one(tmp_path):
+    text = '''
+interface Worker { boolean doWork(); String name(); }
+class UnsupportedWorker implements Worker {
+    public UnsupportedWorker(String name) { throw new IllegalStateException("not supported"); }
+    public boolean doWork() { return false; }
+    public String name() { return null; }
+}
+class RealWorker implements Worker {
+    public boolean doWork() { System.out.println("work"); return true; }
+    public String name() { return "real"; }
+}'''
+    assert found(tmp_path, 'java', {'Worker.java': text}) == []
+
+
+def test_csharp_null_object_with_one_live_constructor_is_still_one(tmp_path):
+    text = '''
+public interface IWorker { bool DoWork(); string Name(); }
+public class NullWorker : IWorker {
+    public NullWorker() { }
+    public NullWorker(string name) { throw new System.NotSupportedException(); }
+    public bool DoWork() => false;
+    public string Name() => null;
+}
+public class RealWorker : IWorker {
+    public bool DoWork() { System.Console.WriteLine("work"); return true; }
+    public string Name() => "real";
+}'''
+    assert found(tmp_path, 'cs', {'Worker.cs': text}) == [
+        ('NullWorker', ['IWorker', 'NullWorker'], 6)]

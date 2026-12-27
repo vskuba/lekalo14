@@ -7,6 +7,7 @@ from ...trees.class_signs import (COLLECTIONS, CREATES, bare, function_name, is_
 from ...trees.nodes import text
 
 
+
 class NullObjectSign:
     def __init__(self):
         self.classes = {}  # class -> {'methods': {name: (kind, line)}, 'has_neutral_return': bool}
@@ -41,7 +42,28 @@ class NullObjectSign:
             else:
                 methods[name] = ('work', function.start_point.row + 1)
         self.classes[one.name] = {'methods': methods, 'has_neutral_return': has_neutral_return,
-                                  'file': source.rel}
+                                  'file': source.rel,
+                                  'always_throws': bool(one.creates) and all(
+                                      self.always_throws(constructor) for constructor in one.creates)}
+
+    @staticmethod
+    def always_throws(function):
+        """Every path of the constructor throws, so no instance of the class can exist."""
+        return any(NullObjectSign.must_throw(step) for step in steps_of(function)
+                   if step.type not in ('line_comment', 'block_comment'))
+
+    @staticmethod
+    def must_throw(step):
+        if step is None:
+            return False
+        if step.type == 'throw_statement':
+            return True
+        if step.type == 'block':
+            return any(NullObjectSign.must_throw(child) for child in step.named_children)
+        if step.type == 'if_statement':
+            return NullObjectSign.must_throw(step.child_by_field_name('consequence')) \
+                and NullObjectSign.must_throw(step.child_by_field_name('alternative'))
+        return False
 
     @staticmethod
     def is_neutral(node):
@@ -77,6 +99,8 @@ class NullObjectSign:
                 continue
             if any('test' in seg.lower() for seg in info['file'].replace('\\', '/').split('/')):
                 continue
+            if info['always_throws']:
+                continue  # every constructor throws, so the class has no instances
             if not info['has_neutral_return']:
                 continue
             if any(kind == 'work' for kind, _ in info['methods'].values()):
