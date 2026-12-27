@@ -2,31 +2,27 @@
 
 The trait demands one or more methods; another type of the project writes the same demand with work. This type writes
 ALL the methods it inherits, and each of them does nothing: an empty body, or one answer of a neutral value — nothing,
-false, 0, empty text, an empty collection, itself. None of these: a method that gives back what it was given (that is
-work), a method that throws, a type whose parent works on its own. A stub of a test is none too: the reader of the
-language does not look into `tests`, `benches` or a `#[cfg(test)] mod` at all, so no code of them reaches this sign.
+false, 0, empty text, an empty collection. None of these: a method that gives back what it was given (that is work), a
+method that hands the object over (the type itself, in any form, is an answer, not a nothing), a method that throws, a
+type whose parent works on its own. Code marked out by `#[cfg(test)]` is a stub of a test, not a pattern.
 """
 from ...trees.rust_signs import (EVERYDAY, add, given_back, method_of, text, walk)
 
 NEUTRAL_TEXT = {'""', 'r#""#', "''", "'\\0'"}
-CALLS = {'new', 'default', 'Default::default'}
-# code that only stands in for a real thing: the reader skips `tests`, `benches` and `examples` by folder,
-# and a fuzz target or a bench harness is the same kind of stub written in another place
-STUBS = ('fuzz', 'fuzz_targets', 'stress-test', 'tests-build', 'tests-integration', 'dev')
+CALLS = {'new', 'default'}   # `new` and `default` are the constructor convention of the language
 
 
-def hands_self_over(function):
-    """`fn into_thing(self) -> Thing { self }`: the object is passed on unchanged, that is a conversion."""
-    takes = ''
-    parameters = function.child_by_field_name('parameters')
-    for one in parameters.named_children if parameters is not None else []:
-        if one.type == 'self_parameter':
-            takes = text(one).replace(' ', '')
-    if takes != 'self':
-        return False
-    body = function.child_by_field_name('body')
-    answers = given_back(body) if body is not None else []
-    return len(answers) == 1 and text(answers[0]) in ('self', 'Self')
+def marked_out(node):
+    """Code the compiler only builds for tests: the attribute `#[cfg(test)]` written above the item, or above its holder."""
+    one = node
+    while one is not None:
+        before = one.prev_named_sibling
+        while before is not None and before.type == 'attribute_item':
+            if '#[cfg' in text(before) and 'test' in text(before):
+                return True
+            before = before.prev_named_sibling
+        one = one.parent
+    return False
 
 
 def returns_neutral(function):
@@ -55,7 +51,11 @@ def neutral(function):
 
 
 def quiet(node):
-    """The value itself: none, nothing, false, zero, empty text or collection, or the object of its own class."""
+    """A neutral answer: nothing, none, false, zero, empty text, an empty collection of the language.
+
+    `self` in any shape — `self`, `&self`, `Some(self)`, a bare `Self` — is an ANSWER of its own: the object hands
+    itself over, which is work, not the nothing the pattern lives on.
+    """
     if node is None:
         return True
     if node.type in ('unit_expression', 'nil_pattern'):
@@ -63,35 +63,29 @@ def quiet(node):
     if node.type == 'boolean_literal':
         return text(node) == 'false'
     if node.type in ('integer_literal', 'float_literal'):
-        return text(node).rstrip('0123456789.eE+-') in ('', 'u', 'i', 'f') and text(node)[0] == '0' or text(node) in ('0', '0.0')
+        return text(node)[:1] == '0'
     if node.type == 'string_literal':
         return text(node) in NEUTRAL_TEXT
     if node.type in ('array_expression', 'tuple_expression'):
         return not node.named_children
-    if node.type in ('self',) or text(node) in ('self', 'Self'):
-        return True
     if node.type == 'identifier':
         return text(node) in ('None', 'false')
     if node.type == 'call_expression':
-        word, receiver, args = method_of(node)
-        if word in ('ok', 'Some'):
+        word, _receiver, args = method_of(node)
+        if word in ('ok', 'Ok', 'Some'):
             return quiet(args[0]) if args else True
-        if word in CALLS and (receiver is None or (receiver.type == 'identifier' and text(receiver) == 'Default')):
-            root = node.child_by_field_name('function')
-            first = text(root).split('::')[0] if root is not None and root.type == 'scoped_identifier' else ''
-            return first in ('Default', 'Vec', 'String', 'HashMap') or bool(args) is False and first.endswith('Self')
-        if word == 'new' and receiver is None:
-            root = node.child_by_field_name('function')
-            return text(root) in ('Vec', 'String', 'Default')
+        if word in CALLS:
+            inner = node.child_by_field_name('function')
+            first = text(inner).split('::')[0] if inner is not None and inner.type == 'scoped_identifier' else text(inner)
+            return first in ('Default', 'Vec', 'String', 'HashMap', 'Self')
         return False
     if node.type in ('reference_expression', 'parenthesized_expression'):
-        return quiet(node.child_by_field_name('value'))
+        return quiet(node.child_by_field_name('value') or (node.named_children[0] if node.named_children else None))
     if node.type == 'macro_invocation':
-        word = text(node.child_by_field_name('macro'))
-        if word not in ('vec', 'HashMap', 'BTreeMap'):
+        if text(node.child_by_field_name('macro')) not in ('vec', 'HashMap', 'BTreeMap'):
             return False
         inner = node.child_by_field_name('body')
-        return inner is None or not [one for one in inner.named_children if one.type != ','.strip()]
+        return inner is None or not inner.named_children
     return False
 
 
@@ -122,12 +116,10 @@ class NullObjectSign:
                 continue  # this type works: it is not the empty one
             if not all(one in written for one in info.required):
                 continue  # it leaves a demanded method to someone else
-            if any(part in STUBS for part in source.rel.split('/')[:-1]):
-                continue  # a stub of a bench or a fuzz target stands in for a missing object, it is no pattern
+            if marked_out(impl.node):
+                continue  # a stub the compiler only builds for a test stands in for nothing real
             if not any(returns_neutral(two) for one, two in written.items() if one in info.required):
                 continue  # every body is an empty hook of the parent: a stub, not an empty object
-            if any(hands_self_over(two) for one, two in written.items() if one in info.required):
-                continue  # one method only passes the object on: a conversion, not an empty answer
             line = min((two.start_point.row + 1) for two in impl.functions if signs.own(two) in info.required)
             here = self.empty.get(impl.record)
             if here is None or line < here[2]:

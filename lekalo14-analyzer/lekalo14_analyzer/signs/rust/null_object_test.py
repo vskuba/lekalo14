@@ -100,15 +100,28 @@ def test_only_empty_hooks_of_a_sibling_are_no_null_object(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_stub_in_a_fuzz_folder_is_no_null_object(tmp_path):
-    """A harness type that stands in for a real command during a fuzz run is not the pattern."""
-    text = TRAIT + '''pub struct Mute; impl Sink for Mute { fn write(&mut self, text: &str) -> i32 { 0 }
-        fn rest(&mut self) -> Vec<String> { Vec::new() } fn quiet(&mut self) -> bool { false } }'''
-    assert seen(tmp_path / 'src', text) == {('Sink', ('Mute', 'Sink'))}
-    assert not seen(tmp_path / 'job', text, name='fuzz/target.rs')
+def test_code_marked_out_for_tests_is_no_null_object(tmp_path):
+    """An impl the compiler only builds for a test is a stub: `#[cfg(test)]` is a fact of the file."""
+    stub = TRAIT + '''pub struct Mute;
+        #[cfg(test)]
+        impl Sink for Mute { fn write(&mut self, text: &str) -> i32 { 0 }
+            fn rest(&mut self) -> Vec<String> { Vec::new() } fn quiet(&mut self) -> bool { false } }'''
+    assert not seen(tmp_path / 'job', stub)
 
 
-def test_an_answer_of_the_object_itself_is_a_conversion(tmp_path):
+def test_the_object_handing_itself_over_is_not_an_empty_answer(tmp_path):
+    """`fn me(&mut self) -> &Self { self }` is an answer of its own, not the nothing of the pattern."""
+    text = '''pub trait Sink { fn me(&mut self) -> &Self; fn rest(&mut self) -> Vec<String>; }
+        pub struct Loud { pub n: i32 }
+        impl Sink for Loud { fn me(&mut self) -> &Self { let one = self; println!("l"); one }
+            fn rest(&mut self) -> Vec<String> { vec![String::from("x")] } }
+        pub struct Mute;
+        impl Sink for Mute { fn me(&mut self) -> &Self { self }
+            fn rest(&mut self) -> Vec<String> { Vec::new() } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_an_answer_of_the_object_itself_is_no_empty_answer(tmp_path):
     """`fn into_thing(self) -> Thing { self }`: the object is passed on, it answers nothing with nothing."""
     text = '''pub struct Thing;
         pub trait Make { fn make(&mut self, name: &str) -> i32; fn into_thing(self) -> Thing; }
@@ -118,3 +131,10 @@ def test_an_answer_of_the_object_itself_is_a_conversion(tmp_path):
         impl Make for Thing { fn make(&mut self, name: &str) -> i32 { 0 }
             fn into_thing(self) -> Thing { self } }'''
     assert not seen(tmp_path, text)
+
+
+def test_an_empty_body_beside_a_neutral_answer_is_null(tmp_path):
+    """One method is a bare `{}`, the other hands a neutral value back: together they answer with nothing."""
+    text = TRAIT + '''pub struct Mute; impl Sink for Mute { fn write(&mut self, text: &str) -> i32 { 0 }
+        fn rest(&mut self) -> Vec<String> { } fn quiet(&mut self) -> bool { false } }'''
+    assert seen(tmp_path, text) == {('Sink', ('Mute', 'Sink'))}
