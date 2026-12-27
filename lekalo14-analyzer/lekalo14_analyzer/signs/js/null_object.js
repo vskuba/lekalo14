@@ -27,7 +27,8 @@ class NullObjectSign {
     // plain JavaScript has no contract to write down: the shape is the shared method name
     const shapes = new Map();
     for (const [full, fact] of this.classes) {
-      if (!fact.methods.size || fact.parents.length) continue; // a contract already names the shape
+      if (!fact.methods.size || fact.parents.length || /[/\\](tests?|specs?)[/\\]/i.test(fact.file) || /\.(spec|test)\.(ts|js|mjs|cjs)$/i.test(fact.file)) continue;
+      if (fact.methods.size !== 1) continue; // a single-method class only
       for (const [name, one] of fact.methods) {
         if (!one.neutral) continue;
         if (!shapes.has(name)) shapes.set(name, []);
