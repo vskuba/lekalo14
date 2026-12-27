@@ -116,7 +116,7 @@ class AdapterSign
                         $hands[$method] = $line;
                     }
                 }
-                if (!$hands || 2 * count($hands) <= count($written)) {
+                if (!$hands || 2 * count($hands) < count($written)) {
                     continue; // at least one, and more than half of the written contract hands over
                 }
                 $this->adapters[$parent][] = ['name' => $name, 'file' => $fact['file'],
@@ -217,6 +217,9 @@ class AdapterSign
                 return;
             }
             if ($node instanceof Node\Expr\MethodCall || $node instanceof Node\Expr\NullsafeMethodCall) {
+                if ($node->var instanceof Node\Expr\MethodCall || $node->var instanceof Node\Expr\NullsafeMethodCall) {
+                    $fact['chained'][spl_object_id($node->var)] = true; // the answer is called further on
+                }
                 $field = $this->callField($node, $signs, $fieldSet, $aliases);
                 if ($field !== null) {
                     $fact['calls'][] = ['field' => $field, 'line' => $node->getStartLine(), 'node' => $node];
@@ -261,8 +264,8 @@ class AdapterSign
     {
         $paramSet = array_flip($fact['params']);
         foreach ($fact['calls'] as $call) {
-            if ($call['field'] !== $field) {
-                continue;
+            if ($call['field'] !== $field || isset($fact['chained'][spl_object_id($call['node'])])) {
+                continue; // the answer goes on into another call, not back to the caller
             }
             $passed = !$fact['params'] || $this->callTakesParam($call['node'], $paramSet, $fact['locals']);
             if ($passed && $this->answerReturned($fact, $call['node'])) {

@@ -228,3 +228,18 @@ class Builder {
 }
 '''
     assert found(tmp_path, {'builder.php': text}) == [('App.Builder', ['Builder'], 9)]
+
+
+def test_an_iterator_made_in_get_iterator_is_not_builder(tmp_path):
+    """Giving the fields out as an iterator builds nothing."""
+    text = '''<?php
+namespace App;
+class Rule {
+    private $a; private $b; private $c;
+    public function withA($a): self { $this->a = $a; return $this; }
+    public function withB($b): self { $this->b = $b; return $this; }
+    public function withC($c): self { $this->c = $c; return $this; }
+    public function getIterator(): Traversable { return new ArrayIterator([$this->a, $this->b, $this->c]); }
+}
+'''
+    assert found(tmp_path, {'rule.php': text}) == []

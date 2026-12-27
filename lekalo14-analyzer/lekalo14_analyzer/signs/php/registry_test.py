@@ -279,3 +279,18 @@ class Store {
 }
 '''
     assert found(tmp_path, {'store.php': text}) == [('App.Store', ['Store'], 8)]
+
+
+def test_a_map_filled_only_by_the_constructor_is_not_registry(tmp_path):
+    """Tokens seeded once by the constructor are not put by a method."""
+    text = '''<?php
+namespace App;
+class Token { public function work(): void {} }
+class Handler {
+    /** @var array<string, Token> */
+    private array $tokens = [];
+    public function __construct(array $tokens) { foreach ($tokens as $token) { $this->tokens[$token] = $token; } }
+    public function get(string $key): ?Token { return $this->tokens[$key] ?? null; }
+}
+'''
+    assert found(tmp_path, {'handler.php': text}) == []

@@ -55,6 +55,9 @@ class RegistrySign
             $puts = $proofs = [];
             foreach ($methods as $method) {
                 $methodName = $method->name->toString();
+                if (strtolower($methodName) === '__construct') {
+                    continue; // filled by the constructor or outside only: nobody puts
+                }
                 foreach ($finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
                     $field = $this->directMapField($assign->var, $signs);
                     if ($field === null || !isset($maps[$field])) {

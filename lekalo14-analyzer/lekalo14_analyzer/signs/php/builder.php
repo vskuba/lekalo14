@@ -134,6 +134,9 @@ class BuilderSign
     /** The line where a method gives back another object made from at least two fluent fields. */
     private function making(Node\Stmt\ClassMethod $method, string $owner, array $fluentFields, PhpSigns $signs): ?array
     {
+        if (strtolower($method->name->toString()) === 'getiterator') {
+            return null; // giving the parts out is not building
+        }
         $finder = $signs->finder();
         $stmts = $method->stmts ?? [];
         $madeVars = [];
@@ -280,6 +283,9 @@ class BuilderSign
         $raw = ltrim($new->class->toString(), '\\');
         if (in_array(strtolower($raw), ['self', 'static', 'parent'], true)) {
             return false;
+        }
+        if (str_ends_with($raw, 'Iterator')) {
+            return false; // an iterator over the fields builds nothing
         }
         return $raw !== $owner;
     }

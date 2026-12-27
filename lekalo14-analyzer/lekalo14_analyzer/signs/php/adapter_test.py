@@ -175,7 +175,8 @@ class Half implements Store {
     public function get($x) { return $x; }
 }
 '''
-    assert found(tmp_path / 'one', {'store.php': one}) == []
+    # one of two delegating is at least half, so Half is an adapter
+    assert found(tmp_path / 'one', {'store.php': one}) == [('App.Store', ['Half'], 8)]
     bare = '''<?php
 namespace App;
 use Library\\Client;
@@ -233,3 +234,19 @@ class Wrapper implements Bag {
 }
 '''
     assert found(tmp_path, {'wrapper.php': text}) == []
+
+
+def test_an_answer_called_further_on_is_not_handed_over(tmp_path):
+    """A call whose answer goes into another call is own work, not a hand-over."""
+    text = '''<?php
+namespace App;
+use Library\\Client;
+interface Setupable { public function setup(): void; }
+class Inbox implements Setupable {
+    private Client $client;
+    public function __construct(Client $client) { $this->client = $client; }
+    public function setup(): void { $schema = $this->client->makeSchema()->build(); $this->useSchema($schema); }
+    private function useSchema($schema): void {}
+}
+'''
+    assert found(tmp_path, {'inbox.php': text}) == []
