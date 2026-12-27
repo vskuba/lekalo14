@@ -42,18 +42,66 @@ class PhpSigns
     /** [receiver type, file, line] */
     private array $keptClones = [];
     private NodeFinder $finder;
+    /** @var object[] The signs of the folder signs/php, in the order of their file names */
+    private array $signs = [];
+    /** The classes of the file being read, and the imported names of its file. */
+    private array $currentClasses = [];
+    private array $currentClassLikes = [];
+    private array $currentNames = [];
 
     public function __construct()
     {
         $this->finder = new NodeFinder();
+        $paths = glob(__DIR__.'/signs/php/*.php') ?: [];
+        sort($paths);
+        foreach ($paths as $path) {
+            $sign = require $path;
+            if (is_object($sign) && method_exists($sign, 'read') && method_exists($sign, 'join')) {
+                $this->signs[] = $sign;
+            }
+        }
+    }
+
+    /** The node finder shared with the signs. */
+    public function finder(): NodeFinder
+    {
+        return $this->finder;
+    }
+
+    /** The fields of one class, with their types. */
+    public function fieldsOf(string $class): array
+    {
+        return $this->fields[$class] ?? [];
+    }
+
+    /** The classes of the file being read. */
+    public function classes(): array
+    {
+        return $this->currentClasses;
+    }
+
+    /** Every class, interface and trait of the file being read. */
+    public function classLikes(): array
+    {
+        return $this->currentClassLikes;
+    }
+
+    /** The imported names of the file being read. */
+    public function names(): array
+    {
+        return $this->currentNames;
     }
 
     /** The loops of a file over parts whose type the comment of the property names. */
     public function read(array $ast, string $file): void
     {
         $names = $this->importedNames($ast);
-        $classes = array_values(array_filter($this->finder->findInstanceOf($ast, Node\Stmt\Class_::class),
-            fn (Node\Stmt\Class_ $class) => isset($class->namespacedName)));
+        $this->currentNames = $names;
+        $classLikes = array_values(array_filter($this->finder->findInstanceOf($ast, Node\Stmt\ClassLike::class),
+            fn (Node\Stmt\ClassLike $class) => isset($class->namespacedName)));
+        $this->currentClassLikes = $classLikes;
+        $classes = array_values(array_filter($classLikes, fn (Node\Stmt\ClassLike $class) => $class instanceof Node\Stmt\Class_));
+        $this->currentClasses = $classes;
         foreach ([0, 1] as $_) { // a second look lets a field name a class declared later in the file
             foreach ($classes as $class) {
                 $this->fields[$class->namespacedName->toString()] = $this->fieldTypes($class, $names);
@@ -79,17 +127,20 @@ class PhpSigns
                 }
             }
         }
+        foreach ($this->signs as $sign) {
+            $sign->read($this, $ast, $file);
+        }
     }
 
     /** Property => [base type, item type, is a collection], from declarations, comments and assignments. */
-    private function fieldTypes(Node\Stmt\Class_ $class, array $names): array
+    public function fieldTypes(Node\Stmt\Class_ $class, array $names): array
     {
         $space = $class->namespacedName->slice(0, -1)?->toString() ?? '';
         $fields = [];
         $builtin = ['array', 'iterable', 'list', 'mixed', 'object', 'string', 'int', 'bool', 'float', 'callable',
             'null', 'void', 'self', 'static', 'true', 'false'];
         $add = function (string $name, ?string $base, ?string $item, bool $coll) use (&$fields): void {
-            if ($base !== null || $item !== null) {
+            if ($base !== null || $item !== null || $coll) {
                 $old = $fields[$name] ?? [null, null, false];
                 $fields[$name] = [$old[0] ?? $base, $old[1] ?? $item, $old[2] || $coll];
             }
@@ -104,6 +155,11 @@ class PhpSigns
             }
             if ($type instanceof Node\Name) {
                 $base = $type->toString();
+            } elseif ($type instanceof Node\Identifier && in_array(strtolower($type->toString()), ['array', 'iterable'], true)) {
+                $coll = true;
+            }
+            if ($property->props[0]->default instanceof Node\Expr\Array_) {
+                $coll = true;
             }
             $comment = $property->getDocComment()?->getText() ?? '';
             $list = $this->typeInComment($comment, '@var');
@@ -112,7 +168,9 @@ class PhpSigns
                 $coll = true;
             } else {
                 $direct = $this->directTypeInComment($comment, '@var');
-                if ($direct !== null && !in_array(strtolower($direct), $builtin, true)) {
+                if ($direct !== null && in_array(strtolower($direct), ['array', 'iterable', 'list'], true)) {
+                    $coll = true;
+                } elseif ($direct !== null && !in_array(strtolower($direct), $builtin, true)) {
                     $base = $this->fullName($direct, $names, $space);
                 }
             }
@@ -135,6 +193,8 @@ class PhpSigns
             }
             if ($type instanceof Node\Name) {
                 $base = $type->toString();
+            } elseif ($type instanceof Node\Identifier && in_array(strtolower($type->toString()), ['array', 'iterable'], true)) {
+                $coll = true;
             }
             $comment = $param->getDocComment()?->getText() ?? '';
             $list = $this->typeInComment($comment, '@var');
@@ -144,7 +204,9 @@ class PhpSigns
             } else {
                 $direct = $this->directTypeInComment($comment, '@var')
                     ?? $this->directTypeInComment($create->getDocComment()?->getText() ?? '', '@param', $name);
-                if ($direct !== null && !in_array(strtolower($direct), $builtin, true)) {
+                if ($direct !== null && in_array(strtolower($direct), ['array', 'iterable', 'list'], true)) {
+                    $coll = true;
+                } elseif ($direct !== null && !in_array(strtolower($direct), $builtin, true)) {
                     $base = $this->fullName($direct, $names, $space);
                 }
             }
@@ -171,8 +233,14 @@ class PhpSigns
     }
 
     /** The type of an expression, as far as a field, parameter or new object tells it. */
-    private function valueType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): array
+    public function valueType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): array
     {
+        if ($expr instanceof Node\Expr\Array_) {
+            return [null, null, true];
+        }
+        if ($expr instanceof Node\Expr\FuncCall && $expr->name instanceof Node\Name && strtolower($expr->name->toString()) === 'array') {
+            return [null, null, true];
+        }
         if ($expr instanceof Node\Expr\New_ && $expr->class instanceof Node\Name) {
             $raw = $expr->class->toString();
             if (in_array(strtolower($raw), ['self', 'static'], true)) {
@@ -232,13 +300,13 @@ class PhpSigns
     }
 
     /** The class of an expression a method is called on: self, a field or a parameter. */
-    private function receiverType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): ?string
+    public function receiverType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): ?string
     {
         return $this->valueType($expr, $class, $method, $names, $fields, $local, $space)[0];
     }
 
     /** The class of a kept object an expression names, or null when it is not kept in a field or array. */
-    private function keptReceiverType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): ?string
+    public function keptReceiverType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): ?string
     {
         if ($expr instanceof Node\Expr\PropertyFetch) {
             $prop = $this->propertyIn($expr);
@@ -280,7 +348,7 @@ class PhpSigns
     }
 
     /** The class of every parameter that has a type in its declaration or in the method comment. */
-    private function methodParamTypes(Node\Stmt\ClassMethod $method, array $names, string $space): array
+    public function methodParamTypes(Node\Stmt\ClassMethod $method, array $names, string $space): array
     {
         $found = [];
         $comment = $method->getDocComment()?->getText() ?? '';
@@ -308,8 +376,52 @@ class PhpSigns
         return $found;
     }
 
+    /** The type of every parameter, including builtin, callable and types from the method comment. */
+    public function parameterTypes(Node\Stmt\ClassMethod $method, array $names, string $space): array
+    {
+        $found = [];
+        $comment = $method->getDocComment()?->getText() ?? '';
+        $builtin = ['array', 'iterable', 'list', 'mixed', 'object', 'string', 'int', 'bool', 'float', 'callable',
+            'null', 'void', 'self', 'static', 'true', 'false'];
+        foreach ($method->params as $param) {
+            $name = $this->variable($param->var);
+            if ($name === null) {
+                continue;
+            }
+            $found[$name] = null;
+            $type = $param->type;
+            while ($type instanceof Node\NullableType) {
+                $type = $type->type;
+            }
+            if ($type instanceof Node\UnionType) {
+                foreach ($type->types as $one) {
+                    if ($one instanceof Node\Name) {
+                        $found[$name] = $one->toString();
+                        break;
+                    }
+                    if ($one instanceof Node\Identifier) {
+                        $found[$name] = strtolower($one->toString());
+                        break;
+                    }
+                }
+            } elseif ($type instanceof Node\Name) {
+                $found[$name] = $type->toString();
+            } elseif ($type instanceof Node\Identifier) {
+                $found[$name] = strtolower($type->toString());
+            } else {
+                $raw = $this->directTypeInComment($comment, '@param', $name);
+                if ($raw !== null) {
+                    $low = strtolower($raw);
+                    $found[$name] = in_array($low, $builtin, true) ? $low : $this->fullName($raw, $names, $space);
+                }
+            }
+        }
+
+        return $found;
+    }
+
     /** A direct @var or @param type, not the item type of a list. */
-    private function directTypeInComment(string $comment, string $tag, string $name = ''): ?string
+    public function directTypeInComment(string $comment, string $tag, string $name = ''): ?string
     {
         $pattern = '~'.$tag.'\s+(\\\\?[A-Za-z_][\w\\\\]*)';
         if ($name !== '') {
@@ -467,7 +579,7 @@ class PhpSigns
         }
     }
 
-    private function rootVariable(Node $node): ?string
+    public function rootVariable(Node $node): ?string
     {
         while ($node instanceof Node\Expr\PropertyFetch || $node instanceof Node\Expr\ArrayDimFetch || $node instanceof Node\Expr\MethodCall) {
             $node = $node->var;
@@ -475,7 +587,7 @@ class PhpSigns
         return $this->variable($node);
     }
 
-    private function above(array $records, array $byName, string $name): array
+    public function above(array $records, array $byName, string $name): array
     {
         $found = [];
         for ($queue = [$name]; $queue;) {
@@ -491,7 +603,7 @@ class PhpSigns
         return array_keys($found);
     }
 
-    private function childrenOf(array $records): array
+    public function childrenOf(array $records): array
     {
         $children = [];
         foreach ($records as $one) {
@@ -684,6 +796,9 @@ class PhpSigns
                 sort($parts);
                 $records[$byName[$owner]]['groups'][] = ['kind' => $kind, 'name' => strtr($type, '\\', '.'), 'file' => $file, 'line' => $line, 'parts' => $parts];
             }
+        }
+        foreach ($this->signs as $sign) {
+            $sign->join($this, $records);
         }
     }
 
@@ -944,7 +1059,7 @@ class PhpSigns
     }
 
     /** Every return gives a new object, at once or through a variable that never held anything else. */
-    private function onlyCreates(Node\Stmt\ClassMethod $method): bool
+    public function onlyCreates(Node\Stmt\ClassMethod $method): bool
     {
         $isNew = fn (?Node $n) => $n instanceof Node\Expr\New_ && $n->class instanceof Node\Name;
         $made = [];
@@ -1035,13 +1150,13 @@ class PhpSigns
         return false;
     }
 
-    private function variable(?Node $node): ?string
+    public function variable(?Node $node): ?string
     {
         return $node instanceof Node\Expr\Variable && is_string($node->name) ? $node->name : null;
     }
 
     /** The property in $this->parts, [...$this->parts] or iterator_to_array($this->parts) */
-    private function propertyIn(Node $expr): ?string
+    public function propertyIn(Node $expr): ?string
     {
         if ($expr instanceof Node\Expr\Array_ && count($expr->items) === 1 && $expr->items[0]->unpack) {
             $expr = $expr->items[0]->value;
@@ -1054,7 +1169,7 @@ class PhpSigns
     }
 
     /** Variables of a method that hold the parts, for example sorted first: name => property */
-    private function copiesOfProperties(Node\Stmt\ClassMethod $method): array
+    public function copiesOfProperties(Node\Stmt\ClassMethod $method): array
     {
         $copies = [];
         foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
@@ -1088,7 +1203,7 @@ class PhpSigns
         return array_map(fn (string $type) => $this->fullName($type, $names, $space), array_filter($found));
     }
 
-    private function typeInComment(string $comment, string $tag, string $name = ''): ?string
+    public function typeInComment(string $comment, string $tag, string $name = ''): ?string
     {
         $tail = $name === '' ? '' : '[^\n$]*\$'.$name.'\b';
         $type = '(?:[^\n$]*?\b(?:iterable|array|list|Traversable|Collection)<(?:[^,<>\n]+,\s*)?|(?:iterable\|)?)\s*(\\\\?[A-Za-z_][\w\\\\]*)(?:>|\[\])';
@@ -1096,7 +1211,7 @@ class PhpSigns
         return preg_match('~'.$tag.'\s+'.$type.$tail.'~', $comment, $m) ? $m[1] : null;
     }
 
-    private function fullName(string $type, array $names, string $space): string
+    public function fullName(string $type, array $names, string $space): string
     {
         if ($type[0] === '\\') {
             return substr($type, 1);
@@ -1108,7 +1223,7 @@ class PhpSigns
     }
 
     /** Names the file brings in with "use": short => full */
-    private function importedNames(array $ast): array
+    public function importedNames(array $ast): array
     {
         $names = [];
         foreach ($this->finder->findInstanceOf($ast, Node\Stmt\Use_::class) as $use) {
