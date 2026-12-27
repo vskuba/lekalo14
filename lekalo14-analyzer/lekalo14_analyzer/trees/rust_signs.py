@@ -51,7 +51,7 @@ def walk(node):
 
 def head(node):
     """The last name of a type: Box<dyn T> -> Box, std::sync::OnceLock<T> -> OnceLock, &mut T -> T."""
-    while node is not None and node.type in ('reference_type', 'parenthesized_expression'):
+    while node is not None and node.type in ('reference_type', 'parenthesized_expression', 'bounded_type'):
         node = node.child_by_field_name('type') or (node.named_children[0] if node.named_children else None)
     return base(node).split('.')[-1] if node is not None else ''
 
@@ -73,6 +73,8 @@ def map_held(node):
 def kept(node):
     """An object or a function behind the type of a field: a trait object, a box, a reference, an Option.
     ('dyn', trait) | ('concrete', type) | ('fn', '') | None for plain data and containers."""
+    while node is not None and node.type == 'bounded_type':
+        node = node.child_by_field_name('type') or (node.named_children[0] if node.named_children else None)
     if node is None:
         return None
     if node.type in ('function_pointer_type', 'closure_expression') or head(node) == 'fn':
@@ -122,8 +124,8 @@ def given_nodes(parameters):
 def held(node):
     """What a field holds: ('dyn', trait) for Box<dyn T> / Arc<dyn T> / Rc<dyn T> / &dyn T / Option<Box<dyn T>>;
     ('concrete', type) for a plain type behind a box; None otherwise."""
-    while node is not None and node.type == 'reference_type':
-        node = node.child_by_field_name('type')
+    while node is not None and node.type in ('reference_type', 'bounded_type'):
+        node = node.child_by_field_name('type') or (node.named_children[0] if node.named_children else None)
     if node is None or node.type == 'dynamic_type':
         return ('dyn', base(node.child_by_field_name('trait'))) if node is not None else None
     if node.type != 'generic_type':
@@ -245,6 +247,18 @@ def given_names(function):
     return {one for one, _ in given_nodes(function.child_by_field_name('parameters'))}
 
 
+def given_back(body):
+    """The expressions a block gives back: every `return`, and its last line when that line is an answer."""
+    out = []
+    for one in walk(body):
+        if one.type == 'return_expression':
+            out.append(one.child_by_field_name('value') or one)
+    last = body.named_children[-1] if body.named_children else None
+    if last is not None and last.type not in ('let_declaration', 'expression_statement', 'empty_body'):
+        out.append(last)
+    return out
+
+
 def method_of(call):
     """(the name of the method, what it goes on, the values inside the brackets) of one call."""
     return called(call), called_on(call), (call.child_by_field_name('arguments').named_children
@@ -324,6 +338,7 @@ class RustSigns:
         self.trait_impls = {}  # trait key -> set of records that implement it
         self.traits = {}  # trait record -> TraitInfo
         self.file_impls = {}  # source -> [ImplInfo] of that file
+        self.record_impls = {}  # record -> [ImplInfo] of that type, written in several blocks
         self.patterns = patterns()
 
     def join(self, records):
@@ -379,6 +394,8 @@ class RustSigns:
             self.trait_impls.setdefault(info.trait_key, set()).add(info.record)
         self.impls.append(info)
         self.file_impls.setdefault(source, []).append(info)
+        if info.record:
+            self.record_impls.setdefault(info.record, []).append(info)
         for function in info.functions:
             self.functions.append((source, space, function, info.record))
 
@@ -449,6 +466,15 @@ class RustSigns:
         for key in set(keys):
             found |= set(self.trait_impls.get(key, ()))
         return {one for one in found if one in self.language.records}
+
+    def works(self, record):
+        """Whether a type of this project writes methods of its own: a value that only holds data does not."""
+        for impl in self.record_impls.get(record, ()):
+            if impl.trait_word:
+                continue
+            if any(self.self_kind(one) is not None for one in impl.functions):
+                return True
+        return False
 
     def foreign(self, word, source, space):
         """Whether a type word names a thing of a library: not declared in this project, yet named in its imports."""
