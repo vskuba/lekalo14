@@ -236,3 +236,67 @@ def test_observer_not_a_list_filled_by_the_class_and_emptied_before_the_loop(tmp
     found = observers(tmp_path, source)
     assert ('observer', 'shop.RealSubject', ['shop.RealSubject']) in found
     assert all(one[1] != 'shop.Loader' for one in found)
+
+
+def test_observer_loop_over_a_list_no_parameter_was_put_into(tmp_path):
+    source = '''
+        from typing import Callable
+
+        class Node:
+            def work(self):
+                pass
+
+        class Batch:
+            def __init__(self):
+                self._nodes: list[Node] = []
+                self._drawn: list[Callable] = []
+
+            def add(self, node: Node):
+                self._nodes.append(node)
+                self._drawn.append(node.work)
+
+            def draw(self):
+                for func in self._drawn:
+                    func()
+    '''
+    assert observers(tmp_path, source) == []
+
+
+def test_observer_forwarding_its_own_method_is_no_observer(tmp_path):
+    source = '''
+        class Box:
+            def delete(self, layout):
+                pass
+
+        class Line:
+            def __init__(self):
+                self.boxes: list[Box] = []
+
+            def add_box(self, box: Box):
+                self.boxes.append(box)
+
+            def delete(self, layout):
+                for box in self.boxes:
+                    box.delete(layout)
+    '''
+    assert observers(tmp_path, source) == []
+
+
+def test_observer_a_bare_call_to_each_one_is_a_worker_not_a_notification(tmp_path):
+    source = '''
+        class Worker:
+            def __init__(self):
+                self.workers: list['Player'] = []
+
+            def add(self, player: 'Player'):
+                self.workers.append(player)
+
+            def run(self):
+                for player in self.workers:
+                    player.work()
+
+        class Player:
+            def work(self):
+                pass
+    '''
+    assert observers(tmp_path, source) == []

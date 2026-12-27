@@ -382,7 +382,7 @@ def plain_data(name):
         return True
     if root in ('builtins', 'typing', 'typing_extensions', 'collections', 'datetime', 'time', 'calendar', 'logging',
                 'decimal', 'fractions', 'numbers', 'uuid', 'pathlib', 'io', '_io', 're', 'types', 'functools',
-                'itertools', 'operator', 'enum', 'abc'):
+                'itertools', 'operator', 'enum', 'abc', 'weakref'):
         return True
     return False
 

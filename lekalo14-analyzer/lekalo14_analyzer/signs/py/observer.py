@@ -257,7 +257,8 @@ class Sign:
                                         puts.append((prop, value.id, False, one.lineno, method))
             if not puts:
                 continue
-            for field, _, _, _, _ in puts:
+            put_fields = {field for field, _, _, _, _ in puts}
+            for field in put_fields:
                 fields.add(field)
             map_fields = {field for field, _, is_map, _, _ in puts if is_map}
             annotations = {}
@@ -318,7 +319,7 @@ class Sign:
             for method, nodes in zip(methods, method_nodes):
                 for loop in (one for one in nodes if isinstance(one, (ast.For, ast.AsyncFor))):
                     field, form = loop_field(loop.iter, fields)
-                    if field is None:
+                    if field is None or field not in put_fields:
                         continue
                     if field_cleared_before(nodes, field, loop.lineno) and any(
                             add_method.name in self_called_adds for f, _, _, _, add_method in puts if f == field):
@@ -355,15 +356,16 @@ class Sign:
                         if stops_early(body):
                             continue
                         for call, method_name in calls_of(body, name):
+                            if not call.args and not call.keywords:
+                                continue  # a bare call tells nobody anything: that is a worker, not a notification
                             self.found.append((full, rel, call.lineno, item_type, method_name, method.name))
 
     def join(self, records, types):
         for full, rel, line, item_type, called, owner in self.found:
             if full not in types.all:
                 continue
-            if called is not None and called == owner and (
-                    item_type is None or item_type == full or item_type in types.above(full)):
-                continue  # a Composite walks children of its own type and calls its own method
+            if called is not None and called == owner:
+                continue  # forwarding its own method to a list is a composite or a chain, not an observer
             parts = {full}
             if item_type in types.all:
                 heirs = types.below(item_type)
