@@ -327,7 +327,10 @@ function analyzer(root, DT, options) {
     jobId = 0,
     foundGroups = [],
     foundFlat = [],
-    foundDefaulted = false;
+    foundDefaulted = false,
+    marked = new Set(),
+    markedFind = -1,
+    methodActionsByPosition = new Map();
   try {
     const s = JSON.parse(localStorage.getItem("lekalo14-map-logic"));
     if (s && Array.isArray(s.set) && DT.sets[s.lang]) {
@@ -408,6 +411,14 @@ function analyzer(root, DT, options) {
     selected = hovered = pinned = -1;
     flight = flightTarget = 0;
     previousLevel = null;
+    marked = new Set();
+    markedFind = -1;
+    methodActionsByPosition = new Map();
+    for (let i = 0; i < actionCount; i++) {
+      const pos = model.actions[i][0];
+      if (!methodActionsByPosition.has(pos)) methodActionsByPosition.set(pos, []);
+      methodActionsByPosition.get(pos).push(i);
+    }
     circles = new Map();
     nestedCache = new Map();
     pieceCount = piecesAt(+element("z").value);
@@ -944,6 +955,14 @@ function analyzer(root, DT, options) {
     if (node == selected || node == hovered) {
       ctx.strokeStyle = inkColor;
       ctx.lineWidth = node == selected ? 3 : 2;
+      ctx.beginPath();
+      ctx.arc(circle.x, circle.y, radius + (inside ? 1 : 2.5), 0, 7);
+      ctx.stroke();
+    }
+    if (marked.has(node)) {
+      // the same ink ring a hovered circle wears: the circles that hold the find's functions
+      ctx.strokeStyle = inkColor;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(circle.x, circle.y, radius + (inside ? 1 : 2.5), 0, 7);
       ctx.stroke();
@@ -1658,6 +1677,59 @@ function analyzer(root, DT, options) {
       selectTab("found");
     }
   }
+  // mark every circle on the screen that holds one of the find's functions
+  function markFind(entry) {
+    marked = new Set();
+    markedFind = entry.index;
+    const present = withNested(circles);
+    for (const pos of entry.methodPositions) {
+      for (const action of methodActionsByPosition.get(pos) || []) {
+        for (let u = parentOf[action]; u >= 0; u = parentOf[u]) if (present.has(u)) marked.add(u);
+      }
+    }
+    requestDraw();
+  }
+  // open the circle that carries the name of the find, moving the slider only for that
+  function openFindCircle(entry) {
+    let target = entry.largestNode || -1;
+    if (!target && entry.sign) {
+      for (let n = model.methodTreeEnd; n < nodeCount; n++) {
+        const q = patternOfNode(n);
+        if (q && q[0] == 1 && q[1] == entry.sign[0] && q[2] && q[2].includes(entry.place) && (target < 0 || weight[n] > weight[target])) target = n;
+      }
+    }
+    if (target < 0) return;
+    if (previousLevel == null) previousLevel = element("z").value;
+    const kk = target >= actionCount ? nodeCount - target : actionCount;
+    element("z").value = Math.max(0, Math.floor(100 * (1 - Math.log(Math.max(1, kk)) / Math.log(actionCount)) * 2) / 2);
+    selected = target;
+    updateLevel();
+    if (!circles.has(target)) {
+      let u = target;
+      while (u >= 0 && !circles.has(u)) u = parentOf[u];
+      if (u >= 0) selected = u;
+    }
+    showPanel();
+    requestDraw();
+  }
+  element("found").onclick = e => {
+    const b = e.target.closest("[data-find]");
+    if (!b) return;
+    const entry = foundFlat[+b.dataset.find];
+    if (!entry) return;
+    entry.index = +b.dataset.find;
+    if (markedFind == entry.index) {
+      marked = new Set();
+      markedFind = -1;
+      for (const x of element("found").querySelectorAll("[data-find]")) x.setAttribute("aria-pressed", "false");
+      if (selected >= 0) deselect();
+      requestDraw();
+      return;
+    }
+    for (const x of element("found").querySelectorAll("[data-find]")) x.setAttribute("aria-pressed", x == b);
+    openFindCircle(entry);
+    markFind(entry);
+  };
   // a pattern made of patterns: the files of every one of them, under its name
   function proposedBlocks(n) {
     const pattern = patternOfNode(n);

@@ -153,6 +153,28 @@ test("the Found rows carry the number of finds at the right", () => {
   assert.ok(source.indexOf('`${analyzerText.found} ${formatNumber(total)}`', render) > render, "the tab carries the total");
 });
 
+test("a click on a find marks the circles holding its functions, a second click takes the mark away", () => {
+  const at = (needle, from) => source.indexOf(needle, from);
+  const click = at('element("found").onclick', 0);
+  assert.ok(at("markedFind == entry.index", click) > click, "the same find toggles");
+  assert.ok(at("marked = new Set()", click) > click, "the second click clears the mark");
+  const mark = at("function markFind", 0);
+  assert.ok(at("withNested(circles)", mark) > mark, "the mark stands on the circles on the screen");
+  assert.ok(at("methodActionsByPosition.get(pos)", mark) > mark, "the mark follows the find's functions");
+  const draw = at("function drawCircle", 0);
+  assert.ok(at("if (marked.has(node))", draw) > draw, "a marked circle wears the ink ring");
+});
+
+test("a find opens the circle that carries its name, and the slider moves only for that", () => {
+  const at = (needle, from) => source.indexOf(needle, from);
+  const open = at("function openFindCircle", 0);
+  assert.ok(at("q[2] && q[2].includes(entry.place)", open) > open, "the circle is found by the sign's place");
+  assert.ok(at("entry.largestNode", open) > open, "a circle find opens its largest circle");
+  assert.ok(at('if (target < 0) return;', open) > open, "no named circle: the slider stays");
+  const click = at('element("found").onclick', 0);
+  assert.ok(at("openFindCircle(entry);", click) < at("markFind(entry);", click), "the slider moves before the mark is laid");
+});
+
 test("Made of does not draw a second line when it repeats the title", () => {
   const madeOf = source.indexOf('analyzerText.madeOf');
   assert.ok(madeOf >= 0, "Made of is in analyzer.js");
