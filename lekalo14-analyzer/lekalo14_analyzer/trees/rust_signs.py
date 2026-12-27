@@ -297,19 +297,30 @@ class StructInfo:
     def __init__(self, source, space, node):
         self.source, self.space = source, space
         self.fields = {}  # field name -> (type node, line of the declaration)
+        self.placed = {}  # a tuple struct: the place in the brackets -> (type node, line)
+        self.params = set()  # the names a generic type stands for
         self.bounds = {}  # generic parameter name -> set of bound trait words
         for one in node.named_children:
             if one.type == 'type_parameters':
                 for param in one.named_children:
                     if param.type == 'type_parameter':
+                        self.params.add(text(param.child_by_field_name('name')))
                         bounds = param.child_by_field_name('bounds')
                         if bounds is not None:
                             self.bounds[text(param.child_by_field_name('name'))] = {base(c) for c in bounds.named_children}
         body = node.child_by_field_name('body')
         if body is not None:
+            if node.type == 'enum_variant':
+                for place, one in enumerate(body.named_children):
+                    self.placed[str(place)] = (one, one.start_point.row + 1)
+                return
             for one in body.named_children:
                 if one.type == 'field_declaration':
                     self.fields[text(one.child_by_field_name('name'))] = (one.child_by_field_name('type'), one.start_point.row + 1)
+                elif one.type == 'ordered_field_declaration_list':
+                    for place, two in enumerate(one.named_children):
+                        if two.type == 'field_declaration':
+                            self.placed[str(place)] = (two.child_by_field_name('type'), two.start_point.row + 1)
 
 
 class ImplInfo:
@@ -317,6 +328,12 @@ class ImplInfo:
         self.source, self.space, self.node = source, space, node
         self.word = base(node.child_by_field_name('type'))
         self.record = None
+        self.params = set()  # the generic names this block stands for
+        for one in node.named_children:
+            if one.type == 'type_parameters':
+                for param in one.named_children:
+                    if param.type == 'type_parameter':
+                        self.params.add(text(param.child_by_field_name('name')))
         self.trait_word, self.trait_full, self.trait_key = '', None, ''
         body = node.child_by_field_name('body')
         self.functions = [one for one in body.named_children if one.type == 'function_item'] if body is not None else []
