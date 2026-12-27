@@ -70,6 +70,25 @@ signs:
     - "lekalo14-analyzer/lekalo14_analyzer/js/signs_js.js"
     - "lekalo14-analyzer/lekalo14_analyzer/golang/signs_go.go"
 
+sign:
+  description: How one design pattern looks in one language, a file for a pattern
+  files: "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/{pattern}.*"
+  except:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/__init__.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/*_test.py"
+
+sign_test:
+  description: Proves a sign on small sources, what it finds and what it must not find
+  files: "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/{pattern}_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
+sign_package:
+  description: The folder of the signs, it names no pattern
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/__init__.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/__init__.py"
+
 sign_groups:
   description: Joins the signs into groups, the same for every language
   files: "lekalo14-analyzer/lekalo14_analyzer/sign_groups.py"

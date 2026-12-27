@@ -43,6 +43,8 @@ lekalo14-analyzer = "lekalo14_analyzer.__main__:main"
 [tool.setuptools]
 packages = [
     "lekalo14_analyzer",
+    "lekalo14_analyzer.signs",
+    "lekalo14_analyzer.signs.py",
     "lekalo14_analyzer.steps",
     "lekalo14_analyzer.trees",
     "lekalo14_analyzer.trees.languages",
@@ -54,6 +56,7 @@ lekalo14_analyzer = [
     "patterns.json",
     "scan.php",
     "signs_php.php",
+    "signs/php/*.php",
     "src/engine.js",
     "src/analyzer.js",
     "src/architecture.js",
