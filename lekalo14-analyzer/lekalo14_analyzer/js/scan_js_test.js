@@ -99,6 +99,20 @@ test("a built file with long lines is left out, a hand file at 110 is kept", () 
   assert.deepEqual(Object.keys(got.at).sort(), ["edge", "hand"]);
 });
 
+test("the built measure is JavaScript only: long .ts, .tsx and .jsx stay, long .mjs and .cjs go", () => {
+  const long = `function f() { return '${"x".repeat(160)}'; }`;
+  const got = facts({
+    "handts.ts": long,
+    "handtsx.tsx": long,
+    "handjsx.jsx": long,
+    "built.mjs": long,
+    "built.cjs": long,
+    "hand.js": "function f() { return 1; }\n",
+  });
+  assert.equal(got.files, 4);
+  assert.deepEqual(Object.keys(got.at).sort(), ["hand", "handjsx", "handts", "handtsx"]);
+});
+
 test("files that load each other are linked, libraries stay outside", () => {
   const { at } = facts({
     "x/a.js": "const { go } = require('../y');\nconst l = require('lodash');\nfunction f() { go(l); }",

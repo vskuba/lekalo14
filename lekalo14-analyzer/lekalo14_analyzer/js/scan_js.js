@@ -9,8 +9,11 @@ const fs = require("fs"),
 const SKIP = new Set([".git", "node_modules", "dist", "build", "coverage", "vendor"]);
 const SOURCE = /\.(?:js|jsx|mjs|cjs|ts|tsx)$/;
 const NOT_SOURCE = /\.min\.js$|\.d\.ts$/;
-// Linguist's minified measure: bytes per line above 110 is built, not written by hand.
+// Linguist's minified measure, JavaScript only: bytes per line above 110 is built,
+// not written by hand. Nobody builds into .ts, .tsx or .jsx, so those stay read
+// however long their lines are (a hand-written .ts with long SQL still counts).
 const BUILT_AVG_LINE = 110;
+const BUILT_EXT = /\.(?:js|mjs|cjs)$/;
 
 // the libraries that tell what a call on them means
 const FAMILIES = {
@@ -545,7 +548,8 @@ function resolved(root, rel, source, files) {
   return null;
 }
 
-function isBuilt(full) {
+function isBuilt(full, rel) {
+  if (!BUILT_EXT.test(rel)) return false;
   const data = fs.readFileSync(full);
   if (!data.length) return false;
   const lines = data.filter(b => b === 10).length + (data.at(-1) === 10 ? 0 : 1);
@@ -560,7 +564,7 @@ function sources(root, dirs) {
     if (stat.isDirectory()) {
       if (rel === "." || !SKIP.has(path.basename(rel)))
         for (const one of fs.readdirSync(full).sort()) if (!one.startsWith(".")) visit(path.posix.join(rel, one));
-    } else if (stat.isFile() && SOURCE.test(rel) && !NOT_SOURCE.test(rel) && !isBuilt(full)) out.push(rel);
+    } else if (stat.isFile() && SOURCE.test(rel) && !NOT_SOURCE.test(rel) && !isBuilt(full, rel)) out.push(rel);
   };
   for (const one of dirs) visit(one);
   return [...new Set(out)];
