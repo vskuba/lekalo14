@@ -1,0 +1,130 @@
+"""Proves the template method sign on small PHP sources: what it finds and what it must not find."""
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+SCAN = HERE.parents[1] / 'scan.php'
+VENDOR = Path(os.environ['LEKALO14_PHP_VENDOR']) if os.environ.get('LEKALO14_PHP_VENDOR') else None
+pytestmark = pytest.mark.skipif(
+    not VENDOR or not (VENDOR / 'nikic/php-parser').is_dir(),
+    reason='LEKALO14_PHP_VENDOR is not set' if not VENDOR else 'no nikic/php-parser in LEKALO14_PHP_VENDOR')
+
+
+def found(tmp_path, files, kind='template_method'):
+    """The groups of one kind of a small project."""
+    (tmp_path / 'src').mkdir(parents=True, exist_ok=True)
+    if not (tmp_path / 'vendor').exists():
+        (tmp_path / 'vendor').symlink_to(VENDOR)
+    for name, text in files.items():
+        (tmp_path / 'src' / name).write_text(text)
+    out = tmp_path / 'facts.json'
+    subprocess.run(['php', str(SCAN), str(tmp_path), str(out), 'src'], check=True, capture_output=True, timeout=30)
+    return [(g['name'], [p.split('\\')[-1] for p in g['parts']], g['line'])
+            for one in json.loads(out.read_text()) for g in one.get('groups', ()) if g['kind'] == kind]
+
+
+def test_a_parent_calls_its_abstract_step_in_two_children(tmp_path):
+    """The first call to an abstract step is the line; the parent and its children are the parts."""
+    text = '''<?php
+namespace App;
+abstract class Task {
+    public function run(): void {
+        $this->start();
+        $this->step();
+        $this->finish();
+    }
+    protected function start(): void {}
+    abstract protected function step(): void;
+    protected function finish(): void {}
+}
+class First extends Task { protected function step(): void { echo 'first'; } }
+class Second extends Task { protected function step(): void { echo 'second'; } }
+'''
+    assert found(tmp_path, {'task.php': text}) == [
+        ('App.Task::run', ['First', 'Second', 'Task'], 6)]
+
+
+def test_the_step_may_be_implemented_by_an_ancestor(tmp_path):
+    """Two concrete children can inherit one implementation from a class between them and the parent."""
+    text = '''<?php
+namespace App;
+abstract class Task {
+    public function run(): void { $this->step(); }
+    abstract protected function step(): void;
+}
+abstract class BaseTask extends Task {
+    protected function step(): void { echo 'base'; }
+}
+class First extends BaseTask {}
+class Second extends BaseTask {}
+'''
+    assert found(tmp_path, {'task.php': text}) == [
+        ('App.Task::run', ['First', 'Second', 'Task'], 4)]
+
+
+def test_a_step_that_only_creates_is_factory_method(tmp_path):
+    """When every child only gives back a new object, the sign belongs to factory method."""
+    text = '''<?php
+namespace App;
+class Product {}
+abstract class Factory {
+    public function make(): Product { return $this->create(); }
+    abstract protected function create(): Product;
+}
+class First extends Factory { protected function create(): Product { return new Product(); } }
+class Second extends Factory { protected function create(): Product { return new Product(); } }
+'''
+    assert found(tmp_path, {'factory.php': text}) == []
+
+
+def test_a_step_that_only_gives_a_constant_is_not_template_method(tmp_path):
+    """A getter of a literal or a class constant is not a step with work in the children."""
+    for first, second in (("return 'one';", "return 'two';"), ("return self::NAME;", "return self::NAME;")):
+        text = f'''<?php
+namespace App;
+abstract class Named {{
+    public function run(): string {{ return $this->name(); }}
+    abstract protected function name(): string;
+}}
+class First extends Named {{ protected function name(): string {{ {first} }} }}
+class Second extends Named {{ protected function name(): string {{ {second} }} }}
+'''
+        path = tmp_path / str(abs(hash(first + second)))
+        assert found(path, {'named.php': text}) == []
+
+
+def test_one_child_or_a_concrete_step_is_not_template_method(tmp_path):
+    """The step must be abstract in the parent and have two children implementing it."""
+    one = '''<?php
+namespace App;
+abstract class Task {
+    public function run(): void { $this->step(); }
+    abstract protected function step(): void;
+}
+class Only extends Task { protected function step(): void { echo 'only'; } }
+'''
+    assert found(tmp_path / 'one', {'task.php': one}) == []
+    concrete = '''<?php
+namespace App;
+abstract class Task {
+    public function run(): void { $this->step(); }
+    protected function step(): void { echo 'parent'; }
+}
+class First extends Task {}
+class Second extends Task {}
+'''
+    assert found(tmp_path / 'concrete', {'task.php': concrete}) == []
+    uncalled = '''<?php
+namespace App;
+abstract class Task {
+    public function run(): void { echo 'run'; }
+    abstract protected function step(): void;
+}
+class First extends Task { protected function step(): void { echo 'first'; } }
+class Second extends Task { protected function step(): void { echo 'second'; } }
+'''
+    assert found(tmp_path / 'uncalled', {'task.php': uncalled}) == []

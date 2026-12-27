@@ -1,0 +1,165 @@
+<?php
+// Template method: a concrete method of a parent calls on itself a method that is abstract in the parent,
+// and at least two children of the project implement that step.
+use PhpParser\Node;
+
+class TemplateMethodSign
+{
+    /** class => ['abstract' => set, 'methods' => [name => ['abstract' => bool, 'body' => new|literal|other]]] */
+    private array $classes = [];
+    /** parent => [method => ['line' => int, 'step' => string]] */
+    private array $templates = [];
+
+    public function read(PhpSigns $signs, array $ast, string $file): void
+    {
+        $finder = $signs->finder();
+        $classes = array_filter($finder->findInstanceOf($ast, Node\Stmt\Class_::class),
+            fn (Node\Stmt\Class_ $class) => isset($class->namespacedName));
+        foreach ($classes as $class) {
+            $name = $class->namespacedName->toString();
+            $abstract = [];
+            $methods = [];
+            foreach ($class->getMethods() as $method) {
+                $methodName = $method->name->toString();
+                if ($method->isAbstract()) {
+                    $abstract[$methodName] = true;
+                    $methods[$methodName] = ['abstract' => true, 'body' => 'abstract'];
+                    continue;
+                }
+                $body = 'other';
+                if ($signs->onlyCreates($method)) {
+                    $body = 'new';
+                } elseif ($this->onlyLiteral($method)) {
+                    $body = 'literal';
+                }
+                $methods[$methodName] = ['abstract' => false, 'body' => $body];
+            }
+            $this->classes[$name] = ['abstract' => $abstract, 'methods' => $methods];
+            if (!$abstract) {
+                continue;
+            }
+            foreach ($class->getMethods() as $method) {
+                if ($method->isAbstract() || $method->isStatic()) {
+                    continue;
+                }
+                $stmts = $method->stmts ?? [];
+                if (count($stmts) === 1 && $stmts[0] instanceof Node\Stmt\Return_) {
+                    continue; // returning the step's answer is delegation, not a skeleton
+                }
+                foreach ($finder->findInstanceOf($stmts, Node\Expr\MethodCall::class) as $call) {
+                    if ($signs->variable($call->var) !== 'this' || !$call->name instanceof Node\Identifier) {
+                        continue;
+                    }
+                    $step = $call->name->toString();
+                    if (isset($abstract[$step])) {
+                        $this->templates[$name][$method->name->toString()] = ['line' => $call->getStartLine(),
+                            'step' => $step];
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    public function join(PhpSigns $signs, array &$records): void
+    {
+        $byName = [];
+        foreach ($records as $i => $one) {
+            $byName[$one['name']] = $i;
+        }
+        $children = $signs->childrenOf($records);
+        foreach ($this->templates as $parent => $methods) {
+            if (!isset($byName[$parent])) {
+                continue;
+            }
+            foreach ($methods as $method => $one) {
+                $step = $one['step'];
+                $parts = [];
+                $bodies = [];
+                for ($queue = [$parent], $seen = [$parent => true]; $queue;) {
+                    $name = array_pop($queue);
+                    foreach ($children[$name] ?? [] as $child) {
+                        if (isset($seen[$child])) {
+                            continue;
+                        }
+                        $seen[$child] = true;
+                        $queue[] = $child;
+                        if (!isset($byName[$child]) || ($records[$byName[$child]]['kind'] ?? null) !== 'class') {
+                            continue;
+                        }
+                        $body = $this->implementation($child, $parent, $step, $records, $byName);
+                        if ($body !== null) {
+                            $parts[] = $child;
+                            $bodies[] = $body;
+                        }
+                    }
+                }
+                if (count($parts) < 2) {
+                    continue;
+                }
+                if (count(array_filter($bodies, fn (string $body) => $body === 'new')) === count($bodies)) {
+                    continue; // the step only gives back a new object: factory method
+                }
+                if (count(array_filter($bodies, fn (string $body) => $body === 'literal')) === count($bodies)) {
+                    continue; // the step only gives back a constant
+                }
+                $parts[] = $parent;
+                $parts = array_values(array_unique($parts));
+                sort($parts);
+                $records[$byName[$parent]]['groups'][] = ['kind' => 'template_method',
+                    'name' => strtr($parent, '\\', '.').'::'.$method, 'file' => $records[$byName[$parent]]['file'],
+                    'line' => $one['line'], 'parts' => $parts];
+            }
+        }
+    }
+
+    /** The body kind of the step as the concrete child implements it, or null when it does not. */
+    private function implementation(string $child, string $parent, string $step, array $records, array $byName): ?string
+    {
+        for ($name = $child, $seen = []; isset($byName[$name]) && $name !== $parent && !isset($seen[$name]);) {
+            $seen[$name] = true;
+            $method = $this->classes[$name]['methods'][$step] ?? null;
+            if ($method !== null && !$method['abstract']) {
+                return $method['body'];
+            }
+            if ($method !== null && $method['abstract']) {
+                return null;
+            }
+            $name = $records[$byName[$name]]['ext'][0] ?? '';
+        }
+        return null;
+    }
+
+    /** A body of one return of a literal or a class constant. */
+    private function onlyLiteral(Node\Stmt\ClassMethod $method): bool
+    {
+        $stmts = $method->stmts ?? [];
+        return count($stmts) === 1 && $stmts[0] instanceof Node\Stmt\Return_
+            && $stmts[0]->expr instanceof Node && $this->literal($stmts[0]->expr);
+    }
+
+    private function literal(Node $expr): bool
+    {
+        if ($expr instanceof Node\Scalar\String_ || $expr instanceof Node\Scalar\LNumber
+            || $expr instanceof Node\Scalar\DNumber) {
+            return true;
+        }
+        if ($expr instanceof Node\Expr\ConstFetch) {
+            return in_array(strtolower($expr->name->toString()), ['true', 'false', 'null'], true);
+        }
+        if ($expr instanceof Node\Expr\ClassConstFetch) {
+            return true;
+        }
+        if ($expr instanceof Node\Expr\Array_) {
+            foreach ($expr->items as $item) {
+                if ($item === null || $item->unpack || !$this->literal($item->value)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+}
+
+return new TemplateMethodSign();
