@@ -802,7 +802,10 @@ class Signs {
     if (type && type.map) return { kind: "map", element: type.element, key: type.key ?? null };
     if (type && type.list) return null;
     const initIsMap = node => node && node.type === "NewExpression" && node.callee.type === "Identifier" && node.callee.name === "Map";
-    const initIsObject = node => node && node.type === "ObjectExpression";
+    const initIsObject = node => node && (node.type === "ObjectExpression" ||
+        (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "create" &&
+         node.callee.object && node.callee.object.type === "Identifier" && node.callee.object.name === "Object" &&
+         node.arguments.length === 1 && node.arguments[0].type === "NullLiteral"));
     if (declared && declared.value) {
       if (initIsMap(declared.value)) return { kind: "map", element: null, key: null };
       if (initIsObject(declared.value)) return { kind: "object", element: null, key: null };

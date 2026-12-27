@@ -139,3 +139,19 @@ export class Registry {
 }
 '''
     assert found(tmp_path, {'registry.ts': text}) == []
+
+
+def test_an_untyped_map_made_in_the_constructor_is_registry(tmp_path):
+    """Object.create(null) in the constructor, a local alias, a key read from the item."""
+    text = '''export class Registry {
+  declare items: any;
+  constructor() { this.items = Object.create(null); }
+  register(item: any): void {
+    const items = this.items;
+    const id = item.id;
+    items[id] = item;
+  }
+  get(id: string): any { return this.items[id]; }
+}
+'''
+    assert found(tmp_path, {'registry.ts': text}) == [('Registry', ['Registry'], 9)]

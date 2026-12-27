@@ -77,13 +77,12 @@ export class EmailNotifier implements Notifier {
 
 
 def test_a_date_or_error_kept_object_is_not_an_adapter(tmp_path):
-    text = '''import { Moment } from "moment";
-export interface Clock {
+    text = '''export interface Clock {
   now(): string;
 }
-export class MomentClock implements Clock {
-  constructor(private moment: Moment) {}
-  now(): string { return this.moment.now(); }
+export class DateClock implements Clock {
+  constructor(private date: Date) {}
+  now(): string { return this.date.toISOString(); }
 }
 '''
     assert found(tmp_path, {'adapter.ts': text}) == []

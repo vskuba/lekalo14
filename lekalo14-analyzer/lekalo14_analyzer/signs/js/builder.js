@@ -143,10 +143,12 @@ class BuilderSign {
     return found;
   }
 
-  /** Whether a NewExpression makes a class other than the builder, its parent or an iterator. */
+  /** Whether a NewExpression makes a class other than the builder, its parent or an iterable. */
   otherClass(signs, info, expr) {
     const name = signs.newType(expr, info.file);
-    if (!name || name === info.full || name.endsWith("Iterator")) return false;
+    if (!name || name === info.full) return false;
+    const made = signs.classes.get(name);
+    if (made && made.symbolMethods.some(one => one.name === "iterator")) return false;
     return !signs.above(info.full).includes(name);
   }
 }

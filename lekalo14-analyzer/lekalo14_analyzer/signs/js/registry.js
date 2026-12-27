@@ -55,23 +55,26 @@ class RegistrySign {
           proofs.get(field).add(proof);
         };
         signs.ownWalk(entry.node, node => {
-          if (node.type === "AssignmentExpression" && node.operator === "=" && isMember(node.left) && node.left.computed &&
-              signs.thisFieldName(node.left.object) !== null && maps.has(signs.thisFieldName(node.left.object)))
-            record(signs.thisFieldName(node.left.object), node.left.property, node.right);
-          if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "set" &&
-              signs.thisFieldName(node.callee.object) !== null && maps.has(signs.thisFieldName(node.callee.object)) && node.arguments.length >= 2)
-            record(signs.thisFieldName(node.callee.object), node.arguments[0], node.arguments[1]);
+          if (node.type === "AssignmentExpression" && node.operator === "=" && isMember(node.left) && node.left.computed) {
+            const field = this.aliasField(signs, node.left.object, locals);
+            if (field && maps.has(field)) record(field, node.left.property, node.right);
+          }
+          if (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "set" && node.arguments.length >= 2) {
+            const field = this.aliasField(signs, node.callee.object, locals);
+            if (field && maps.has(field)) record(field, node.arguments[0], node.arguments[1]);
+          }
         });
       }
       if (!puts.size) continue;
       for (const entry of methods) {
         const params = signs.methodParams(entry.node, file);
+        const locals = this.locals(entry.node);
         let done = false;
         signs.ownWalk(entry.node, node => {
           if (done || node.type !== "ReturnStatement" || !node.argument) return;
           for (const field of maps.keys()) {
             if (!puts.has(field) || (writers.get(field) || new Set()).has(entry.name)) continue;
-            const keyName2 = this.getterKey(signs, node.argument, field, params);
+            const keyName2 = this.getterKey(signs, node.argument, field, params, locals);
             if (!keyName2) continue;
             if (![...puts.get(field)].some(name => name !== entry.name)) continue;
             if (this.reachesWriter(entry.name, writers.get(field) || new Set(), calls)) continue;
@@ -90,7 +93,6 @@ class RegistrySign {
       if (!this.realProof(signs, fact.proofs, fact.file)) continue;
       const ownerRecord = signs.byName.get(owner);
       if (!ownerRecord) continue;
-      if ((ownerRecord.groups || []).some(group => group.kind === "identity_map")) continue;
       signs.addGroup(ownerRecord, "registry", owner, fact.file, fact.line, [owner]);
     }
   }
@@ -178,7 +180,8 @@ class RegistrySign {
       if (type.name && signs.isObjectName(type.name)) return type.name;
       if (this.touchesValue(entry, valueName) || this.instanceofType(signs, entry, valueName, file)) {
         return this.instanceofType(signs, entry, valueName, file) ||
-          (mapInfo && mapInfo.element && signs.isObjectName(mapInfo.element) ? mapInfo.element : null);
+          (mapInfo && mapInfo.element && signs.isObjectName(mapInfo.element) ? mapInfo.element : null) ||
+          (params.get(valueName).annotation === "TSAnyKeyword" || params.get(valueName).annotation === null ? "any-object" : null);
       }
     } else if (value && value.type === "NewExpression") {
       return signs.newType(value, file);
@@ -204,17 +207,29 @@ class RegistrySign {
     return found;
   }
 
+  /** The map field an expression names, directly or through a local alias of this.field. */
+  aliasField(signs, expr, locals) {
+    if (!expr) return null;
+    const direct = signs.thisFieldName(expr);
+    if (direct) return direct;
+    if (expr.type === "Identifier" && locals && locals.has(expr.name)) {
+      const init = locals.get(expr.name);
+      return init && init.type === "MemberExpression" && !init.computed ? signs.thisFieldName(init) : null;
+    }
+    return null;
+  }
+
   /** The parameter key a getter gives back by, or null. */
-  getterKey(signs, expr, field, params) {
+  getterKey(signs, expr, field, params, locals) {
     while (expr && (expr.type === "TSAsExpression" || expr.type === "TSNonNullExpression")) expr = expr.expression;
     if (expr && expr.type === "LogicalExpression" && (expr.operator === "??" || expr.operator === "||") &&
         (expr.right.type === "NullLiteral" || (expr.right.type === "Identifier" && expr.right.name === "undefined")))
       expr = expr.left;
     if (isCall(expr) && isMember(expr.callee) && !expr.callee.computed && keyName(expr.callee.property) === "get" &&
-        signs.thisFieldName(expr.callee.object) === field && expr.arguments.length === 1 &&
+        this.aliasField(signs, expr.callee.object, locals) === field && expr.arguments.length === 1 &&
         expr.arguments[0].type === "Identifier" && params.has(expr.arguments[0].name))
       return expr.arguments[0].name;
-    if (isMember(expr) && expr.computed && signs.thisFieldName(expr.object) === field &&
+    if (isMember(expr) && expr.computed && this.aliasField(signs, expr.object, locals) === field &&
         expr.property.type === "Identifier" && params.has(expr.property.name))
       return expr.property.name;
     return null;
@@ -235,7 +250,9 @@ class RegistrySign {
   /** A proof is a class of this project, an imported class or a function type, not a template name. */
   realProof(signs, proofs, file) {
     for (const type of proofs) {
-      if (type === "callable") return true;
+      if (type === "callable" || type === "any-object") return true;
+      const alias = signs.declOf(type);
+      if (alias && alias.decl.kind === "type" && alias.decl.node.typeAnnotation && alias.decl.node.typeAnnotation.type === "TSTypeLiteral") return true;
       if (signs.isProjectType(type)) {
         if (signs.contractKind(type) === "interface") return true;
         const shape = this.shapes.get(type);

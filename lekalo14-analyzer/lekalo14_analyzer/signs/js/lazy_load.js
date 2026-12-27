@@ -16,6 +16,7 @@ class LazyLoadSign {
         const params = signs.methodParams(entry.node, file);
         if ([...params.values()].some(p => !p.hasDefault)) continue; // no required parameters
         if (signs.plainReturnType(entry, file)) continue;
+        if (this.plainReturn(entry)) continue; // a boolean, text, number or collection reader gives plain data back
         const paramNames = new Set(params.keys());
         const found = this.lazyIn(signs, info, entry, paramNames, file);
         if (found) this.found.set(info.full + "::" + found.field, { file, line: found.line });
@@ -35,19 +36,27 @@ class LazyLoadSign {
   lazyIn(signs, info, entry, paramNames, file) {
     this._signs = signs;
     const body = entry.node.body;
+    const plainField = field => {
+      const type = signs.fieldTypeInfo(info, field);
+      return !!type && (type.list || type.map || (type.name && signs.isPlainName(type.name)));
+    };
     // shape 1: return this.field ??= make() / ||= make(), or the assignment then a return of the field
     let assigns = [];
     signs.ownWalk(entry.node, node => {
       if (node.type === "AssignmentExpression" && (node.operator === "??=" || node.operator === "||=")) {
         const field = signs.thisFieldName(node.left);
-        if (field && this.makesObject(node.right)) assigns.push({ field, line: lineOf(node), node });
+        if (field && !plainField(field) && this.makesObject(node.right)) assigns.push({ field, line: lineOf(node), node });
       }
     });
     const returnsField = field => [...signs.ownStatements(entry)].some(ret => ret.argument && this.returnIsField(signs, ret.argument, field));
+    const allGiveField = field => {
+      const rets = [...signs.ownStatements(entry)].filter(ret => ret.argument);
+      return rets.length > 0 && rets.every(ret => this.returnIsField(signs, ret.argument, field));
+    };
     for (const one of assigns) {
       if (this.keyedByCaller(entry, paramNames, one.field)) continue;
       const returnedDirectly = [...signs.ownStatements(entry)].some(ret => ret.argument === one.node);
-      if (returnedDirectly || returnsField(one.field)) return { field: one.field, line: one.line };
+      if (returnedDirectly || allGiveField(one.field)) return { field: one.field, line: one.line };
     }
     // shape 2: if the field is empty, assign it; then return the field
     for (const statement of body.body) {
@@ -58,7 +67,7 @@ class LazyLoadSign {
       const scan = node => {
         if (assignLine !== null) return;
         if (node.type === "AssignmentExpression" && node.operator === "=" && signs.thisFieldName(node.left) === field &&
-            this.makesObject(node.right)) assignLine = lineOf(node);
+            this.makesObject(node.right) && !plainField(field)) assignLine = lineOf(node);
       };
       if (statement.consequent) {
         if (statement.consequent.type === "BlockStatement") walk(statement.consequent, scan);
@@ -66,7 +75,7 @@ class LazyLoadSign {
       }
       if (assignLine === null) continue;
       if (this.keyedByCaller(entry, paramNames, field)) continue;
-      if (returnsField(field)) return { field, line: assignLine };
+      if (allGiveField(field)) return { field, line: assignLine };
     }
     // shape 3: if the field is full, give it back; otherwise fill it and give it back
     for (const statement of body.body) {
@@ -83,9 +92,9 @@ class LazyLoadSign {
       let assignLine = null;
       signs.ownWalk(entry.node, node => {
         if (assignLine === null && node.type === "AssignmentExpression" && node.operator === "=" &&
-            signs.thisFieldName(node.left) === field && this.makesObject(node.right) && lineOf(node) > lineOf(statement)) assignLine = lineOf(node);
+            signs.thisFieldName(node.left) === field && this.makesObject(node.right) && !plainField(field) && lineOf(node) > lineOf(statement)) assignLine = lineOf(node);
       });
-      if (assignLine !== null && this.keyedByCaller(entry, paramNames, field) === false && returnsField(field))
+      if (assignLine !== null && this.keyedByCaller(entry, paramNames, field) === false && allGiveField(field))
         return { field, line: assignLine };
     }
     return null;
@@ -139,14 +148,29 @@ class LazyLoadSign {
     return found;
   }
 
-  /** Whether the field is made from a new object or a call, not from a predicate. */
+  /** Whether the return type says plain data: a keyword, a collection or a built-in value. */
+  plainReturn(entry) {
+    const annotation = entry.node.returnType;
+    if (!annotation) return false;
+    const node = annotation.typeAnnotation;
+    if (!node) return false;
+    if (["TSStringKeyword", "TSNumberKeyword", "TSBooleanKeyword", "TSBigIntKeyword", "TSNullKeyword", "TSUndefinedKeyword", "TSVoidKeyword"].includes(node.type)) return true;
+    if (node.type === "TSArrayType") return true;
+    if (node.type === "TSTypeReference") {
+      const name = (node.typeName.type === "Identifier" ? node.typeName.name : "").split(".").pop();
+      return ["Array", "Map", "Set", "WeakMap", "WeakSet", "Promise", "Date", "RegExp", "Record"].includes(name);
+    }
+    return false;
+  }
+
+  /** Whether the field is made from a new working object or a call, not plain data or a collection. */
   makesObject(expr) {
     if (!expr) return false;
-    if (expr.type === "NewExpression") return true;
-    if (isCall(expr)) {
-      const name = isMember(expr.callee) ? keyName(expr.callee.property) : expr.callee.type === "Identifier" ? expr.callee.name : null;
-      return !name || !/^(is|has|can|should)[A-Z]/.test(name);
+    if (expr.type === "NewExpression") {
+      if (expr.callee.type !== "Identifier") return true;
+      return !["Array", "Map", "Set", "WeakMap", "WeakSet", "Promise", "Date", "RegExp", "Error", "Object"].includes(expr.callee.name);
     }
+    if (isCall(expr)) return true;
     return false;
   }
 

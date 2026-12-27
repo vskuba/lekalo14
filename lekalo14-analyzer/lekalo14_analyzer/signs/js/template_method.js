@@ -46,20 +46,31 @@ class TemplateMethodSign {
       let best = null;
       for (const [method, calls] of fact.templates) {
         const steps = [...new Set(calls.map(call => call.step))];
-        const parts = new Set(), nonEmpty = [];
+        // per step: children that write it with work of their own
+        const workSteps = new Map();
+        const parts = new Set();
         for (const child of signs.below(parent)) {
-          const kind = this.implementationKind(signs, child, steps, parent);
-          if (!kind) continue;
-          parts.add(child);
-          if (kind !== "empty") nonEmpty.push(kind);
+          for (const step of steps) {
+            const kind = this.implementationKind(signs, child, [step], parent);
+            if (!kind || kind === "empty" || kind === "read") continue;
+            parts.add(child);
+            if (!workSteps.has(step)) workSteps.set(step, new Set());
+            workSteps.get(step).add(child);
+          }
         }
-        if (parts.size < 2 || !nonEmpty.length) continue;
-        if (nonEmpty.every(kind => kind === "new")) continue; // the step only makes objects: a factory method
-        if (nonEmpty.every(kind => kind === "literal")) continue; // every step is a constant
+        const goodSteps = [...workSteps.entries()].filter(([, children]) => children.size >= 2);
+        const allFactory = goodSteps.length > 0 && goodSteps.every(([step]) => [...workSteps.get(step)].every(c => this.facts.get(c)?.kinds.get(step) === "new"));
+        const allLiteral = goodSteps.length > 0 && goodSteps.every(([step]) => [...workSteps.get(step)].every(c => this.facts.get(c)?.kinds.get(step) === "literal"));
+        if (parts.size < 2 || !goodSteps.length || allFactory || allLiteral) continue;
+        // two working steps, or one working step plus statements of the skeleton's own
+        const parentInfo = signs.classes.get(parent);
+        const skeleton = parentInfo?.methods.get(method)?.node;
+        const ownStatements = skeleton?.body?.body?.some(s => !(s.type === "ExpressionStatement" && isCall(s.expression) && isMember(s.expression.callee) && !s.expression.callee.computed && s.expression.callee.object.type === "ThisExpression")) || false;
+        if (goodSteps.length < 2 && !ownStatements) continue;
         if (!best || parts.size > best.parts.size ||
             (parts.size === best.parts.size && (calls.length > best.calls.length ||
              (calls.length === best.calls.length && calls[0].line < best.calls[0].line))))
-          best = { method, calls, parts, nonEmpty };
+          best = { method, calls, parts, nonEmpty: goodSteps.map(([step]) => step) };
       }
       if (!best) continue;
       const parts = best.parts;
@@ -81,10 +92,12 @@ class TemplateMethodSign {
     return null;
   }
 
-  /** "empty", "new", "literal" or "other" for a method body. */
+  /** "empty", "new", "literal", "read" or "other" for a method body. */
   bodyKind(signs, info, entry, seen) {
     if (!entry.node.body || entry.node.body.type !== "BlockStatement") return "other";
     if (!entry.node.body.body.length) return "empty";
+    // a step that only reads a field is a computed property, not work
+    if (entry.node.body.body.every(s => s.type === "ReturnStatement" && s.argument && this.readsOnlyField(s.argument))) return "read";
     let hasThrow = false, returns = [];
     const made = new Set();
     signs.ownWalk(entry.node, node => {
@@ -132,6 +145,16 @@ class TemplateMethodSign {
       }
     });
     return !bad && !!entry.node.body.body.length;
+  }
+
+  /** Whether an expression only walks this.field, with no call in it. */
+  readsOnlyField(expr) {
+    let root = expr;
+    while (isMember(root) && !root.computed) root = root.object;
+    if (root.type !== "ThisExpression") return false;
+    let foundCall = false;
+    walk(expr, node => { if (node.type === "CallExpression") foundCall = true; });
+    return !foundCall;
   }
 
   isLiteral(expr) {

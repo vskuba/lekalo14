@@ -83,8 +83,10 @@ class AdapterSign {
       return { kind: "object", type: type.name, collection: false, imported: signs.importedType(file, type.name) };
     }
     if (type.func) return { kind: "object", type: null, collection: false, imported: false };
-    // no type written: what was given to the field decides
+    // a field made by the class itself (new in its initializer) is not kept from outside
     const declared = info.fields.get(field);
+    if (declared && declared.value && declared.value.type === "NewExpression") return { kind: "made", type: null, collection: false, imported: false };
+    // no type written: what was given to the field decides
     const inits = [];
     if (declared && declared.value) inits.push(declared.value);
     const collect = node => {
@@ -164,10 +166,13 @@ class AdapterSign {
     return { handLine, handField, params: paramNames };
   }
 
-  /** Plain data, streams, collections, dates, loggers, errors and identifiers are no foreign object. */
+  /** The classes of the language itself, and error shapes: plain data, not a foreign object. */
   excludedType(type) {
-    const short = type.split(".").pop().toLowerCase();
-    return /^(exception|uuid|ulid|datetime|date|logger|container|carbon|collection|iterator|stream|error|buffer|response|request|moment|dayjs|luxon|subject|observable|eventemitter)/.test(short);
+    const short = type.split(".").pop();
+    return ["Array", "Map", "Set", "WeakMap", "WeakSet", "Date", "RegExp", "Promise", "Error", "Buffer", "URL", "URLSearchParams",
+        "TextEncoder", "TextDecoder", "Blob", "File", "FormData", "Headers", "Request", "Response", "AbortController", "AbortSignal",
+        "ReadableStream", "WritableStream", "TransformStream", "Event", "EventTarget", "CustomEvent", "MessageEvent", "EventEmitter",
+        "Iterator", "Generator", "AsyncIterator"].includes(short) || /Error$/.test(short) || /Exception$/.test(short);
   }
 }
 
