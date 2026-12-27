@@ -116,30 +116,31 @@ class Sign:
             parents = [one for one in types.above(full) if one in types.all]
             if not parents:
                 continue
-            for parent in parents:
-                parent_node, _, parent_methods, parent_noops, parent_works = self.classes.get(
-                    parent, (None, None, [], {}, {}))
-                if parent_node is None:
+            direct = types.all[full].get('ext', []) + types.all[full].get('impl', [])
+            parent = next((one for one in direct if one in self.classes), None)
+            if parent is None:
+                continue
+            parent_node, _, parent_methods, parent_noops, parent_works = self.classes[parent]
+            # the parent calls its children to fill a method in; a hook every class may leave empty is no contract
+            contract = {one.name for one in parent_methods if is_abstract_method(one)}
+            if not contract:
+                continue
+            inherited = set(contract)
+            for one in parents:  # abstracts the higher ancestors still leave open
+                if one in self.classes and one != parent:
+                    inherited |= {m.name for m in self.classes[one][2] if is_abstract_method(m)}
+            written = {one.name for one in methods}
+            if not inherited <= written:
+                continue  # a class that leaves an abstract open is not an answer, it cannot even be made
+            real = []
+            for sibling in types.below(parent):
+                if sibling == full or sibling not in self.classes:
                     continue
-                parent_by_name = {one.name: one for one in parent_methods}
-                if not any(is_abstract_method(one) or parent_works.get(one.name) for one in parent_methods):
-                    continue
-                if all(one.name in parent_by_name and parent_noops.get(one.name)
-                       for one in methods):
-                    continue  # only empty hooks of an empty parent method
-                real = []
-                for sibling in types.below(parent):
-                    if sibling == full:
-                        continue
-                    sibling_node, _, sibling_methods, _, sibling_works = self.classes.get(
-                        sibling, (None, None, [], {}, {}))
-                    if sibling_node is None:
-                        continue
-                    if any(sibling_works.get(one.name) for one in sibling_methods):
-                        real.append(sibling)
-                if not real:
-                    continue
-                parts = {parent, full, *real}
-                line = parent_methods[0].lineno if parent_methods else parent_node.lineno
-                add(types.all[parent], 'null_object', parent, types.all[parent]['file'], line, parts)
-                break
+                _, _, sibling_methods, _, sibling_works = self.classes[sibling]
+                if any(one.name in inherited and sibling_works.get(one.name) for one in sibling_methods):
+                    real.append(sibling)
+            if not real:
+                continue
+            parts = {parent, full, *real}
+            line = parent_methods[0].lineno if parent_methods else parent_node.lineno
+            add(types.all[parent], 'null_object', parent, types.all[parent]['file'], line, parts)
