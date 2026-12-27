@@ -637,6 +637,8 @@ class Signs {
     this.iterators();
     this.strategies();
     this.observers();
+    this.providers();
+    this.modules();
     this.composites();
     this.wrappers();
     this.visitors();
@@ -1357,6 +1359,172 @@ class Signs {
           if (group && group.kind === "observer" && group.name === holder.name) group.unsubscribe = true;
         }
       }
+    }
+  }
+
+  enclosingFunction(node) {
+    let cur = node && node.parent;
+    while (cur && !isFunction(cur)) cur = cur.parent;
+    return cur;
+  }
+
+  /** The full name of a context identifier in a file, following its import. */
+  contextKey(node, file) {
+    if (!node || node.type !== "Identifier") return null;
+    return this.contextKeyName(node.name, file);
+  }
+
+  contextKeyName(name, file) {
+    const imported = this.imports.get(file)?.get(name);
+    if (imported) return this.resolveImport(file, imported) || moduleOf(file) + "." + name;
+    return moduleOf(file) + "." + name;
+  }
+
+  /** Whether a call name is a React hook brought in from react, as `useContext` or `React.useContext`. */
+  isReactHook(callee, file, hook) {
+    if (callee.type === "Identifier") {
+      const imp = this.imports.get(file)?.get(callee.name);
+      return !!imp && (imp.source === "react" || imp.source.endsWith("/react")) && imp.imported === hook;
+    }
+    if (isMember(callee) && !callee.computed && keyName(callee.property) === hook) {
+      if (callee.object.type === "Identifier") {
+        const imp = this.imports.get(file)?.get(callee.object.name);
+        return !!imp && (imp.source === "react" || imp.source.endsWith("/react")) && (imp.imported === "default" || imp.imported === "*");
+      }
+      if (isCall(callee.object) && callee.object.callee.type === "Identifier" && callee.object.callee.name === "require" &&
+          callee.object.arguments.length && callee.object.arguments[0].type === "StringLiteral" &&
+          (callee.object.arguments[0].value === "react" || callee.object.arguments[0].value.endsWith("/react"))) return true;
+    }
+    return false;
+  }
+
+  isCreateContextCall(node, file) {
+    return isCall(node) && (this.isReactHook(node.callee, file, "createContext"));
+  }
+
+  /** The constant string a node stands for: a literal, or a variable holding one in the same file. */
+  constantString(node, file) {
+    if (!node) return null;
+    if (node.type === "StringLiteral") return node.value;
+    if (node.type === "Identifier") {
+      let found = null;
+      const tree = this.asts.get(file);
+      if (tree) walk(tree, n => {
+        if (!found && n.type === "VariableDeclarator" && n.id && n.id.type === "Identifier" && n.id.name === node.name && n.init && n.init.type === "StringLiteral") found = n.init.value;
+      });
+      return found;
+    }
+    return null;
+  }
+
+  /** Contexts made by createContext, given out as a Provider and read elsewhere. Vue provide/inject with the same key is the same sign. */
+  providers() {
+    const contexts = new Map(); // full name => file it is made in
+    for (const [file, tree] of this.asts) {
+      walk(tree, node => {
+        if (node.type === "VariableDeclarator" && node.id && node.id.type === "Identifier" && this.isCreateContextCall(node.init, file))
+          contexts.set(moduleOf(file) + "." + node.id.name, file);
+        else if (node.type === "AssignmentExpression" && node.operator === "=" && node.left && node.left.type === "Identifier" && this.isCreateContextCall(node.right, file))
+          contexts.set(moduleOf(file) + "." + node.left.name, file);
+      });
+    }
+    const found = new Map(); // key => {name, providers: [{fn, file, line}], readers: [{fn, file, line}]}
+    const put = (key, name, role, node, file) => {
+      if (!found.has(key)) found.set(key, { name, providers: [], readers: [] });
+      const fn = this.enclosingFunction(node);
+      if (!fn) return;
+      const entry = { fn: this.functionName(fn, file), file, line: lineOf(node) };
+      const list = role === "provider" ? found.get(key).providers : found.get(key).readers;
+      if (!list.some(x => x.fn === entry.fn && x.file === entry.file)) list.push(entry);
+    };
+    for (const [file, tree] of this.asts) {
+      walk(tree, node => {
+        if (node.type === "JSXOpeningElement") {
+          const name = node.name;
+          const hasValue = node.attributes.some(a => a.type === "JSXAttribute" && a.name.name === "value");
+          if (name.type === "JSXMemberExpression" && name.object.type === "JSXIdentifier") {
+            const key = this.contextKeyName(name.object.name, file);
+            if (!key || !contexts.has(key)) return;
+            if (name.property.name === "Provider" && hasValue) put(key, key, "provider", node, file);
+            else if (name.property.name === "Consumer") put(key, key, "reader", node, file);
+          } else if (name.type === "JSXIdentifier") {
+            const key = this.contextKeyName(name.name, file);
+            if (key && contexts.has(key) && hasValue) put(key, key, "provider", node, file);
+          }
+          return;
+        }
+        if (!isCall(node)) return;
+        if (this.isReactHook(node.callee, file, "useContext") || this.isReactHook(node.callee, file, "use")) {
+          if (node.arguments.length && node.arguments[0].type === "Identifier") {
+            const key = this.contextKey(node.arguments[0], file);
+            if (key && contexts.has(key)) put(key, key, "reader", node, file);
+          }
+          return;
+        }
+        if (this.isReactHook(node.callee, file, "createElement") && node.arguments.length) {
+          const first = node.arguments[0];
+          if (isMember(first) && !first.computed && keyName(first.property) === "Provider" && first.object.type === "Identifier") {
+            const key = this.contextKey(first.object, file);
+            if (key && contexts.has(key)) {
+              const props = node.arguments[1];
+              if (!props || props.type !== "ObjectExpression" || props.properties.some(p => p.type === "ObjectProperty" && keyName(p.key) === "value")) put(key, key, "provider", node, file);
+            }
+          }
+          return;
+        }
+        if (node.callee.type === "Identifier" && (node.callee.name === "provide" || node.callee.name === "inject") && node.arguments.length) {
+          const key = this.constantString(node.arguments[0], file);
+          if (key) put("vue:" + key, key, node.callee.name === "provide" ? "provider" : "reader", node, file);
+        }
+      });
+    }
+    for (const [key, entry] of found) {
+      if (!entry.providers.length || !entry.readers.length) continue;
+      if (!entry.providers.some(p => entry.readers.some(r => r.fn !== p.fn))) continue;
+      const first = entry.providers[0];
+      const owner = this.ownerOf(first.file);
+      if (!owner) continue;
+      const parts = [...new Set([...entry.providers, ...entry.readers].map(x => x.fn))];
+      const name = key.startsWith("vue:") ? moduleOf(first.file) + "." + key.slice(4) : key;
+      this.addGroup(owner, "provider", name, first.file, first.line, parts);
+    }
+  }
+
+  /** An immediately called function giving back an object of three or more inner functions, with something kept private. */
+  modules() {
+    for (const [file, tree] of this.asts) {
+      walk(tree, node => {
+        if (!isCall(node) || !isFunction(node.callee) || node.callee.params.length || node.arguments.length || !node.callee.body || node.callee.body.type !== "BlockStatement") return;
+        // the result must be kept: a variable, an assignment, or an export
+        let kept = null;
+        const parent = node.parent;
+        if (parent && parent.type === "VariableDeclarator" && parent.init === node && parent.id.type === "Identifier") kept = parent.id.name;
+        else if (parent && parent.type === "AssignmentExpression" && parent.operator === "=" && parent.right === node) kept = lastName(parent.left);
+        else if (parent && parent.type === "ExportDefaultDeclaration" && parent.declaration === node) kept = path.basename(file).replace(SOURCE, "");
+        if (!kept) return;
+        const declared = new Map(); // top-level name => node
+        for (const stmt of node.callee.body.body) {
+          if (stmt.type === "FunctionDeclaration" && stmt.id) declared.set(stmt.id.name, stmt);
+          else if (stmt.type === "VariableDeclaration")
+            for (const v of stmt.declarations) if (v.id && v.id.type === "Identifier") declared.set(v.id.name, v);
+        }
+        let returned = null;
+        for (const stmt of node.callee.body.body)
+          if (stmt.type === "ReturnStatement" && stmt.argument && stmt.argument.type === "ObjectExpression") returned = stmt.argument;
+        if (!returned) return;
+        const exported = [];
+        for (const prop of returned.properties) {
+          if (prop.type !== "ObjectProperty") continue;
+          if (isFunction(prop.value)) exported.push(keyName(prop.key));
+          else if (prop.value && prop.value.type === "Identifier" && declared.has(prop.value.name)) { const d = declared.get(prop.value.name); if (d.type === "FunctionDeclaration" || (d.type === "VariableDeclaration" || d.type === "VariableDeclarator") && isFunction(d.init || d)) exported.push(prop.value.name); }
+        }
+        if (exported.length < 3) return;
+        if ([...declared.keys()].every(name => exported.includes(name))) return; // nothing is kept private
+        const owner = this.ownerOf(file);
+        if (!owner) return;
+        const parts = [...new Set(exported.map(name => moduleOf(file) + "." + kept + "." + name))];
+        this.addGroup(owner, "module", moduleOf(file) + "." + kept, file, lineOf(node), parts);
+      });
     }
   }
 

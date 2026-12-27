@@ -362,6 +362,54 @@ test("an unsubscribe by filter written back is marked on the observer group", ()
   assert.equal(got[0].unsubscribe, true);
 });
 
+test("a context given out as a Provider and read elsewhere is a provider", () => {
+  const got = signGroups({ "a.js": [
+    "import React, {createContext, useContext} from 'react';",
+    "export const PageContext = createContext(null);",
+    "export function Shell(){ return <PageContext.Provider value={{}}><Child/></PageContext.Provider>; }",
+    "export function Child(){ const v = useContext(PageContext); return null; }",
+  ].join("\n") });
+  assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [["provider", "a.PageContext", ["a.Child", "a.Shell"]]]);
+  const cross = signGroups({
+    "d1.js": "export const ThemeContext = require('react').createContext(null);",
+    "d2.js": [
+      "import {ThemeContext} from './d1.js';",
+      "import {useContext} from 'react';",
+      "export function App(){ return <ThemeContext.Provider value={{}}><Child/></ThemeContext.Provider>; }",
+      "export function Child(){ useContext(ThemeContext); return null; }",
+    ].join("\n"),
+  });
+  assert.deepEqual(cross.map(g => [g.kind, g.name, g.parts]), [["provider", "d1.ThemeContext", ["d2.App", "d2.Child"]]]);
+  const vue = signGroups({ "a.js": [
+    "export function setupParent(){ provide('theme', {dark: true}); }",
+    "export function setupChild(){ return inject('theme'); }",
+  ].join("\n") });
+  assert.deepEqual(vue.map(g => [g.kind, g.name, g.parts]), [["provider", "a.theme", ["a.setupChild", "a.setupParent"]]]);
+  for (const text of [
+    "import {createContext} from 'react';\nconst Ctx = createContext(null);\nfunction App(){ return <Ctx.Provider value={{}}/>; }",
+    "import {createContext, useContext} from 'react';\nconst Ctx = createContext(null);\nfunction Reader(){ useContext(Ctx); return null; }",
+  ]) assert.deepEqual(signGroups({ "a.js": text }), [], text);
+});
+
+test("an IIFE giving back three or more inner functions with something private is a module", () => {
+  const text = [
+    "window.Kit = (function () {",
+    " function drawSquare(x) { return x; }",
+    " function drawCircle(x) { return x; }",
+    " function drawTriangle(x) { return x; }",
+    " function secretHelper(x) { return x; }",
+    " return { drawSquare, drawCircle, drawTriangle };",
+    "})();",
+  ].join("\n");
+  assert.deepEqual(signGroups({ "a.js": text }).map(g => [g.kind, g.name, g.parts]),
+    [["module", "a.Kit", ["a.Kit.drawCircle", "a.Kit.drawSquare", "a.Kit.drawTriangle"]]]);
+  for (const text of [
+    "window.Kit = (function () { function drawSquare(x) { return x; } function drawCircle(x) { return x; } function drawTriangle(x) { return x; } return { drawSquare, drawCircle, drawTriangle }; })();",
+    "const kit = (function () { function drawSquare(x) { return x; } function drawCircle(x) { return x; } return { drawSquare, drawCircle }; })();",
+    "function drawSquare(x) { return x; } function drawCircle(x) { return x; } function drawTriangle(x) { return x; }",
+  ]) assert.deepEqual(signGroups({ "a.js": text }), [], text);
+});
+
 test("not an observer: deferred work run once, or emptied after the walk", () => {
   for (const text of [
     "const pending = [];\nfunction run(action) { pending.push(action); }\nfunction flush() { for (const action of pending) action(); }",
