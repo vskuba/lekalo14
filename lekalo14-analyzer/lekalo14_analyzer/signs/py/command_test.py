@@ -333,7 +333,7 @@ def test_command_private_single_abstract_method_is_not_a_run_method(tmp_path):
     assert commands(tmp_path, source) == []
 
 
-def test_command_more_exact_than_lazy_load(tmp_path):
+def test_a_class_of_commands_may_load_lazily_too(tmp_path):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -382,4 +382,4 @@ def test_command_more_exact_than_lazy_load(tmp_path):
     assert [one for one in rows if one[0] == 'command'] == [
         ('command', 'shop.Jobs', ['shop.Delete', 'shop.Jobs', 'shop.Runner', 'shop.Save']),
     ]
-    assert [one for one in rows if one[0] == 'lazy_load'] == []
+    assert [one for one in rows if one[0] == 'lazy_load'] == [('lazy_load', 'shop.Jobs::log', ['shop.Jobs'])]

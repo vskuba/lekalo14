@@ -387,6 +387,20 @@ def plain_data(name):
     return False
 
 
+def class_made(call, resolver, methods=None):
+    """The class whose object a call makes, or None: Order(…), shop.Order(…), or self.make() that only makes one."""
+    own = own_property(call.func)
+    if own:
+        method = (methods or {}).get(own)
+        returns = [one.value for one in nodes_of(method.body) if isinstance(one, ast.Return)] if method else []
+        kinds = {class_made(one, resolver) if isinstance(one, ast.Call) else None for one in returns}
+        return kinds.pop() if len(kinds) == 1 else None
+    name = resolver.resolve_dotted(call.func) or (call.func.id if isinstance(call.func, ast.Name) else None)
+    if not name or not name.rsplit('.', 1)[-1].lstrip('_')[:1].isupper() or plain_data(name):
+        return None
+    return name
+
+
 def classes_of(tree, module):
     """All classes of a module with their full names, in source order; nested classes and classes in functions included."""
     found = []
@@ -932,26 +946,11 @@ class PythonSigns:
         keep_more_exact(records)
 
 
-EXACT_ORDER = ('command', 'identity_map', 'lazy_load', 'null_object', 'builder', 'adapter',
-               'observer', 'registry', 'template_method')
-
-
 def keep_more_exact(records):
-    """A place that fits two signs keeps the more exact one: command, identity_map, lazy_load,
-    null_object, builder, adapter, observer, registry, then template_method."""
-    rank = {kind: index for index, kind in enumerate(EXACT_ORDER)}
+    """The steps of an abstract factory are no template method of the same class besides."""
     for record in records:
-        groups = record.get('groups')
-        if not groups:
-            continue
-        best = {}
-        for one in groups:
-            kind = one['kind']
-            if kind not in rank:
-                continue
-            place = (one['file'], one['name'].split('::', 1)[0])
-            if place not in best or rank[kind] < best[place]:
-                best[place] = rank[kind]
-        if best:
-            record['groups'] = [one for one in groups if one['kind'] not in rank
-                                or rank[one['kind']] == best[(one['file'], one['name'].split('::', 1)[0])]]
+        groups = record.get('groups') or ()
+        factories = {one['name'] for one in groups if one['kind'] == 'abstract_factory'}
+        if factories:
+            record['groups'] = [one for one in groups
+                                if one['kind'] != 'template_method' or one['name'].split('::', 1)[0] not in factories]

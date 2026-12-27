@@ -5,6 +5,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
 
 def groups_of(tmp_path, text):
     tmp_path.mkdir(parents=True, exist_ok=True)
@@ -16,106 +18,106 @@ def groups_of(tmp_path, text):
             for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
 
 
-def lazy(tmp_path, text):
-    return [one for one in groups_of(tmp_path, text) if one[0] == 'lazy_load']
+def lazy(tmp_path, body, more=''):
+    """The methods found in one class with the given body."""
+    text = 'class Client:\n    pass\n\n\nclass Shop:\n' + textwrap.indent(textwrap.dedent(body), '    ') + textwrap.dedent(more)
+    return [name for kind, name, _ in groups_of(tmp_path, text) if kind == 'lazy_load']
 
 
-def test_lazy_load_property_and_method(tmp_path):
-    source = '''
-        class Selector:
-            pass
+FOUND = {
+    'kept': """
+        def client(self):
+            if self._client is None:
+                self._client = Client()
+            return self._client
+    """,
+    'through_a_local': """
+        def client(self):
+            if not self._client:
+                made = Client()
+                self._client = made
+            return self._client
+    """,
+    'full_first': """
+        def client(self):
+            if self._client is not None:
+                return self._client
+            self._client = Client()
+            return self._client
+    """,
+    'made_by_a_step': """
+        def client(self):
+            if not hasattr(self, '_client'):
+                self._client = self.fresh()
+            return self._client
 
-        class Context:
-            pass
+        def fresh(self):
+            return Client()
+    """,
+}
+NOT_FOUND = {
+    'plain_data': """
+        def client(self):
+            if self._client is None:
+                self._client = self.fresh()
+            return self._client
 
-        class Response:
-            def __init__(self):
-                self._cached_selector = None
-                self._default_request = None
+        def fresh(self):
+            return {}
+    """,
+    'a_key_of_the_caller': """
+        def client(self, name):
+            if self._clients[name] is None:
+                self._clients[name] = Client()
+            return self._clients[name]
+    """,
+    'refuses_when_full': """
+        def client(self):
+            if self._client is None:
+                self._client = Client()
+            elif self._client.busy:
+                raise ValueError('busy')
+            return self._client
+    """,
+    'raises_before': """
+        def client(self):
+            if self.closed:
+                raise ValueError('closed')
+            if self._client is None:
+                self._client = Client()
+            return self._client
+    """,
+    'not_kept': """
+        def client(self):
+            if self._client is None:
+                return Client()
+            return self._client
+    """,
+    'not_given': """
+        def client(self):
+            if self._client is None:
+                self._client = Client()
+            return self.other
+    """,
+    'every_time': """
+        def client(self):
+            self._client = Client()
+            return self._client
+    """,
+    'made_when_full': """
+        def client(self):
+            if self._client is not None:
+                self._client = Client()
+            return self._client
+    """,
+}
 
-            @property
-            def selector(self):
-                if self._cached_selector is None:
-                    selector = Selector()
-                    self._cached_selector = selector
-                return self._cached_selector
 
-            def _get_request(self):
-                if self._default_request is None:
-                    self._default_request = Context()
-                return self._default_request
-    '''
-    assert sorted(lazy(tmp_path, source)) == [
-        ('lazy_load', 'shop.Response::_get_request', ['shop.Response']),
-        ('lazy_load', 'shop.Response::selector', ['shop.Response']),
-    ]
+@pytest.mark.parametrize('body', FOUND.values(), ids=FOUND)
+def test_an_object_made_on_first_use_is_lazy_load(tmp_path, body):
+    assert lazy(tmp_path, body) == ['shop.Shop::client']
 
 
-def test_lazy_load_not_caller_cache_or_plain_data(tmp_path):
-    source = '''
-        class Engine:
-            pass
-
-        class Handler:
-            def __init__(self):
-                self._engines = {}
-                self._config = None
-
-            def __getitem__(self, alias):
-                try:
-                    return self._engines[alias]
-                except KeyError:
-                    engine = Engine()
-                    self._engines[alias] = engine
-                    return engine
-
-            @property
-            def config(self):
-                if self._config is None:
-                    self._config = self.load_config()
-                return self._config
-
-            def load_config(self):
-                return {}
-
-            @property
-            def cached(self):
-                if self._cached is None:
-                    self._cached = Engine()
-                return self._cached
-
-            @property
-            def nonempty(self):
-                if self._cached is not None:
-                    return self._cached
-                self._cached = Engine()
-                return self._cached
-
-            def by_alias(self, alias):
-                if self._engines[alias] is None:
-                    engine = Engine()
-                    self._engines[alias] = engine
-                return engine
-
-            def begin(self):
-                if self._transaction is None:
-                    self._transaction = Engine()
-                    return self._transaction
-                else:
-                    raise ValueError('already begun')
-
-            def _do_get(self):
-                if self._other:
-                    raise AssertionError('checked out')
-                if not self._conn:
-                    self._conn = Engine()
-                self._taken = True
-                return self._conn
-    '''
-    found = lazy(tmp_path, source)
-    assert all(one[1] != 'shop.Handler::__getitem__' for one in found)
-    assert all(one[1] != 'shop.Handler::config' for one in found)
-    assert all(one[1] != 'shop.Handler::nonempty' for one in found)
-    assert all(one[1] != 'shop.Handler::by_alias' for one in found)
-    assert all(one[1] != 'shop.Handler::begin' for one in found)
-    assert all(one[1] != 'shop.Handler::_do_get' for one in found)
+@pytest.mark.parametrize('body', NOT_FOUND.values(), ids=NOT_FOUND)
+def test_what_is_no_lazy_load(tmp_path, body):
+    assert lazy(tmp_path, body) == []
