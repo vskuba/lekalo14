@@ -1,9 +1,12 @@
 """Lazy load for Java and C#: a method looks whether its own field is empty, makes the value,
 keeps it and gives it back; with a full field it gives the same field, with no error thrown."""
 from ...sign_groups import add
-from ...trees.class_signs import (COLLECTIONS, CREATES, Call, bare, field_type_node, function_name,
-                                  is_plain_type, return_type, return_values, short_of, walk)
+from ...trees.class_signs import (COLLECTIONS, CREATES, LOOPS, Call, bare, field_type_node, function_name,
+                                  is_plain_type, return_type, return_values, short_of, steps_of, walk)
 from ...trees.nodes import base, given, text
+
+TRANSPARENT = {'block', 'synchronized_statement', 'lock_statement', 'using_statement'}
+
 
 class LazyLoadSign:
     def __init__(self):
@@ -47,8 +50,36 @@ class LazyLoadSign:
             if node.type == 'assignment_expression' and len(node.children) > 1 and text(node.children[1]) == '??=':
                 field = self.field_of(node.child_by_field_name('left'), one)
                 if field and self.is_maker(node.child_by_field_name('right')) \
-                        and all(self.field_of(r, one) == field for r in returns):
+                        and all(self.field_of(r, one) == field for r in returns) \
+                        and self.only_returns_when_set(function, one, field, {node.id}):
                     return True
+        # `if (field != null) return field;` before the making: the set path leaves at once
+        for node in nodes:
+            if node.type != 'if_statement':
+                continue
+            guard = self.guard_field(node.child_by_field_name('condition'), one)
+            if not guard or not self.is_not_null(node.child_by_field_name('condition')):
+                continue
+            then = node.child_by_field_name('consequence')
+            if not self.returns_field(then, one, guard):
+                continue
+            steps = [s for s in steps_of(function) if s.type not in ('line_comment', 'block_comment')]
+            if node not in steps:
+                continue
+            before = steps[:steps.index(node)]
+            locals_ = self.local_names(function)
+            if not all(self.plain_prefix(step, one, guard, locals_) for step in before):
+                continue
+            made = any(n.type == 'assignment_expression' and self.field_of(n.child_by_field_name('left'), one) == guard
+                       and self.is_maker(n.child_by_field_name('right'))
+                       and not self.is_copy(n.child_by_field_name('right'), one)
+                       for n in nodes)
+            if not made:
+                made = any(n.type in ('method_invocation', 'invocation_expression')
+                           and Call(n).name in ('set', 'Set') and self.field_of(Call(n).object, one) == guard
+                           and Call(n).args and self.is_maker(Call(n).args[0]) for n in nodes)
+            if made and all(self.field_of(r, one) == guard for r in returns):
+                return True
         # `if (field == null) { field = maker; } return field;` (and the != form)
         for node in nodes:
             if node.type != 'if_statement':
@@ -70,14 +101,137 @@ class LazyLoadSign:
                 made = any(n.type in ('method_invocation', 'invocation_expression')
                            and Call(n).name in ('set', 'Set') and self.field_of(Call(n).object, one) == guard
                            and Call(n).args and self.is_maker(Call(n).args[0]) for n in walk(branch))
-            if made and all(self.field_of(r, one) == guard for r in returns):
+            if made and all(self.field_of(r, one) == guard for r in returns) \
+                    and self.only_returns_when_set(function, one, guard, {node.id}):
                 return True
         # C# Lazy<T> field made on first use, returned through .Value
         for field in lazy_fields:
             if self.lazy_field_made(one, field) and all(
-                    self.field_of(r, one) == field and self.is_value_access(r) for r in returns):
+                    self.field_of(r, one) == field and self.is_value_access(r) for r in returns) \
+                    and self.only_returns_when_set(function, one, field, set()):
                 return True
         return False
+
+    def returns_field(self, step, one, field):
+        if step is None:
+            return False
+        if step.type == 'block':
+            rows = [s for s in step.named_children if s.type not in ('line_comment', 'block_comment')]
+            return len(rows) == 1 and self.returns_field(rows[0], one, field)
+        return step.type == 'return_statement' and bool(step.named_children) \
+            and self.field_of(step.named_children[-1], one) == field
+
+    def plain_prefix(self, step, one, field, locals_):
+        """A local read of the field before the early return does no work."""
+        return step.type in ('line_comment', 'block_comment') or self.alias_declaration(step, one, field) \
+            or self.guard_statement(step, one, locals_)
+
+    def alias_declaration(self, step, one, field):
+        if step.type not in ('local_variable_declaration', 'local_declaration_statement'):
+            return False
+        declarations = [n for n in walk(step) if n.type == 'variable_declarator']
+        return bool(declarations) and all(
+            self.field_of(declaration.child_by_field_name('value'), one) == field for declaration in declarations)
+
+    def local_names(self, function):
+        return {text(node.child_by_field_name('name')) for node in walk(function)
+                if node.type == 'variable_declarator' and node.child_by_field_name('name') is not None}
+
+    def guard_statement(self, step, one, locals_):
+        """A validation call on a type, not on the cached object, does not rebuild it."""
+        if step.type == 'assert_statement':
+            return True
+        if step.type != 'expression_statement' or not step.named_children:
+            return False
+        call_node = step.named_children[0]
+        if call_node.type not in ('method_invocation', 'invocation_expression'):
+            return False
+        call = Call(call_node)
+        if not call.args or call.object is None or call.object.type != 'identifier':
+            return False
+        name = text(call.object)
+        if name in locals_ or name in one.fields:
+            return False
+        for arg in call.args:
+            for member in walk(arg):
+                if member.type in LOOPS or member.type in CREATES \
+                        or member.type in ('assignment_expression', 'throw_statement', 'throw_expression', 'lambda_expression'):
+                    return False
+        return True
+
+    def lock_vars(self, steps):
+        names = set()
+        for step in steps:
+            if step.type != 'try_statement':
+                continue
+            finally_node = next((child for child in step.named_children if child.type == 'finally_clause'), None)
+            if finally_node is None:
+                continue
+            for call in walk(finally_node):
+                if call.type in ('method_invocation', 'invocation_expression'):
+                    for arg in Call(call).args:
+                        arg = bare(arg)
+                        if arg is not None and arg.type == 'identifier':
+                            names.add(text(arg))
+        return names
+
+    def lock_declaration(self, step, one, lock_vars):
+        if step.type not in ('local_variable_declaration', 'local_declaration_statement'):
+            return False
+        for declaration in [n for n in walk(step) if n.type == 'variable_declarator']:
+            name = declaration.child_by_field_name('name')
+            value = bare(declaration.child_by_field_name('value'))
+            if name is None or text(name) not in lock_vars or value is None \
+                    or value.type not in ('method_invocation', 'invocation_expression'):
+                return False
+            call = Call(value)
+            if call.args or (call.object is not None and call.object.type not in ('this', 'super')):
+                return False
+        return True
+
+    def only_returns_when_set(self, function, one, field, guard_ids):
+        steps = [s for s in steps_of(function) if s.type not in ('line_comment', 'block_comment')]
+        return self.steps_return_only(steps, one, field, guard_ids, self.local_names(function), self.lock_vars(steps))
+
+    def steps_return_only(self, steps, one, field, guard_ids, locals_, lock_vars):
+        for step in steps:
+            if step.type in ('line_comment', 'block_comment'):
+                continue
+            if step.type == 'return_statement':
+                if not step.named_children or self.field_of(step.named_children[-1], one) != field:
+                    return False
+                continue
+            if step.id in guard_ids or (step.type == 'expression_statement' and step.named_children
+                                        and step.named_children[0].id in guard_ids):
+                continue
+            if self.alias_declaration(step, one, field) or self.guard_statement(step, one, locals_) \
+                    or self.lock_declaration(step, one, lock_vars):
+                continue
+            if step.type == 'try_statement':
+                body = step.child_by_field_name('body')
+                finally_node = next((child for child in step.named_children if child.type == 'finally_clause'), None)
+                release = True
+                if finally_node is not None:
+                    rows = list(finally_node.named_children)
+                    if len(rows) == 1 and rows[0].type == 'block':
+                        rows = list(rows[0].named_children)
+                    release = all(
+                        child.type == 'expression_statement' and child.named_children
+                        and child.named_children[0].type in ('method_invocation', 'invocation_expression')
+                        and bool(Call(child.named_children[0]).args)
+                        for child in rows if child.type not in ('line_comment', 'block_comment'))
+                if release and body is not None and self.steps_return_only(
+                        [s for s in body.named_children if s.type not in ('line_comment', 'block_comment')],
+                        one, field, guard_ids, locals_, lock_vars):
+                    continue
+            if step.type in TRANSPARENT:
+                body = step if step.type == 'block' else step.child_by_field_name('body')
+                if body is not None and self.steps_return_only(
+                        [s for s in body.named_children if s.type not in ('line_comment', 'block_comment')],
+                        one, field, guard_ids, locals_, lock_vars):
+                    continue
+            return False
+        return True
 
     def lazy_field_made(self, one, field):
         """The Lazy<T> field is created with a factory: a lambda in its initializer or constructor."""

@@ -78,3 +78,45 @@ public class Runner {
     private List<Child> getChildren() { return List.of(); }
 }'''
     assert found(tmp_path, 'java', {'Runner.java': text}) == []
+
+
+def test_lazy_load_recomputed_content_is_not_lazy(tmp_path):
+    text = '''
+public class Service {
+    private Result result;
+    public Result result() {
+        if (result == null) { result = new Result(); }
+        result.refresh();
+        return result;
+    }
+}
+class Result { public void refresh() {} }'''
+    assert found(tmp_path, 'java', {'Service.java': text}) == []
+    text2 = '''
+public class Service {
+    private Result _result;
+    public Result Result() { _result ??= new Result(); _result.Refresh(); return _result; }
+}
+public class Result { public void Refresh() {} }'''
+    assert found(tmp_path / 'cs', 'cs', {'Service.cs': text2}) == []
+
+
+def test_lazy_load_with_lock_and_validation_stays(tmp_path):
+    text = '''
+public class Service {
+    private Helper helper;
+    public Helper helper() {
+        int level = obtainLock();
+        Assert.state(helperAllowed(), "not allowed");
+        try {
+            if (helper == null) { helper = new Helper(); }
+        }
+        finally { releaseLock(level); }
+        return helper;
+    }
+    private int obtainLock() { return 0; }
+    private void releaseLock(int level) {}
+    private boolean helperAllowed() { return true; }
+}
+class Helper {}'''
+    assert found(tmp_path, 'java', {'Service.java': text}) == [('Service', ['Service'], 4)]
