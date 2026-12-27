@@ -23,6 +23,16 @@ def head(s):
     return human(re.sub(r'Interface$|^Abstract|^Base(?=[A-Z])', '', own)) or own
 
 
+def rules_without_guesses(rules, signs):
+    """The rules by shape, without those for a pattern the language finds by an exact sign.
+
+    A rule about a framework's own class stays: extending that class is a fact, not a guess. So does a rule marked
+    `whole`: the shape it asks for is the whole pattern, the sign only knows one more way to choose from it.
+    """
+    exact = {one['kind'] for one in signs}
+    return [one for one in rules if one.get('contract') == 'external' or one.get('whole') or one['kind'] not in exact]
+
+
 def title(m, s):
     if m in TITLE_METHODS:
         return head(s) + (': ' + human(m).lower() if not m.startswith('__') else '')
@@ -105,25 +115,6 @@ rule|Validation rule|Assert, buildViolation, pydantic
 inject|Service injection|@Autowired, Depends, AddScoped
 orm|Model query|User::where, objects.filter'''.split('\n'))
 T={k:v.split('|',1) for k,v in T.items()}
-SINGLE='''the classes extend the framework's storage class
-the classes take messages from a queue
-the classes extend the framework's command
-the classes are subscribed to events
-interchangeable format handlers of a library
-a common contract with methods named create…, objects are created inside
-a common interface, every provider has its class, half of the logic is a description of data
-a common interface with classes of at least three providers
-a common interface, the classes are interchangeable and belong to no provider
-a common abstract class with methods build…, the logic collects fields
-a common abstract class with ready steps, the children change single steps
-every class takes its own request
-the classes only read data and give it away
-the classes keep data together with its rules'''.split('\n')
-COMP='''an entrance, adapters and an exchange inside, the upper parts use the lower ones
-Template Method and Builder inside, linked, together they hide the exchange with an outside system
-a factory creates the adapters, a setting chooses the one to use
-descriptions of pluggable parts beside their common base
-several different operations, each with its adapter'''.split('\n')
 # what the contract and one variant are called in the words of the pattern, for the files it would have
 # The participants of every pattern under the names its own catalogue gives them: GoF, POSA for pipes and filters, EIP for
 # messages. A place without a name in the catalogue has none here: a role is never made up.
@@ -248,6 +239,7 @@ def main(argv=None):
         CAT = json.load(fh)
     with open(args.patterns, encoding='utf-8') as fh:
         PJ = json.load(fh)
+    PJ['single'] = rules_without_guesses(PJ['single'], PJ.get('signs', {}).get(args.own, []))
     ids = [x['id'] for x in CAT['list']]
     cls = sorted({i['c'] for i in I})
     ci = {c: j for j, c in enumerate(cls)}
@@ -362,8 +354,8 @@ def main(argv=None):
              pj=dict(share=PJ['share'], near=PJ['near'], files=PJ['files'],
                      single=[{**{k: v for k, v in x.items()
                                  if k in ('kind', 'new_share', 'providers', 'logic', 'contract')},
-                              'say': SINGLE[j]} for j, x in enumerate(PJ['single'])],
-                     composite=[{**x, 'say': COMP[j]} for j, x in enumerate(PJ['composite'])],
+                              'say': x['say']} for x in PJ['single']],
+                     composite=PJ['composite'],
                      repeat={**PJ['repeat'],
                              'say': 'classes of different providers share a name but no contract'}),
              r=ROLE, pw=PARTS)

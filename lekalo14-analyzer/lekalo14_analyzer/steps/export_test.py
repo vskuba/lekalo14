@@ -57,3 +57,17 @@ def test_the_name_of_a_module_is_its_last_part_also_under_a_folder_with_a_dash()
     """A dash in the name of a folder does not bring the whole path into the name."""
     assert export.head('shop.trees.class_signs') == 'Class signs'
     assert export.head('shop-tools.trees.class_signs') == 'Class signs'
+
+
+def test_a_guess_leaves_where_the_language_has_an_exact_sign():
+    """A guess by shape stays only for a pattern without an exact sign; a framework's own class is no guess."""
+    data = json.loads((PACKAGE_DIR / 'patterns.json').read_text(encoding='utf-8'))
+    for language, signs in data['signs'].items():
+        exact = {one['kind'] for one in signs}
+        rules = export.rules_without_guesses(data['single'], signs)
+        guessed = {one['kind'] for one in rules if one.get('contract') != 'external' and not one.get('whole')}
+        assert not guessed & exact, language
+        assert {'page_controller', 'data_transfer_object'} <= guessed, language
+        assert [one['kind'] for one in rules if one.get('whole')] == ['strategy'], language
+        assert [one for one in rules if one.get('contract') == 'external'] == [
+            one for one in data['single'] if one.get('contract') == 'external'], language

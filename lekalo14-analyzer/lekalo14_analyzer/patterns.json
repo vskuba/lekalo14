@@ -9,7 +9,7 @@
  {"kind":"abstract_factory","contract":"any","methods_all":"^create","new_share":0.5,"say":"a common contract with methods named create…, objects are created inside"},
  {"kind":"plugin","contract":"interface","providers":3,"logic":{"map":0.5},"say":"a common interface, every provider has its class, half of the logic is a description of data"},
  {"kind":"adapter","contract":"interface","providers":3,"say":"a common interface with classes of at least three providers"},
- {"kind":"strategy","contract":"interface","say":"a common interface, the classes are interchangeable and belong to no provider"},
+ {"kind":"strategy","contract":"interface","whole":true,"say":"a common interface, the classes are interchangeable and belong to no provider"},
  {"kind":"builder","contract":"abstract","methods_any":"^(build|create|get.*(Data|Request))","logic":{"map":0.18},"say":"a common abstract class with methods build…, the logic collects fields"},
  {"kind":"template_method","contract":"abstract","say":"a common abstract class with ready steps, the children change single steps"},
  {"kind":"page_controller","class":"Controller$|\\\\Controller\\\\","say":"every class takes its own request"},
