@@ -197,12 +197,15 @@ main:focus{outline:none}
 .cut .back{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
 .cut .stitch{fill:none;stroke:var(--line);stroke-width:1.3;stroke-dasharray:6 5;stroke-linecap:round}
 .cut .notch{fill:var(--must)}
-.cut .ban circle{fill:var(--never-bg);stroke:var(--never);stroke-width:1.6}
-.cut .ban path{stroke:var(--never);stroke-width:2;stroke-linecap:round}
+/* a forbidden line is red only where it stands; the rule itself is calm */
+.cut .ban circle{fill:var(--paper);stroke:var(--muted);stroke-width:1.6}
+.cut .ban path{stroke:var(--muted);stroke-width:2;stroke-linecap:round}
+.cut .ban.stands circle{fill:var(--never-bg);stroke:var(--never)}
+.cut .ban.stands path{stroke:var(--never)}
 
 /* overview */
 .ic{width:14px;height:14px;flex:none}
-.ic.m{color:var(--must)}.ic.x{color:var(--never)}.ic.v{color:var(--ink)}
+.ic.m{color:var(--must)}.ic.x{color:var(--muted)}.ic.v{color:var(--ink)}
 
 /* pattern */
 .three{display:grid;grid-template-columns:minmax(230px,1fr) minmax(400px,1.75fr) minmax(230px,1fr);gap:34px;align-items:start}
@@ -227,7 +230,9 @@ main:focus{outline:none}
 .req{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:baseline;border-radius:7px;padding:6px 11px;margin-bottom:5px;font:14px/1.5 var(--mono);overflow-wrap:anywhere}
 .req b.w{font:700 13px var(--sans)}
 .req.must{background:var(--must-bg)}.req.must b.w{color:var(--must)}
-.req.never{background:var(--never-bg);border:0 dashed var(--never);border-width:1px 0}.req.never b.w{color:var(--never)}
+.req.never{background:var(--soft);border:0 dashed var(--line);border-width:1px 0}.req.never b.w{color:var(--muted)}
+.req.never.stands{background:var(--never-bg);border-color:var(--never)}.req.never.stands b.w,.req.never.stands .real i{color:var(--never)}
+.req.never.stands .real{border-top-color:color-mix(in srgb,var(--never) 30%,transparent)}
 .req .real{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;font-size:13px;color:var(--ink);border-top:1px solid color-mix(in srgb,var(--must) 30%,transparent);padding-top:4px;margin-top:-4px}
 .req .real i{font-style:normal;color:var(--muted);font-family:var(--sans)}
 .free{border-radius:7px;margin:5px 0 0;padding:7px 11px;font-size:13px;color:var(--muted);
@@ -451,13 +456,13 @@ function drawPiece(el) {
   const o = el.cutOptions, w = el.offsetWidth, H = el.offsetHeight;
   if (!w) return;
   const top = el.getBoundingClientRect().top, mid = n => { const b = n.getBoundingClientRect(); return b.top + b.height / 2 - top; };
-  const must = [...el.querySelectorAll("[data-must]")].map(mid), ban = [...el.querySelectorAll("[data-ban]")].map(mid);
+  const must = [...el.querySelectorAll("[data-must]")].map(mid), ban = [...el.querySelectorAll("[data-ban]")].map(n => [mid(n), n.dataset.ban]);
   const kids = [];
   if (o.many) kids.push(s("path", { class: "back", d: cutPath(w, H, o, 1, []), transform: `translate(12 10)` }), s("path", { class: "back", d: cutPath(w, H, o, 1, []), transform: `translate(6 5)` }));
   kids.push(s("path", { class: "edge", d: cutPath(w, H, o, 1, must), ...(o.maybe ? { "stroke-dasharray": "10 7" } : {}) }));
   if (o.stitch) kids.push(s("path", { class: "stitch", d: cutPath(w, H, o, o.stitch, []) }));
   must.forEach(y => kids.push(s("path", { class: "notch", d: `M-8 ${y - 7}L2 ${y}L-8 ${y + 7}Z` })));
-  ban.forEach(y => kids.push(s("g", { class: "ban", transform: `translate(1 ${y})` }, s("circle", { r: 9 }), s("path", { d: "M-3.500 -3.500l7 7M3.500 -3.500l-7 7" }))));
+  ban.forEach(([y, stands]) => kids.push(s("g", { class: "ban" + (stands ? " stands" : ""), transform: `translate(1 ${y})` }, s("circle", { r: 9 }), s("path", { d: "M-3.500 -3.500l7 7M3.500 -3.500l-7 7" }))));
   let svg = el.querySelector(":scope>svg.cut");
   if (!svg) el.prepend(svg = s("svg", { class: "cut", "aria-hidden": "true" }));
   svg.replaceChildren(...kids);
@@ -558,8 +563,10 @@ function sample(p, fit) {
   Object.keys(PLACES).forEach(place => {
     const lines = p.lines.filter(l => l.place === place); if (!lines.length) return;
     body.push(h("section.lane", {}, h("h3", {}, place, h("small", {}, PLACES[place])), lines.map(l => {
-      const hit = hits.get(l);
-      return h("div.req" + (l.never ? ".never" : ".must") + (fit && !l.never && !hit ? ".absent" : ""), l.never ? { "data-ban": "" } : { "data-must": "" }, h("span", {}, gaps(l.raw, fit?.[1][2])), h("b.w", {}, l.never ? "never" : "must stand"),
+      const hit = hits.get(l), stands = l.never && fit && faultsOf(fit[0].path).find(e => e[0] === "line" && e[4].split("\n")[0] === l.raw && (!e[3] || e[3] === p.name));
+      return h("div.req" + (l.never ? ".never" : ".must") + (stands ? ".stands" : fit && !l.never && !hit ? ".absent" : ""), l.never ? { "data-ban": stands ? "stands" : "" } : { "data-must": "" }, h("span", {}, gaps(l.raw, fit?.[1][2])),
+        h("b.w", {}, !l.never ? "must stand" : fit && !stands ? "never · not here" : "never"),
+        stands && h("span.real", {}, h("i", {}, "line " + num(stands[2])), h("span", {}, "it stands here")),
         fit && !l.never && h("span.real", {}, hit ? [h("i", {}, "line " + num(hit[0])), h("span", {}, hit[1])] : [h("i", {}, "no such line"), ""]));
     }), free("any other lines")));
   });
