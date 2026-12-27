@@ -52,7 +52,8 @@ def test_one_method_making_plain_data_is_no_factory(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_two_methods_of_one_kind_are_two_factory_methods(tmp_path):
+def test_two_methods_of_one_class_are_two_factory_methods(tmp_path):
+    """Both demanded methods give the same class back, and both families make it: no two kinds."""
     text = '''pub struct Part { pub id: i32 }
         pub trait Factory { fn first(&self) -> Part; fn second(&self) -> Part; }
         pub struct Mac; impl Factory for Mac { fn first(&self) -> Part { Part { id: 1 } }

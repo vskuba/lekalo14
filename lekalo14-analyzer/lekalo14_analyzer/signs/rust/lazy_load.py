@@ -6,8 +6,8 @@ With a full field the same method gives the same field back, so nothing is made 
 None of these: a value asked for by a key the caller brings (that is a cache or an identity map), a field filled
 without ever being looked at, a getter that only reads another object, a maker that throws when the field is empty.
 """
-from ...trees.rust_signs import (PLAIN, add, call_on, field_root, given_back, head, is_self_field, made,
-                                method_of, text, type_args, walk)
+from ...trees.rust_signs import (PLAIN, add, call_on, field_root, given_back, head, is_self_field, method_of,
+                                text, type_args, walk)
 
 FILLS = {'get_or_init', 'get_or_insert_with', 'get_or_insert'}
 EMPTY = {'is_none', 'is_empty'}
@@ -84,7 +84,6 @@ class LazyLoadSign:
         if kind == 'lazy':
             for value in given_back(body):
                 if field_root(value) == field or any(is_self_field(two, field) for two in walk(value)):
-                    node = signs.structs  # only to keep the reader honest: the maker stands in the field itself
                     return value.start_point.row + 1
             return None
         for one in walk(body):

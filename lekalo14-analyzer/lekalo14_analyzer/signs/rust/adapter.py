@@ -5,8 +5,8 @@ not plain data, not a stream, not a collection, not a date, a logger, an error, 
 At least half of the contract methods it writes pass their parameters to that object and give its answer back;
 a method that works on the answer further, or makes an answer of its own, hands nothing over.
 """
-from ...trees.rust_signs import (BOXES, CONTAINERS, EVERYDAY, MAPS, PLAIN, add, dropped, field_root, given_back,
-                                given_names, head, kept, method_of, text, unwrapped, walk)
+from ...trees.rust_signs import (BOXES, CONTAINERS, EVERYDAY, MAPS, PLAIN, add, field_root, given_back,
+                                given_names, kept, method_of, text, unwrapped, walk)
 
 STREAMS = {'File', 'Stdin', 'Stdout', 'Stderr', 'BufReader', 'BufWriter', 'Cursor', 'TcpStream', 'TcpListener',
            'UdpSocket', 'UnixStream', 'UnixListener', 'Read', 'Write', 'Formatter', 'StdFile', 'LineWriter',
