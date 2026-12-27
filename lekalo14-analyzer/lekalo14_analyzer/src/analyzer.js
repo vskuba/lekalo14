@@ -1636,19 +1636,23 @@ function analyzer(root, DT, options) {
     for (const sign of DT.fg || []) {
       const files = foundFiles(sign);
       if (isDescribedFind(sign, files)) continue;
-      const methodPositions = new Set();
-      for (const [m] of sign[5] || []) {
+      const methodPositions = new Set(),
+        partsAt = new Map();
+      for (const [m, parts] of sign[5] || []) {
         const classIndex = DT.m[m]?.[0];
         if (classIndex !== undefined && DT.cls[classIndex]) {
           const pos = byKey.get(DT.cls[classIndex][0] + "\n" + DT.m[m][1] + "\n" + DT.files[DT.cls[classIndex][1]]);
-          if (pos !== undefined) methodPositions.add(pos);
+          if (pos !== undefined) {
+            methodPositions.add(pos);
+            partsAt.set(pos, parts);
+          }
         }
       }
       if (!methodPositions.size)
         model.methods.forEach((m, pos) => {
           if (m[2] == sign[2]) methodPositions.add(pos);
         }); // nothing of the find is a method of the data: mark by its first file
-      finds.push({ kind: sign[0], name: sign[1], place: `${sign[2]}:${sign[3]}`, sign, files, methodPositions, largestNode: -1 });
+      finds.push({ kind: sign[0], name: sign[1], place: `${sign[2]}:${sign[3]}`, sign, files, methodPositions, partsAt, largestNode: -1 });
     }
     const circles = [];
     for (let n = model.methodTreeEnd; n < nodeCount; n++) {
@@ -1719,6 +1723,34 @@ function analyzer(root, DT, options) {
       }
     }
     requestDraw();
+  }
+  // A circle without a name of its own that lies in the methods of one find: that find and
+  // the number of different parts here. A method that carries all parts proves no choice.
+  function partOfFind(n) {
+    const q = patternOfNode(n);
+    if ((q && q[1]) || isDescribed(n)) return null;
+    let u = parentOf[n];
+    while (u >= 0 && !hasPattern(u)) u = parentOf[u];
+    if (u >= 0 && isDescribed(u)) return null;
+    const actions = actionsIn(n),
+      total = weight[n];
+    let answer = null;
+    for (const entry of foundFlat) {
+      if (!entry.sign) continue;
+      let count = 0;
+      for (const a of actions) if (entry.methodPositions.has(model.actions[a][0])) count++;
+      if (count < DT.pj.share * total) continue;
+      if (answer) return null;
+      answer = entry;
+    }
+    if (!answer) return null;
+    const parts = new Set();
+    for (const a of actions) {
+      const own = answer.partsAt?.get(model.actions[a][0]);
+      if (!own) continue;
+      if (own.length < answer.sign[4] || own.length == 1) for (const p of own) parts.add(p);
+    }
+    return { entry: answer, parts: parts.size };
   }
   // the circle that carries the find's name with the most of its parts; among equal ones the smallest
   function namedCircle(entry) {
