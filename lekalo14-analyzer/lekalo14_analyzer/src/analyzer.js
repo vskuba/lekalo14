@@ -501,6 +501,20 @@ function analyzer(root, DT, options) {
     frameRequest = 0;
   const radiusOf = n => scale * Math.sqrt(weight[n]);
   const piecesAt = p => Math.max(1, Math.round(Math.pow(actionCount, 1 - p / 100)));
+  // the smallest slider value on the 0.001 grid whose cut reaches k pieces: the cut where a
+  // circle first appears, so a circle opened from the list is drawn, not nested inside another
+  function sliderForPieces(k) {
+    let lo = 0,
+      hi = 100;
+    if (piecesAt(lo) <= k) return lo;
+    if (piecesAt(hi) > k) return hi;
+    while (hi - lo > 0.001) {
+      const mid = (lo + hi) / 2;
+      if (piecesAt(mid) > k) lo = mid;
+      else hi = mid;
+    }
+    return Math.ceil(hi * 1000) / 1000;
+  }
   function activeNodes(k) {
     const o = [],
       lim = nodeCount - 1 - (k - 1);
@@ -1702,26 +1716,44 @@ function analyzer(root, DT, options) {
     }
     requestDraw();
   }
+  // the circle that carries the find's name with the most of its parts; among equal ones the smallest
+  function namedCircle(entry) {
+    let bestParts = -1,
+      bestWeight = Infinity,
+      target = -1;
+    for (let n = model.methodTreeEnd; n < nodeCount; n++) {
+      const q = patternOfNode(n);
+      if (!q || q[0] != 1 || q[1] != entry.sign[0] || !q[2] || !q[2].includes(entry.place)) continue;
+      const m = /(\d+) of its \d+ parts are here/.exec(q[2]);
+      const parts = m ? +m[1] : q[2].includes("in one class") ? 1 : 0;
+      if (parts > bestParts || (parts == bestParts && weight[n] < bestWeight)) {
+        bestParts = parts;
+        bestWeight = weight[n];
+        target = n;
+      }
+    }
+    return target;
+  }
   // open the circle that carries the name of the find, moving the slider only for that
   function openFindCircle(entry) {
     let target = entry.largestNode || -1;
-    if (target < 0 && entry.sign) {
-      for (let n = model.methodTreeEnd; n < nodeCount; n++) {
-        const q = patternOfNode(n);
-        if (q && q[0] == 1 && q[1] == entry.sign[0] && q[2] && q[2].includes(entry.place) && (target < 0 || weight[n] > weight[target])) target = n;
-      }
-    }
+    if (target < 0 && entry.sign) target = namedCircle(entry);
     if (target < 0) return;
-    if (previousLevel == null) previousLevel = element("z").value;
-    const kk = target >= actionCount ? nodeCount - target : actionCount;
-    element("z").value = Math.max(0, Math.floor(100 * (1 - Math.log(Math.max(1, kk)) / Math.log(actionCount)) * 2) / 2);
-    selected = target;
+    if (previousLevel == null) previousLevel = +element("z").value;
+    // move the slider to the cut where the circle first appears, then select it: the same
+    // way a canvas click finds it already drawn, with the flight starting from there
+    const z = element("z");
+    z.step = "0.001";
+    z.value = sliderForPieces(nodeCount - target);
+    z.step = "0.5";
     updateLevel();
+    selected = target;
     if (!circles.has(target)) {
       let u = target;
       while (u >= 0 && !circles.has(u)) u = parentOf[u];
       if (u >= 0) selected = u;
     }
+    revealBox();
     showPanel();
     requestDraw();
   }
@@ -1735,7 +1767,7 @@ function analyzer(root, DT, options) {
       marked = new Set();
       markedFind = -1;
       for (const x of element("found").querySelectorAll("[data-find]")) x.setAttribute("aria-pressed", "false");
-      if (selected >= 0) deselect();
+      if (selected >= 0) closeDetails();
       requestDraw();
       return;
     }

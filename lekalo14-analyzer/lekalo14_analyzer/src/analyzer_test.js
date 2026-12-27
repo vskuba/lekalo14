@@ -169,11 +169,51 @@ test("a find opens the circle that carries its name, and the slider moves only f
   const at = (needle, from) => source.indexOf(needle, from);
   const open = at("function openFindCircle", 0);
   assert.ok(at("if (target < 0 && entry.sign)", open) > open, "the search runs when there is no largest circle, -1 is truthy");
-  assert.ok(at("q[2] && q[2].includes(entry.place)", open) > open, "the circle is found by the sign's place");
+  const named = at("function namedCircle(entry)", 0);
+  assert.ok(at("!q[2].includes(entry.place)", named) > named, "the circle is found by the sign's place");
+  assert.ok(at("sliderForPieces(nodeCount - target)", open) > open, "the slider moves to the cut where the circle first appears");
+  assert.ok(at("updateLevel();", open) < at("selected = target;", open), "the slider settles before the selection");
+  assert.ok(at("revealBox();", open) > open, "the box is revealed as on a canvas click");
   assert.ok(at("entry.largestNode", open) > open, "a circle find opens its largest circle");
   assert.ok(at('if (target < 0) return;', open) > open, "no named circle: the slider stays");
   const click = at('element("found").onclick', 0);
   assert.ok(at("openFindCircle(entry);", click) < at("markFind(entry);", click), "the slider moves before the mark is laid");
+});
+
+test("the named circle with the most of its parts opens, among equal ones the smallest", () => {
+  const start = source.indexOf("function namedCircle(entry)"),
+    end = source.indexOf("\n  // open the circle that carries the name of the find", start);
+  assert.ok(start >= 0 && end > start, "namedCircle is in analyzer.js");
+  const model = { methodTreeEnd: 0 },
+    nodeCount = 6,
+    weight = [0, 0, 10, 4, 7, 2],
+    patternOfNode = n =>
+      n == 2
+        ? [1, "strategy", "3 of 4 functions stand behind the table HAND, 3 of its 4 parts are here. src/x.js:1"]
+        : n == 3
+          ? [1, "strategy", "4 of 4 functions stand behind the table HAND, 4 of its 4 parts are here. src/x.js:1"]
+          : n == 4
+            ? [1, "strategy", "4 of 4 functions stand behind the table HAND, 4 of its 4 parts are here. src/x.js:1"]
+            : n == 5
+              ? [1, "observer", "4 of 4 functions stand behind the table HAND, 4 of its 4 parts are here. src/x.js:1"]
+              : null;
+  const namedCircle = eval(`(${source.slice(start, end)})`);
+  assert.equal(namedCircle({ sign: ["strategy"], place: "src/x.js:1" }), 3, "the 4-of-4 circle, not the heavier 3-of-4; among 4-of-4 the smaller weight");
+  assert.equal(namedCircle({ sign: ["strategy"], place: "src/y.js:1" }), -1, "no circle carries the place");
+});
+
+test("the slider value for a cut is the smallest whose pieces reach the cut", () => {
+  const start = source.indexOf("function sliderForPieces(k)"),
+    end = source.indexOf("\n  function activeNodes", start);
+  assert.ok(start >= 0 && end > start, "sliderForPieces is in analyzer.js");
+  const actionCount = 8796,
+    piecesAt = p => Math.max(1, Math.round(Math.pow(actionCount, 1 - p / 100)));
+  const sliderForPieces = eval(`(${source.slice(start, end)})`);
+  for (const k of [1, 2, 5, 50, 134, 135, 1000, 8795]) {
+    const v = sliderForPieces(k);
+    assert.ok(piecesAt(v) <= k, `k=${k} is reached at slider ${v}`);
+    assert.ok(v == 0 || piecesAt(v - 0.002) > k, `k=${k} is not reached two grid steps earlier at ${v}`);
+  }
 });
 
 test("the line above the circles counts the kinds of the Found tab, once each", () => {
