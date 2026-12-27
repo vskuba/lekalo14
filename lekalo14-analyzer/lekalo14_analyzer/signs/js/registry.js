@@ -47,6 +47,8 @@ class RegistrySign {
           if (valueName && !params.has(valueName) && !(value.type === "NewExpression" || isCall(value))) return;
           if (!valueName && !(value.type === "NewExpression" || isCall(value))) return;
           if (!this.keyIsName(key, valueName, params, locals, new Set())) return;
+          const mapInfo = maps.get(field);
+          if (mapInfo && mapInfo.key && !signs.isPlainName(mapInfo.key)) return; // an object key, not a name
           const proof = this.proof(signs, entry, value, valueName, params, maps.get(field), file);
           if (!proof) return;
           if (!puts.has(field)) puts.set(field, new Set());
@@ -146,7 +148,7 @@ class RegistrySign {
       if (params.has(expr.name)) {
         const annotation = params.get(expr.name).annotation;
         // a string, an untyped or an any parameter is a name, not a number or a class
-        return annotation === null || annotation === "TSStringKeyword" || annotation === "TSAnyKeyword";
+        return annotation === null || annotation === "TSStringKeyword";
       }
       if (locals.has(expr.name) && !seen.has(expr.name)) {
         seen.add(expr.name);

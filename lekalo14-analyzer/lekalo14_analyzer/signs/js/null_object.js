@@ -27,7 +27,7 @@ class NullObjectSign {
     // plain JavaScript has no contract to write down: the shape is the shared method name
     const shapes = new Map();
     for (const [full, fact] of this.classes) {
-      if (!fact.methods.size || fact.parents.length || /[/\\](tests?|specs?)[/\\]/i.test(fact.file) || /\.(spec|test)\.(ts|js|mjs|cjs)$/i.test(fact.file)) continue;
+      if (!fact.methods.size || fact.parents.length || signs.classes.get(full)?.record?.kind === "abstract" || /[/\\](tests?|specs?)[/\\]/i.test(fact.file) || /\.(spec|test)\.(ts|js|mjs|cjs)$/i.test(fact.file)) continue;
       if (fact.methods.size !== 1) continue; // a single-method class only
       for (const [name, one] of fact.methods) {
         if (!one.neutral) continue;
@@ -37,11 +37,11 @@ class NullObjectSign {
     }
     for (const [run, owners] of shapes) {
       if (!owners.length) continue;
-      const work = [...this.classes.entries()].some(([other, fact]) => !owners.includes(other) && fact.methods.has(run) && fact.methods.get(run).neutral !== true);
+      const work = [...this.classes.entries()].some(([other, fact]) => !owners.includes(other) && fact.file === this.classes.get(owners[0]).file && fact.methods.has(run) && fact.methods.get(run).neutral !== true);
       if (!work) continue;
       for (const full of owners) {
         const fact = this.classes.get(full);
-        const other = [...this.classes.entries()].some(([o, fact]) => o !== full && fact.methods.has(run) && fact.methods.get(run).neutral !== true);
+        const other = [...this.classes.entries()].some(([o, fact]) => o !== full && fact.file === this.classes.get(full).file && fact.methods.has(run) && fact.methods.get(run).neutral !== true);
         if (!other) continue;
         const ownerRecord = signs.byName.get(full);
         if (ownerRecord) signs.addGroup(ownerRecord, "null_object", run, fact.file, Math.min(...[...fact.methods.values()].filter(m => m.neutral).map(m => m.line)), [full]);

@@ -34,25 +34,35 @@ class CommandSign {
         if (abstract.size === 1) contracts.set(decl.full, [...abstract][0]);
       }
     }
-    const shapes = new Map();
+    let shapes = new Map();
     for (const [full, fact] of this.classes) {
       if (fact.ctorParams < 1) continue;
       for (const name of fact.methods.keys()) {
-        if (!shapes.has(name)) shapes.set(name, new Set());
-        shapes.get(name).add(full);
+        if (!shapes.has(name)) shapes.set(name, new Map());
+        shapes.get(name).set(fact.file, (shapes.get(name).get(fact.file) || new Set()));
+        shapes.get(name).get(fact.file).add(full);
       }
     }
-    for (const [run, owners] of shapes) if (owners.size >= 2 && ![...contracts.values()].includes(run)) contracts.set(run, run);
+    // a shape needs two impls in one file, not across a whole project
+    const shapes2 = new Map();
+    for (const [run, byFile] of shapes) for (const [file, owners] of byFile) if (owners.size >= 2) shapes2.set(run + "::" + file, owners);
+    shapes = shapes2;
+    for (const [key, owners] of shapes) { const run = key.split("::")[0]; if (owners.size >= 2 && ![...contracts.values()].includes(run)) contracts.set(key, run); }
     for (const [contract, run] of contracts) {
       const impls = new Set();
+      const shapeOwners = !this.classes.has(contract) ? [...shapes.entries()].find(([key]) => key.startsWith(run + "::"))?.[1] : null;
       for (const [full, fact] of this.classes) {
-        if (full !== contract && fact.ctorParams >= 1 && fact.methods.has(run) && this.callsOtherField(signs, full, run)) impls.add(full);
+        if (full !== contract && fact.ctorParams >= 1 && fact.methods.has(run) && this.callsOtherField(signs, full, run) &&
+            (!shapeOwners || shapeOwners.has(full))) impls.add(full);
       }
       if (impls.size < 2) continue;
       const invokers = new Set();
       let line = Infinity;
       for (const [full, fact] of this.classes) {
         if (impls.has(full) || full === contract) continue;
+        const shapeForm = !this.classes.has(contract);
+        if (shapeForm && !shapeOwners) continue;
+        if (shapeForm) { const ownerFile = [...shapeOwners][0] ? this.classes.get([...shapeOwners][0]).file : null; if (ownerFile && fact.file !== ownerFile) continue; }
         for (const facts of fact.methods.values()) {
           const hit = facts.invokes(run, contract);
           if (hit) { invokers.add(full); line = Math.min(line, hit.line); break; }
@@ -60,9 +70,10 @@ class CommandSign {
       }
       if (!invokers.size) continue;
       const ownerRecord = signs.byName.get(contract) || signs.byName.get([...impls][0]);
+      const groupName = contract.includes("::") ? run : contract;
       if (!ownerRecord) continue;
       const contractFile = signs.declOf(contract)?.file || ownerRecord.file;
-      signs.addGroup(ownerRecord, "command", contract, contractFile, line, [contract, ...impls, ...invokers]);
+      signs.addGroup(ownerRecord, "command", groupName, contractFile, line, [groupName, ...impls, ...invokers]);
     }
   }
 
