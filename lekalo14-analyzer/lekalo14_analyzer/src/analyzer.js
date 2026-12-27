@@ -194,6 +194,7 @@ const analyzerText = {
   notDescribed: "Found by the analyzer, not in your .lekalo14 yet",
   partOf: "Part of ",
   partHere: (name, here, all) => `${name}: ${here} of its ${all} parts are here.`,
+  showWholePattern: "Show the whole pattern",
   canBecome: "Can become: ",
   differs: "Differs: ",
   missing: "Missing: ",
@@ -1429,8 +1430,13 @@ function analyzer(root, DT, options) {
   const googleLink = name =>
     `<a class="known" href="https://www.google.com/search?q=${encodeURIComponent("design pattern " + name.toLowerCase())}" target="_blank" rel="noopener noreferrer" title="${analyzerText.askGoogle}">${name} ${analyzerText.patternWord} ↗</a>`;
   function partBox(part) {
-    const entry = part.entry;
-    return `<div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${analyzerText.partOf}${googleLink(patternName(entry.kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[entry.kind] || "")}</p><p>${analyzerText.partHere(escapeHtml(entry.name), part.parts, entry.sign[4])}</p></div>`;
+    const entry = part.entry,
+      index = foundFlat.indexOf(entry),
+      button =
+        namedCircle(entry) >= 0 && index >= 0
+          ? `<button data-find-open="${index}">${analyzerText.showWholePattern}</button>`
+          : "";
+    return `<div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${analyzerText.partOf}${googleLink(patternName(entry.kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[entry.kind] || "")}</p><p>${analyzerText.partHere(escapeHtml(entry.name), part.parts, entry.sign[4])}</p>${button}</div>`;
   }
   function patternBox(n) {
     const pattern = patternOfNode(n);
@@ -1815,10 +1821,17 @@ function analyzer(root, DT, options) {
       requestDraw();
       return;
     }
-    for (const x of element("found").querySelectorAll("[data-find]")) x.setAttribute("aria-pressed", x == b);
+    openFound(entry);
+  };
+  // mark the row of a find and open the circle that carries its name
+  function openFound(entry) {
+    const index = foundFlat.indexOf(entry);
+    if (index < 0) return;
+    entry.index = index;
+    for (const x of element("found").querySelectorAll("[data-find]")) x.setAttribute("aria-pressed", +x.dataset.find == index);
     openFindCircle(entry);
     markFind(entry);
-  };
+  }
   // a pattern made of patterns: the files of every one of them, under its name
   function proposedBlocks(n) {
     const pattern = patternOfNode(n);
@@ -1921,6 +1934,12 @@ function analyzer(root, DT, options) {
     if (e.target.closest("[data-close]")) {
       closeDetails();
       canvas.focus({ preventScroll: true });
+      return;
+    }
+    const open = e.target.closest("[data-find-open]");
+    if (open) {
+      const entry = foundFlat[+open.dataset.findOpen];
+      if (entry) openFound(entry);
       return;
     }
     const files = e.target.closest("[data-proposed]");

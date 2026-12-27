@@ -663,6 +663,18 @@ main:has(> .az) {
   margin-left: 0;
   font-size: 17px;
 }
+.az .pt > button {
+  margin-top: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.az .pt > button:hover {
+  text-decoration: underline;
+}
 .az .cr {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 84px 42px;
