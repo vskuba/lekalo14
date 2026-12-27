@@ -113,6 +113,59 @@ def test_csharp_null_object_made_value_is_work_but_empty_collection_is_neutral(t
         ('EmptyListProvider', ['EmptyListProvider', 'IDbProvider'], 15)]
 
 
+def test_null_object_crowd_of_three_empties_is_no_null_object(tmp_path):
+    text = '''
+    interface Worker { boolean doWork(); }
+    class EmptyOne implements Worker {
+        public boolean doWork() { return false; }
+    }
+    class EmptyTwo implements Worker {
+        public boolean doWork() { return false; }
+    }
+    class EmptyThree implements Worker {
+        public boolean doWork() { return false; }
+    }
+    class RealWorker implements Worker {
+        public boolean doWork() { System.out.println("work"); return true; }
+    }'''
+    assert found(tmp_path, 'java', {'Worker.java': text}) == []
+
+
+def test_null_object_at_most_two_empties_stays(tmp_path):
+    text = '''
+    interface Worker { boolean doWork(); }
+    class EmptyOne implements Worker {
+        public boolean doWork() { return false; }
+    }
+    class EmptyTwo implements Worker {
+        public boolean doWork() { return false; }
+    }
+    class RealWorker implements Worker {
+        public boolean doWork() { System.out.println("work"); return true; }
+    }'''
+    assert found(tmp_path, 'java', {'Worker.java': text}) == [
+        ('EmptyOne', ['EmptyOne', 'Worker'], 4),
+        ('EmptyTwo', ['EmptyTwo', 'Worker'], 7)]
+
+
+def test_null_object_inherited_empty_body_counts_in_the_crowd(tmp_path):
+    text = '''
+    interface Worker { boolean doWork(); }
+    class BaseEmpty implements Worker {
+        public boolean doWork() { return false; }
+    }
+    class ChildEmpty extends BaseEmpty { }
+    class ThirdEmpty implements Worker {
+        public boolean doWork() { return false; }
+    }
+    class RealWorker implements Worker {
+        public boolean doWork() { System.out.println("work"); return true; }
+    }'''
+    # BaseEmpty, ChildEmpty (inherits the empty body) and ThirdEmpty are
+    # three empties of one contract, so the crowd goes.
+    assert found(tmp_path, 'java', {'Worker.java': text}) == []
+
+
 def test_csharp_null_object_with_one_live_constructor_is_still_one(tmp_path):
     text = '''
 public interface IWorker { bool DoWork(); string Name(); }

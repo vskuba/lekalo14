@@ -61,6 +61,29 @@ class NullObjectSign:
                                   'always_throws': bool(one.creates) and all(
                                       self.always_throws(constructor) for constructor in one.creates)}
 
+    def is_empty(self, name, abstract, types):
+        """An implementer whose contract body is all neutral, as inherited."""
+        if name not in self.classes or self.classes[name]['always_throws']:
+            return False
+        kinds = {m: self.effective_kind(name, m, types, set()) for m in abstract}
+        return all(kind in ('neutral', 'empty') for kind in kinds.values()) \
+            and any(kind == 'neutral' for kind in kinds.values())
+
+    def effective_kind(self, name, method, types, seen):
+        """The kind of a method as inherited: own class first, then its parents."""
+        if name in seen or name not in self.classes:
+            return None
+        seen.add(name)
+        hit = self.classes[name]['methods'].get(method)
+        if hit is not None:
+            return hit[0]
+        record = types.all.get(name, {})
+        for parent in record.get('ext', []) + record.get('impl', []):
+            found = self.effective_kind(parent, method, types, seen)
+            if found is not None:
+                return found
+        return None
+
     @staticmethod
     def always_throws(function):
         """Every path of the constructor throws, so no instance of the class can exist."""
@@ -141,6 +164,9 @@ class NullObjectSign:
                                     for m in abstract)]
                 if not siblings:
                     continue
+                if sum(1 for other in types.below(parent)
+                       if self.is_empty(other, abstract, types)) > 2:
+                    continue  # a crowd of empties is unfinished samples, not one stand-in
                 line = min(line for kind, line in info['methods'].values() if kind == 'neutral')
                 add(types.all[name], 'null_object', name, info['file'], line, [parent, name])
                 break
