@@ -418,18 +418,61 @@ main:has(> .az) {
   align-items: center;
   margin-top: 4px;
 }
+/* the button stands at the height of the slider's line, not of the whole row with the curve */
+.az #run,
+.az #pc {
+  align-self: flex-start;
+  line-height: 40px;
+}
 .az #run {
   position: relative;
   flex: none;
 }
 .az #assemble {
-  min-width: 104px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   height: 40px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--ink);
-  color: var(--paper);
+  padding: 0 18px 0 13px;
+  border: 1.5px solid var(--k-system);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--k-system) 14%, var(--paper));
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
   cursor: pointer;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.az #assemble svg {
+  width: 22px;
+  height: 22px;
+  fill: var(--k-system);
+}
+.az #assemble circle {
+  transform-origin: 12px 12px;
+  transition: transform 0.35s ease;
+}
+.az #assemble:hover,
+.az #assemble[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--k-system) 26%, var(--paper));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--k-system) 18%, transparent);
+}
+/* the small circles gather into the big one, as the logic does */
+.az #assemble:hover circle,
+.az #assemble[aria-expanded="true"] circle {
+  transform: scale(0.2);
+}
+.az #assemble:hover .whole,
+.az #assemble[aria-expanded="true"] .whole {
+  transform: scale(1.7);
+}
+@media (prefers-reduced-motion: reduce) {
+  .az #assemble circle {
+    transition: none;
+  }
 }
 .az #run-how {
   position: absolute;

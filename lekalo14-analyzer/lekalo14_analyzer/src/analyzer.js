@@ -269,7 +269,16 @@ function analyzer(root, DT, options) {
 </div>
 <div class="ctl">
 <div id="run" hidden>
-<button id="assemble" aria-expanded="false" aria-controls="run-how">${analyzerText.assemble}</button>
+<button id="assemble" aria-expanded="false" aria-controls="run-how">
+<svg viewBox="0 0 24 24" aria-hidden="true">
+<circle class="whole" cx="12" cy="12" r="4.6"/>
+<circle cx="4" cy="5" r="2.4"/>
+<circle cx="20" cy="5" r="2.4"/>
+<circle cx="4" cy="19" r="2.4"/>
+<circle cx="20" cy="19" r="2.4"/>
+</svg>
+<span>${analyzerText.assemble}</span>
+</button>
 <div id="run-how" role="status" hidden>
 <b></b>
 <code></code>
