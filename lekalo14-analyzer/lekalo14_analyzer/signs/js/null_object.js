@@ -15,7 +15,7 @@ class NullObjectSign {
       for (const entry of info.methods.values()) {
         if (entry.static || !entry.node || !entry.node.body || entry.node.body.type !== "BlockStatement") continue;
         const neutral = this.neutral(entry.node, signs, file);
-        methods.set(entry.name, { neutral, line: lineOf(entry.node) });
+        methods.set(entry.name, { neutral, hasReturn: entry.node.body.body.some(s => s.type === "ReturnStatement" && s.argument), line: lineOf(entry.node) });
       }
       this.classes.set(info.full, {
         file, parents: [...(info.ext || []), ...(info.impl || [])], methods,
@@ -30,7 +30,7 @@ class NullObjectSign {
       if (!fact.methods.size || fact.parents.length || signs.classes.get(full)?.record?.kind === "abstract" || /[/\\](tests?|specs?)[/\\]/i.test(fact.file) || /\.(spec|test)\.(ts|js|mjs|cjs)$/i.test(fact.file)) continue;
       if (fact.methods.size !== 1) continue; // a single-method class only
       for (const [name, one] of fact.methods) {
-        if (!one.neutral) continue;
+        if (!one.neutral || !one.hasReturn) continue;
         if (!shapes.has(name)) shapes.set(name, []);
         shapes.get(name).push(full);
       }
