@@ -106,3 +106,15 @@ def test_a_stub_in_a_fuzz_folder_is_no_null_object(tmp_path):
         fn rest(&mut self) -> Vec<String> { Vec::new() } fn quiet(&mut self) -> bool { false } }'''
     assert seen(tmp_path / 'src', text) == {('Sink', ('Mute', 'Sink'))}
     assert not seen(tmp_path / 'job', text, name='fuzz/target.rs')
+
+
+def test_an_answer_of_the_object_itself_is_a_conversion(tmp_path):
+    """`fn into_thing(self) -> Thing { self }`: the object is passed on, it answers nothing with nothing."""
+    text = '''pub struct Thing;
+        pub trait Make { fn make(&mut self, name: &str) -> i32; fn into_thing(self) -> Thing; }
+        pub struct Other { pub n: i32 }
+        impl Make for Other { fn make(&mut self, name: &str) -> i32 { name.len() as i32 }
+            fn into_thing(self) -> Thing { Thing } }
+        impl Make for Thing { fn make(&mut self, name: &str) -> i32 { 0 }
+            fn into_thing(self) -> Thing { self } }'''
+    assert not seen(tmp_path, text)

@@ -15,6 +15,20 @@ CALLS = {'new', 'default', 'Default::default'}
 STUBS = ('fuzz', 'fuzz_targets', 'stress-test', 'tests-build', 'tests-integration', 'dev')
 
 
+def hands_self_over(function):
+    """`fn into_thing(self) -> Thing { self }`: the object is passed on unchanged, that is a conversion."""
+    takes = ''
+    parameters = function.child_by_field_name('parameters')
+    for one in parameters.named_children if parameters is not None else []:
+        if one.type == 'self_parameter':
+            takes = text(one).replace(' ', '')
+    if takes != 'self':
+        return False
+    body = function.child_by_field_name('body')
+    answers = given_back(body) if body is not None else []
+    return len(answers) == 1 and text(answers[0]) in ('self', 'Self')
+
+
 def returns_neutral(function):
     """The body gives a value back, it is not only an empty hook."""
     body = function.child_by_field_name('body')
@@ -112,6 +126,8 @@ class NullObjectSign:
                 continue  # a stub of a bench or a fuzz target stands in for a missing object, it is no pattern
             if not any(returns_neutral(two) for one, two in written.items() if one in info.required):
                 continue  # every body is an empty hook of the parent: a stub, not an empty object
+            if any(hands_self_over(two) for one, two in written.items() if one in info.required):
+                continue  # one method only passes the object on: a conversion, not an empty answer
             line = min((two.start_point.row + 1) for two in impl.functions if signs.own(two) in info.required)
             here = self.empty.get(impl.record)
             if here is None or line < here[2]:
