@@ -7,11 +7,30 @@ class BuilderSign
 {
     /** [owner, file, line] */
     private array $found = [];
+    /** class => [resolved parent names] for the class declarations of this file */
+    private array $known = [];
 
     public function read(PhpSigns $signs, array $ast, string $file): void
     {
         $finder = $signs->finder();
         $classes = $signs->classes();
+        $this->known = [];
+        foreach ($signs->classLikes() as $like) {
+            $parents = [];
+            if ($like instanceof Node\Stmt\Class_) {
+                foreach ($like->implements as $type) {
+                    $parents[] = ltrim($type->toString(), '\\');
+                }
+                if ($like->extends instanceof Node\Name) {
+                    $parents[] = ltrim($like->extends->toString(), '\\');
+                }
+            } elseif ($like instanceof Node\Stmt\Interface_) {
+                foreach ($like->extends as $type) {
+                    $parents[] = ltrim($type->toString(), '\\');
+                }
+            }
+            $this->known[strtolower($like->namespacedName->toString())] = $parents;
+        }
         foreach ($classes as $class) {
             $name = $class->namespacedName->toString();
             $methods = $class->getMethods();
@@ -53,6 +72,16 @@ class BuilderSign
             if (count($fluent) < 3 && count($immutable) < 3) {
                 continue;
             }
+            $publicMethods = 0;
+            foreach ($methods as $method) {
+                if (!$method->isStatic() && $method->isPublic()
+                    && !str_starts_with($method->name->toString(), '__')) {
+                    $publicMethods++;
+                }
+            }
+            if (2 * (count($fluent) + count($immutable)) <= $publicMethods) {
+                continue; // a class whose public methods mostly do other work is no builder
+            }
             $fluentFields = [];
             foreach ($fluent as $set) {
                 foreach ($set as $field) {
@@ -67,7 +96,8 @@ class BuilderSign
             }
             foreach ($methods as $method) {
                 $methodName = $method->name->toString();
-                if ($method->isStatic() || str_starts_with($methodName, '__') || isset($fluent[$methodName])) {
+                if ($method->isStatic() || !$method->isPublic()
+                    || str_starts_with($methodName, '__') || isset($fluent[$methodName])) {
                     continue;
                 }
                 $made = $this->making($method, $name, $fluentFields, $signs);
@@ -134,9 +164,6 @@ class BuilderSign
     /** The line where a method gives back another object made from at least two fluent fields. */
     private function making(Node\Stmt\ClassMethod $method, string $owner, array $fluentFields, PhpSigns $signs): ?array
     {
-        if (strtolower($method->name->toString()) === 'getiterator') {
-            return null; // giving the parts out is not building
-        }
         $finder = $signs->finder();
         $stmts = $method->stmts ?? [];
         $madeVars = [];
@@ -284,10 +311,33 @@ class BuilderSign
         if (in_array(strtolower($raw), ['self', 'static', 'parent'], true)) {
             return false;
         }
-        if (str_ends_with($raw, 'Iterator')) {
-            return false; // an iterator over the fields builds nothing
+        if ($this->isIterator($raw)) {
+            return false; // giving the parts out as an iterator builds nothing
         }
-        return $raw !== $owner;
+        return strtolower($raw) !== strtolower($owner);
+    }
+
+    /** Whether the class made is an Iterator, by its declaration or by the standard library. */
+    private function isIterator(string $type): bool
+    {
+        $low = strtolower(ltrim($type, '\\'));
+        if (isset($this->known[$low])) {
+            foreach ($this->known[$low] as $parent) {
+                $name = strtolower(ltrim($parent, '\\'));
+                if ($name === 'iterator') {
+                    return true;
+                }
+                if ($this->isIterator($name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        $short = substr(strrchr('\\'.$low, '\\'), 1);
+        if (class_exists($short, false) && is_a($short, \Iterator::class, true)) {
+            return true;
+        }
+        return class_exists($low, false) && is_a($low, \Iterator::class, true);
     }
 
     private function rootVariable(Node $expr, PhpSigns $signs): ?string

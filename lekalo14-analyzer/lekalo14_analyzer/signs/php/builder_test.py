@@ -89,6 +89,95 @@ class Builder {
     assert found(tmp_path, {'builder.php': text}) == [('App.Builder', ['Builder'], 13)]
 
 
+def test_a_private_making_method_is_not_builder(tmp_path):
+    """The building method is public and gives the made object to the caller."""
+    text = '''<?php
+namespace App;
+class Product { public function __construct($a, $b, $c) {} }
+class Builder {
+    private $a;
+    private $b;
+    private $c;
+    public function withA($a): self { $this->a = $a; return $this; }
+    public function withB($b): self { $this->b = $b; return $this; }
+    public function withC($c): self { $this->c = $c; return $this; }
+    private function build(): Product { return new Product($this->a, $this->b, $this->c); }
+}
+'''
+    assert found(tmp_path, {'builder.php': text}) == []
+
+
+def test_a_class_whose_public_methods_mostly_do_other_work_is_not_builder(tmp_path):
+    """A service with a few fluent setters and many other public methods is no builder."""
+    text = '''<?php
+namespace App;
+class Product { public function __construct($a, $b, $c) {} }
+class Service {
+    private $a;
+    private $b;
+    private $c;
+    public function withA($a): self { $this->a = $a; return $this; }
+    public function withB($b): self { $this->b = $b; return $this; }
+    public function withC($c): self { $this->c = $c; return $this; }
+    public function build(): Product { return new Product($this->a, $this->b, $this->c); }
+    public function runOne(): void {}
+    public function runTwo(): void {}
+    public function runThree(): void {}
+}
+'''
+    assert found(tmp_path, {'service.php': text}) == []
+
+
+def test_a_product_named_iterator_that_is_not_an_iterator_is_builder(tmp_path):
+    """A class name is no proof of being an iterator; its declaration is."""
+    text = '''<?php
+namespace App;
+class ProductIterator { public function __construct($a, $b) {} public function work(): void {} }
+class Builder {
+    private $a;
+    private $b;
+    private $c;
+    public function withA($a): self { $this->a = $a; return $this; }
+    public function withB($b): self { $this->b = $b; return $this; }
+    public function withC($c): self { $this->c = $c; return $this; }
+    public function build(): ProductIterator { return new ProductIterator($this->a, $this->b); }
+}
+'''
+    assert found(tmp_path, {'builder.php': text}) == [('App.Builder', ['Builder'], 11)]
+
+
+def test_a_making_method_named_get_iterator_is_builder(tmp_path):
+    """The method name is no proof: a public method that builds a non-iterator is a builder."""
+    text = '''<?php
+namespace App;
+class Product { public function __construct($a, $b) {} }
+class Builder {
+    private $a; private $b; private $c;
+    public function withA($a): self { $this->a = $a; return $this; }
+    public function withB($b): self { $this->b = $b; return $this; }
+    public function withC($c): self { $this->c = $c; return $this; }
+    public function getIterator(): Product { return new Product($this->a, $this->b); }
+}
+'''
+    assert found(tmp_path, {'builder.php': text}) == [('App.Builder', ['Builder'], 9)]
+
+
+def test_a_custom_iterator_implementing_iterator_is_not_builder(tmp_path):
+    """A made class that declares the standard Iterator interface is no product of a builder."""
+    text = '''<?php
+namespace App;
+class ProductIterator implements \\Iterator {}
+class Builder {
+    private $a; private $b; private $c;
+    public function withA($a): self { $this->a = $a; return $this; }
+    public function withB($b): self { $this->b = $b; return $this; }
+    public function withC($c): self { $this->c = $c; return $this; }
+    public function build(): ProductIterator { return new ProductIterator($this->a, $this->b); }
+}
+'''
+    assert found(tmp_path, {'builder.php': text}) == []
+
+
 def test_a_fluent_entity_without_a_making_method_is_not_builder(tmp_path):
     """A fluent setter on an entity has no method that makes another object."""
     text = '''<?php
