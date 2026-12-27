@@ -8,8 +8,10 @@ TRAIT = '''pub trait Sink { fn write(&mut self, text: &str) -> i32; fn rest(&mut
     '''
 
 
-def seen(tmp_path, text, kind='null_object'):
-    (tmp_path / 'a.rs').write_text(text, encoding='utf8')
+def seen(tmp_path, text, kind='null_object', name='a.rs'):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / name).write_text(text, encoding='utf8')
     rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
     assert not bad
     return {(g['name'].split('.')[-1], tuple(p.split('.')[-1] for p in g['parts']))
@@ -29,9 +31,10 @@ def test_an_empty_body_and_none_answer(tmp_path):
 
 
 def test_a_contract_that_demands_nothing_has_no_null_answer(tmp_path):
-    text = '''pub trait Sink { fn write(&mut self, text: &str) -> i32 { 0 } }
-        pub struct Loud; impl Sink for Loud { }
-        pub struct Mute; impl Sink for Mute { }'''
+    """Every method of the trait is ready in itself: nothing is demanded, so nothing is answered with nothing."""
+    text = '''pub trait Sink { fn rest(&mut self) -> i32 { 7 } }
+        pub struct Loud; impl Sink for Loud { fn rest(&mut self) -> i32 { println!("r"); 9 } }
+        pub struct Mute; impl Sink for Mute { fn rest(&mut self) -> i32 { 0 } }'''
     assert not seen(tmp_path, text)
 
 
@@ -86,3 +89,20 @@ def test_a_trait_of_the_language_is_no_contract(tmp_path):
         impl Default for Loud { fn give(&mut self) -> i32 { self.n } }
         pub struct Mute; impl Default for Mute { fn give(&mut self) -> i32 { 0 } }'''
     assert not seen(tmp_path, text)
+
+
+def test_only_empty_hooks_of_a_sibling_are_no_null_object(tmp_path):
+    """The bodies are all empty: nobody hands a neutral value back, so the type is a stub, not a null object."""
+    text = '''pub trait Sink { fn write(&mut self, text: &str) -> i32; fn rest(&mut self) -> i32; }
+        pub struct Loud; impl Sink for Loud { fn write(&mut self, text: &str) -> i32 { println!("l"); 0 }
+            fn rest(&mut self) -> i32 { 1 } }
+        pub struct Mute; impl Sink for Mute { fn write(&mut self, text: &str) -> i32 { } fn rest(&mut self) -> i32 { } }'''
+    assert not seen(tmp_path, text)
+
+
+def test_a_stub_in_a_fuzz_folder_is_no_null_object(tmp_path):
+    """A harness type that stands in for a real command during a fuzz run is not the pattern."""
+    text = TRAIT + '''pub struct Mute; impl Sink for Mute { fn write(&mut self, text: &str) -> i32 { 0 }
+        fn rest(&mut self) -> Vec<String> { Vec::new() } fn quiet(&mut self) -> bool { false } }'''
+    assert seen(tmp_path / 'src', text) == {('Sink', ('Mute', 'Sink'))}
+    assert not seen(tmp_path / 'job', text, name='fuzz/target.rs')

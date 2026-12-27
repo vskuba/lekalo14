@@ -10,6 +10,15 @@ from ...trees.rust_signs import (EVERYDAY, add, given_back, method_of, text, wal
 
 NEUTRAL_TEXT = {'""', 'r#""#', "''", "'\\0'"}
 CALLS = {'new', 'default', 'Default::default'}
+# code that only stands in for a real thing: the reader skips `tests`, `benches` and `examples` by folder,
+# and a fuzz target or a bench harness is the same kind of stub written in another place
+STUBS = ('fuzz', 'fuzz_targets', 'stress-test', 'tests-build', 'tests-integration', 'dev')
+
+
+def returns_neutral(function):
+    """The body gives a value back, it is not only an empty hook."""
+    body = function.child_by_field_name('body')
+    return body is not None and bool(given_back(body))
 
 
 def neutral(function):
@@ -87,11 +96,11 @@ class NullObjectSign:
 
     def read(self, signs, source):
         for impl in signs.file_impls.get(source, []):
-            if not impl.trait_full or impl.record not in signs.language.records:
-                continue
+            if not impl.trait_full or not signs.class_of(impl.record):
+                continue  # a method written for `()` or a whole module names no object of its own
             info = signs.traits.get(impl.trait_full)
-            if info is None or not info.required or impl.trait_word in EVERYDAY:
-                continue  # a contract that demands nothing, or one every type may have, has no null answer
+            if info is None or impl.trait_word in EVERYDAY:
+                continue  # a contract every type may have is no contract; one that demands nothing has no null answer
             written = {signs.own(one): one for one in impl.functions}
             self.written.setdefault(impl.trait_full, {}).setdefault(
                 impl.record, {one: works(two) for one, two in written.items() if one in info.required})
@@ -99,6 +108,10 @@ class NullObjectSign:
                 continue  # this type works: it is not the empty one
             if not all(one in written for one in info.required):
                 continue  # it leaves a demanded method to someone else
+            if any(part in STUBS for part in source.rel.split('/')[:-1]):
+                continue  # a stub of a bench or a fuzz target stands in for a missing object, it is no pattern
+            if not any(returns_neutral(two) for one, two in written.items() if one in info.required):
+                continue  # every body is an empty hook of the parent: a stub, not an empty object
             line = min((two.start_point.row + 1) for two in impl.functions if signs.own(two) in info.required)
             here = self.empty.get(impl.record)
             if here is None or line < here[2]:

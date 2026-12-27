@@ -514,6 +514,10 @@ class RustSigns:
             found |= set(self.trait_impls.get(key, ()))
         return {one for one in found if one in self.language.records}
 
+    def class_of(self, record):
+        """Whether a record is a type of this project: an impl written for `()` names no class."""
+        return self.language.records.get(record, {}).get('kind') == 'class'
+
     def works(self, record):
         """Whether a type of this project writes methods of its own: a value that only holds data does not."""
         for impl in self.record_impls.get(record, ()):

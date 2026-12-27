@@ -50,8 +50,8 @@ class TemplateMethodSign:
                 continue
             parts, bodies = [], []
             for record in sorted(signs.below(trait_full)):
-                if record == trait_full or records[record]['kind'] == 'interface':
-                    continue
+                if record == trait_full or records[record]['kind'] != 'class':
+                    continue  # a module, or the trait itself, writes no step
                 written = [self.step_body(signs, record, step, trait_full) for step in steps]
                 if any(one is not None for one in written):
                     parts.append(record)
