@@ -88,3 +88,22 @@ class Child extends Base {
 }
 '''
     assert found(tmp_path, {'base.php': text}) == []
+
+
+def test_giving_back_the_argument_is_work_not_nothing(tmp_path):
+    """Handing the argument straight back is work, not nothing."""
+    text = CONTRACT.replace(
+        "    public function isSecure(): bool { return false; }",
+        "    public function isSecure(): bool { return false; }\n    public function getBasePath(): string { return $this->path; }")
+    text = text.replace("class NullContext implements Context {\n    public function getBasePath(): string { return ''; }",
+                        "class NullContext implements Context {\n    public function getBasePath(): string { return $path; }")
+    # NullContext now hands the argument back in getBasePath; RealContext still works.
+    assert found(tmp_path, {'context.php': text}) == []
+
+
+def test_writing_only_one_of_two_abstract_methods_is_not_null_object(tmp_path):
+    """It must write all abstract methods it inherits."""
+    text = CONTRACT.replace(
+        "class NullContext implements Context {\n    public function getBasePath(): string { return ''; }\n    public function isSecure(): bool { return false; }\n}",
+        "class NullContext implements Context {\n    public function getBasePath(): string { return ''; }\n}")
+    assert found(tmp_path, {'context.php': text}) == []

@@ -65,8 +65,8 @@ class NullObjectSign
         if ($expr === null) {
             return true;
         }
-        if ($expr instanceof Node\Expr\ConstFetch && in_array(strtolower($expr->name->toString()), ['null', 'false', 'true'], true)) {
-            return strtolower($expr->name->toString()) !== 'true';
+        if ($expr instanceof Node\Expr\ConstFetch && in_array(strtolower($expr->name->toString()), ['null', 'false'], true)) {
+            return true;
         }
         if ($expr instanceof Node\Scalar\LNumber && $expr->value === 0) {
             return true;
@@ -77,13 +77,7 @@ class NullObjectSign
         if ($expr instanceof Node\Expr\Array_ && $expr->items === []) {
             return true;
         }
-        if ($expr instanceof Node\Expr\Variable && $expr->name === 'this') {
-            return true;
-        }
-        // handing the first argument straight back is no work of its own
-        $params = $method->getParams();
-        return $expr instanceof Node\Expr\Variable && $params && $params[0]->var instanceof Node\Expr\Variable
-            && $expr->name === $params[0]->var->name;
+        return $expr instanceof Node\Expr\Variable && $expr->name === 'this';
     }
 
     public function join(PhpSigns $signs, array &$records): void
@@ -116,7 +110,21 @@ class NullObjectSign
                 if (!isset($byName[$parent]) || !in_array($records[$byName[$parent]]['kind'], ['interface', 'abstract'], true)) {
                     continue;
                 }
-                if (!$this->parentHasWork($parent) || !$this->otherImplHasWork($parent, $name, $children, $byName, $records)) {
+                $abstract = $this->abstractMethodsOf($parent);
+                if (!$abstract) {
+                    continue; // the contract has no abstract method
+                }
+                $writesAll = true;
+                foreach ($abstract as $methodName) {
+                    if (!isset($one['methods'][$methodName])) {
+                        $writesAll = false; // it must write all abstract methods it inherits
+                        break;
+                    }
+                }
+                if (!$writesAll) {
+                    continue;
+                }
+                if (!$this->siblingHasWork($parent, $name, $abstract, $children, $byName, $records)) {
                     continue;
                 }
                 $line = PHP_INT_MAX;
@@ -132,21 +140,57 @@ class NullObjectSign
         }
     }
 
-    /** The parent declares an abstract method, or a method that does work there. */
-    private function parentHasWork(string $parent): bool
+    /** A parent and every ancestor of it, by name. */
+    private function ancestors(string $parent): array
     {
-        foreach ($this->classes[$parent]['methods'] ?? [] as $method) {
-            if ($method['abstract'] || !$method['neutral']) {
-                return true;
+        $found = [];
+        for ($queue = [$parent], $seen = [$parent => true]; $queue;) {
+            $name = array_pop($queue);
+            foreach ($this->classes[$name]['parents'] ?? [] as $one) {
+                if (!isset($seen[$one])) {
+                    $seen[$one] = true;
+                    $found[] = $one;
+                    $queue[] = $one;
+                }
             }
         }
-        return false;
+        return $found;
     }
 
-    /** Another class of the family does real work in a method. */
-    private function otherImplHasWork(string $parent, string $candidate, array $children, array $byName, array $records): bool
+    /** The abstract methods a parent and its ancestors declare. */
+    private function abstractMethodsOf(string $parent): array
     {
+        $found = [];
         for ($queue = [$parent], $seen = [$parent => true]; $queue;) {
+            $name = array_pop($queue);
+            foreach ($this->classes[$name]['methods'] ?? [] as $methodName => $method) {
+                if ($method['abstract']) {
+                    $found[$methodName] = true;
+                }
+            }
+            foreach ($this->classes[$name]['parents'] ?? [] as $one) {
+                if (!isset($seen[$one])) {
+                    $seen[$one] = true;
+                    $queue[] = $one;
+                }
+            }
+        }
+        return array_keys($found);
+    }
+
+    /** A sibling writes one of the same abstract methods with work. */
+    private function siblingHasWork(string $parent, string $candidate, array $abstract, array $children, array $byName,
+        array $records): bool
+    {
+        $queue = [$parent];
+        $seen = [$parent => true];
+        foreach ($this->ancestors($parent) as $ancestor) {
+            if (!isset($seen[$ancestor])) {
+                $seen[$ancestor] = true;
+                $queue[] = $ancestor;
+            }
+        }
+        for (; $queue;) {
             $name = array_pop($queue);
             foreach ($children[$name] ?? [] as $child) {
                 if (isset($seen[$child]) || $child === $candidate) {
@@ -157,8 +201,9 @@ class NullObjectSign
                 if (!isset($byName[$child]) || ($records[$byName[$child]]['kind'] ?? null) !== 'class') {
                     continue;
                 }
-                foreach ($this->classes[$child]['methods'] ?? [] as $method) {
-                    if (!$method['neutral']) {
+                foreach ($abstract as $methodName) {
+                    $method = $this->classes[$child]['methods'][$methodName] ?? null;
+                    if ($method !== null && !$method['neutral']) {
                         return true;
                     }
                 }
