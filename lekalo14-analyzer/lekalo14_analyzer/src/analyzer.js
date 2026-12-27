@@ -41,6 +41,7 @@ const analyzerText = {
   assemble: "Assemble",
   assembleHow: "Paste it in a terminal and press Enter, then reload the page.",
   assembleWait: "Paste it in a terminal and press Enter. This page renews itself when the map is ready.",
+  assembleCopy: "This page is a copy. The command writes {map}, open that file.",
   copied: "The command is copied",
   copyIt: "Copy this command",
   slider: "How far the logic is joined",
@@ -284,7 +285,7 @@ function analyzer(root, DT, options) {
 <div id="run-how" role="status" hidden>
 <p><b></b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11"/></svg></p>
 <code></code>
-<span>${location.protocol == "file:" ? analyzerText.assembleWait : analyzerText.assembleHow}</span>
+<span></span>
 </div>
 </div>
 <div class="sl">
@@ -1225,6 +1226,9 @@ function analyzer(root, DT, options) {
   // loads itself again when that is another time than its own. A page from a server has no such time.
   const askEvery = 2000,
     askAtMost = 15 * 60 * 1000;
+  // the map the command writes; a copy of it in another place never changes, so there is nothing to wait for
+  const written = (/^cd (.+?) && /.exec(DT.run || "")?.[1] || "").replace(/'/g, "") + "/.lekalo14/map.html",
+    isCopy = !decodeURIComponent(location.pathname).endsWith(written.replace(/^~/, ""));
   let waiting = 0,
     frame = null;
   function stopWaiting() {
@@ -1235,7 +1239,7 @@ function analyzer(root, DT, options) {
     element("assemble").classList.remove("waiting");
   }
   function waitForMap() {
-    if (waiting || location.protocol != "file:") return;
+    if (waiting || location.protocol != "file:" || isCopy) return;
     const end = Date.now() + askAtMost;
     element("assemble").classList.add("waiting");
     waiting = setInterval(() => {
@@ -1277,6 +1281,8 @@ function analyzer(root, DT, options) {
       };
     element("run").hidden = false;
     code.textContent = DT.run;
+    how.querySelector("span").textContent =
+      location.protocol != "file:" ? analyzerText.assembleHow : isCopy ? analyzerText.assembleCopy.replace("{map}", written) : analyzerText.assembleWait;
     element("assemble").onclick = async () => {
       if (!how.hidden) return open(false);
       how.classList.remove("copied");
