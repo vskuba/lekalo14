@@ -1,6 +1,8 @@
 """Facts of the code -> logic.json for the map: names come from the code itself, nothing is written by hand."""
 import argparse, json, re, math, collections, base64, os, sys
 import numpy as np
+from dataclasses import dataclass, field
+from typing import Any
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -215,23 +217,54 @@ def legacy_order(paths, cls, ct):
     return {}, {}
 
 
-def main(argv=None):
-    global IGNORE, TITLE_METHODS, STOP, head
-    args = parser().parse_args(argv)
+@dataclass
+class ExportRun:
+    """The inputs and the parts built from them for one export run."""
+    args: Any
+    items: list = field(default_factory=list)
+    catalog: dict = field(default_factory=dict)
+    patterns: dict = field(default_factory=dict)
+    ids: list = field(default_factory=list)
+    classes: list = field(default_factory=list)
+    class_index: dict = field(default_factory=dict)
+    contracts: list = field(default_factory=list)
+    contract_index: dict = field(default_factory=dict)
+    files: list = field(default_factory=list)
+    providers: list = field(default_factory=list)
+    dim: int = 56
+    matrix_B: Any = None
+    matrix_P: Any = None
+    scale: float = 0.0
+    class_rows: list = field(default_factory=list)
+    method_rows: list = field(default_factory=list)
+    highlights: list = field(default_factory=list)
+    word_index: list = field(default_factory=list)
+
+
+def load_model(args):
+    """Load the facts of the project into the model module."""
     from . import model
     model.load(facts=args.facts, root=args.root, provider_rule=args.provider,
                exclude=model.parse_exclude(args.exclude))
-    from .model import D, N, A, IMPL, REP, key, SH
+
+
+def load_items(args):
+    """Read the items written by items.py."""
+    with open(args.items, encoding='utf-8') as fh:
+        return json.load(fh)
+
+
+def set_title_words(args, items):
+    """Set the words left out of titles and the name helpers for the language."""
+    global IGNORE, TITLE_METHODS, STOP, head
     IGNORE = {x.strip().lower() for x in args.ignore_words.split(',') if x.strip()}
     TITLE_METHODS = {x.strip() for x in args.title_methods.split(',') if x.strip()}
     STOP = STOP | IGNORE
-    with open(args.items, encoding='utf-8') as fh:
-        I = json.load(fh)
     if args.own != 'php':
         # The package's own name is not a topic: drop its first segment from
         # the words a group name can be built from.
-        roots = collections.Counter(i['c'].split('.')[0] for i in I if '.' in i['c'])
-        if roots and roots.most_common(1)[0][1] > len(I) / 2:
+        roots = collections.Counter(i['c'].split('.')[0] for i in items if '.' in i['c'])
+        if roots and roots.most_common(1)[0][1] > len(items) / 2:
             package = roots.most_common(1)[0][0]
             STOP = STOP | {package.lower()} | {x.lower() for x in tok(package)}
             whole_head = head
@@ -244,50 +277,87 @@ def main(argv=None):
         titled = lambda m, s: head(s) if m in ('top level', 'constructor', 'fields') else whole_title(m, s)
     else:
         titled = title
+    return titled
+
+
+def load_catalog_and_patterns(args):
+    """Read the criteria catalog and the patterns, dropping guesses with an exact sign."""
     with open(args.catalog, encoding='utf-8') as fh:
-        CAT = json.load(fh)
+        catalog = json.load(fh)
     with open(args.patterns, encoding='utf-8') as fh:
-        PJ = json.load(fh)
-    PJ['single'] = rules_without_guesses(PJ['single'], PJ.get('signs', {}).get(args.own, []))
-    ids = [x['id'] for x in CAT['list']]
-    cls = sorted({i['c'] for i in I})
+        patterns = json.load(fh)
+    patterns['single'] = rules_without_guesses(patterns['single'], patterns.get('signs', {}).get(args.own, []))
+    return catalog, patterns, [x['id'] for x in catalog['list']]
+
+
+def build_indexes(items):
+    """The sorted class and contract lists with their index maps."""
+    from . import model
+    cls = sorted({i['c'] for i in items})
     ci = {c: j for j, c in enumerate(cls)}
-    ct = sorted({a for c in cls for a in A[c] | {c} if a in IMPL and len(IMPL[a]) >= 3})
+    ct = sorted({a for c in cls for a in model.A[c] | {c} if a in model.IMPL and len(model.IMPL[a]) >= 3})
     ti = {a: j for j, a in enumerate(ct)}
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    old_rows, old_con = legacy_order([args.out, os.path.join(here, 'logic.json')], cls, ct)
+    return cls, ci, ct, ti
+
+
+def apply_legacy(run):
+    """Restore the class order of an existing output, if one matches the classes."""
+    old_rows, old_con = legacy_order([run.args.out, os.path.join(HERE, 'logic.json')],
+                                     run.classes, run.contracts)
     if old_con:
-        for i in I:
+        for i in run.items:
             if i['c'] in old_con and old_con[i['c']] is not None:
                 i['con'] = old_con[i['c']]
-    rows = []
-    for i in I:
-        f = collections.Counter()
-        role = i['con'] or i['rep']
-        f['R:' + (role or 'own:' + i['s'])] = 2.2
-        f['Q:' + key(role or i['s'])] = 1.5
-        pa = [p for p in i['f'].split('/')[:-1] if p != i['prov']][:4]
-        for d in range(1, len(pa) + 1):
-            f['A:' + '/'.join(pa[:d])] = .8
-        f['M:' + i['m']] = 1.3
-        f['C:' + i['c']] = 1.0
-        for w in sorted({x.lower() for x in tok(i['m']) + tok(i['s'])} - STOP - IGNORE):
-            f['W:' + w] += .6
-        rows.append(f)
+    return old_rows
+
+
+def item_features(i):
+    """The feature weights of one item: role, path, method, class and words."""
+    from . import model
+    f = collections.Counter()
+    role = i['con'] or i['rep']
+    f['R:' + (role or 'own:' + i['s'])] = 2.2
+    f['Q:' + model.key(role or i['s'])] = 1.5
+    pa = [p for p in i['f'].split('/')[:-1] if p != i['prov']][:4]
+    for d in range(1, len(pa) + 1):
+        f['A:' + '/'.join(pa[:d])] = .8
+    f['M:' + i['m']] = 1.3
+    f['C:' + i['c']] = 1.0
+    for w in sorted({x.lower() for x in tok(i['m']) + tok(i['s'])} - STOP - IGNORE):
+        f['W:' + w] += .6
+    return f
+
+
+def build_feature_rows(items):
+    """The feature weights of every item, in the order of the items."""
+    return [item_features(i) for i in items]
+
+
+def vocabulary(rows):
+    """The vocabulary of features seen more than once, with document counts."""
     df = collections.Counter(k for f in rows for k in f)
-    V = {k: j for j, k in enumerate(k for k, v in df.items() if v > 1)}
-    n0 = len(V)
-    X = np.zeros((len(I), n0 + len(ids)), dtype=np.float32)
+    vocab = {k: j for j, k in enumerate(k for k, v in df.items() if v > 1)}
+    return vocab, df
+
+
+def build_matrix(run, rows, vocab, df):
+    """The weighted feature matrix with the normalised criterion counts."""
+    n0 = len(vocab)
+    X = np.zeros((len(run.items), n0 + len(run.ids)), dtype=np.float32)
     for r, f in enumerate(rows):
         for k, v in f.items():
-            if k in V:
-                X[r, V[k]] = v * (1 if k[0] in 'RAQ' else min(1.3, .35 + .14 * math.log(len(I) / df[k])))
-        h = collections.Counter(k for k, _, _ in I[r]['h'])
+            if k in vocab:
+                X[r, vocab[k]] = v * (1 if k[0] in 'RAQ' else min(1.3, .35 + .14 * math.log(len(run.items) / df[k])))
+        h = collections.Counter(k for k, _, _ in run.items[r]['h'])
         s = math.sqrt(sum(v * v for v in h.values())) or 1
         for k, v in h.items():
-            X[r, n0 + ids.index(k)] = v / s
-    # the strongest directions, by a seeded random start and three passes: the same input gives the same answer
-    DIM = 56
+            X[r, n0 + run.ids.index(k)] = v / s
+    return X
+
+
+def reduce_matrix(run, X, n0):
+    """The strongest directions of the matrix, by a seeded random start and three passes."""
+    DIM = run.dim
     Q = np.random.default_rng(14).standard_normal((X.shape[1], DIM + 24), dtype=np.float32)
     for _ in range(3):
         Q = np.linalg.qr(X.T @ (X @ Q))[0]
@@ -297,80 +367,185 @@ def main(argv=None):
     B = X[:, :n0] @ U[:n0]
     P = U[n0:]
     sb = float(np.abs(B).max() / 127)
+    return B, P, sb
 
-    def b64(M, s):
-        return base64.b64encode(np.clip(np.round(M / s), -127, 127).astype(np.int8).tobytes()).decode()
 
-    provs = sorted({N[c]['prov'] for c in cls if N[c]['prov']})
-    files = sorted({N[c]['file'] for c in cls})
+def encode_matrix(M, s):
+    """A matrix as base64 text, clipped to signed bytes."""
+    return base64.b64encode(np.clip(np.round(M / s), -127, 127).astype(np.int8).tobytes()).decode()
 
-    def contract(a):
-        o = N.get(a)
-        form = 'external' if o is None else 'interface' if o['kind'] == 'interface' else 'abstract'
-        m = [x for x in (o['methods'] if o else []) if x != '__construct']
-        r = []
-        if not (o and not m or o and 'Exception' in SH(a)):
-            for j, x in enumerate(PJ['single']):
-                t = x.get('contract')
-                if not t or t != form and not (t == 'any' and o):
-                    continue
-                if 'names' in x and not any(a.endswith(z) for z in x['names']):
-                    continue
-                if 'methods_all' in x and not all(re.search(x['methods_all'], z) for z in m):
-                    continue
-                if 'methods_any' in x and not any(re.search(x['methods_any'], z) for z in m):
-                    continue
+
+def collect_files_and_providers(run):
+    """The sorted files and providers of the classes."""
+    from . import model
+    providers = sorted({model.N[c]['prov'] for c in run.classes if model.N[c]['prov']})
+    files = sorted({model.N[c]['file'] for c in run.classes})
+    return providers, files
+
+
+def contract_form_fits(rule, form, o):
+    """Whether a rule's contract form fits the contract, or any contract."""
+    t = rule.get('contract')
+    return bool(t) and (t == form or (t == 'any' and o))
+
+
+def contract_skips(o, m, a):
+    """Whether a contract has no methods to judge or is an exception type."""
+    from . import model
+    return bool(o and not m or o and 'Exception' in model.SH(a))
+
+
+def single_contract_matches(rule, a, o, form, methods):
+    """Whether one single rule fits a contract by form, name and methods."""
+    if not contract_form_fits(rule, form, o):
+        return False
+    if 'names' in rule and not any(a.endswith(z) for z in rule['names']):
+        return False
+    if 'methods_all' in rule and not all(re.search(rule['methods_all'], z) for z in methods):
+        return False
+    if 'methods_any' in rule and not any(re.search(rule['methods_any'], z) for z in methods):
+        return False
+    return True
+
+
+def contract_row(run, a):
+    """One contract row: shape, number of implementations and matching rules."""
+    from . import model
+    o = model.N.get(a)
+    form = 'external' if o is None else 'interface' if o['kind'] == 'interface' else 'abstract'
+    m = [x for x in (o['methods'] if o else []) if x != '__construct']
+    r = []
+    if not contract_skips(o, m, a):
+        for j, x in enumerate(run.patterns['single']):
+            if single_contract_matches(x, a, o, form, m):
                 r.append(j)
-        return [SH(a), len(IMPL[a]), r, head(SH(a)) if o else '', key(a)]
+    return [model.SH(a), len(model.IMPL[a]), r, head(model.SH(a)) if o else '', model.key(a)]
 
-    def klass(c):
-        o = N[c]
-        r = [j for j, x in enumerate(PJ['single'])
-             if 'contract' not in x and (re.search(x['class'], c) if 'class' in x
-                                         else any(re.search(x['has_method'], m) for m in o['methods']))]
-        order = sorted(ti[a] for a in A[c] | {c} if a in ti)
-        row = [SH(c), files.index(o['file']), provs.index(o['prov']) if o['prov'] else -1,
-                1 if o['kind'] == 'interface' else 0, 1 if o['new'] else 0, order, r,
-                o['rep'] or '', ti.get(o['con'], -1) if o['con'] else -1, head(SH(c)),
-                sorted({ci[u] for u in o['uses'] if u in ci}
-                       | {-1 - ti[u] for u in o['uses'] if u in ti})]
-        if args.own != 'php':
-            row.append(o['kind'])
-        return row
 
-    cls_rows = [klass(c) for c in cls]
-    for idx, row in enumerate(cls_rows):
+def class_row(run, c):
+    """One class row for the map, with its contract rules and order."""
+    from . import model
+    o = model.N[c]
+    r = [j for j, x in enumerate(run.patterns['single'])
+         if 'contract' not in x and (re.search(x['class'], c) if 'class' in x
+                                     else any(re.search(x['has_method'], m) for m in o['methods']))]
+    order = sorted(run.contract_index[a] for a in model.A[c] | {c} if a in run.contract_index)
+    row = [model.SH(c), run.files.index(o['file']), run.providers.index(o['prov']) if o['prov'] else -1,
+           1 if o['kind'] == 'interface' else 0, 1 if o['new'] else 0, order, r,
+           o['rep'] or '', run.contract_index.get(o['con'], -1) if o['con'] else -1, head(model.SH(c)),
+           sorted({run.class_index[u] for u in o['uses'] if u in run.class_index}
+                  | {-1 - run.contract_index[u] for u in o['uses'] if u in run.contract_index})]
+    if run.args.own != 'php':
+        row.append(o['kind'])
+    return row
+
+
+def build_class_rows(run, old_rows):
+    """The class rows, with the order of an existing output restored where it matches."""
+    rows = [class_row(run, c) for c in run.classes]
+    for idx, row in enumerate(rows):
         if idx in old_rows:
             row[5], row[8] = old_rows[idx]
+    return rows
+
+
+def build_method_rows(run, titled):
+    """The method rows and the highlights of the items, in item order."""
     ob = {}
     M = []
     h = []
-    for j, i in enumerate(I):
+    for j, i in enumerate(run.items):
         o = sorted({x.lower() for x in tok(i['s']) + tok(i['m']) if len(x) > 2} - STOP - IGNORE)
-        M.append([ci[i['c']], i['m'], titled(i['m'], i['s']),
+        M.append([run.class_index[i['c']], i['m'], titled(i['m'], i['s']),
                   [ob.setdefault(x, len(ob)) for x in o]])
         for k, l, s in sorted(i['h'], key=lambda z: z[1]):
-            h.append([j, ids.index(k), l, s[:90]])
-    adds = {k: dict(v) for k, v in CAT['adds'].items()}
+            h.append([j, run.ids.index(k), l, s[:90]])
+    return M, h, list(ob)
+
+
+def build_output(run):
+    """Assemble the output document from the built parts."""
+    adds = {k: dict(v) for k, v in run.catalog['adds'].items()}
     d = dict(cat=[[x['id'], T[x['id']][0], x['group'], T[x['id']][1], x['langs'], x['adds']]
-                  for x in CAT['list']],
-             langs=CAT['langs'], sets=CAT['sets'], adds=adds,
-             found=[x.strip() for x in args.found.split(',') if x.strip()],
-             own=args.own, dim=DIM, sb=sb, B=b64(B, sb),
-             P=[[round(float(z), 4) for z in r] for r in P],
-             cls=cls_rows, ct=[contract(a) for a in ct], prov=provs, files=files,
-             ob=list(ob), m=M, h=h,
-             pj=dict(share=PJ['share'], near=PJ['near'], files=PJ['files'],
+                  for x in run.catalog['list']],
+             langs=run.catalog['langs'], sets=run.catalog['sets'], adds=adds,
+             found=[x.strip() for x in run.args.found.split(',') if x.strip()],
+             own=run.args.own, dim=run.dim, sb=run.scale, B=encode_matrix(run.matrix_B, run.scale),
+             P=[[round(float(z), 4) for z in r] for r in run.matrix_P],
+             cls=run.class_rows, ct=[contract_row(run, a) for a in run.contracts],
+             prov=run.providers, files=run.files,
+             ob=run.word_index, m=run.method_rows, h=run.highlights,
+             pj=dict(share=run.patterns['share'], near=run.patterns['near'], files=run.patterns['files'],
                      single=[{**{k: v for k, v in x.items()
                                  if k in ('kind', 'new_share', 'providers', 'logic', 'contract')},
-                              'say': x['say']} for x in PJ['single']],
-                     composite=PJ['composite'],
-                     repeat={**PJ['repeat'],
+                              'say': x['say']} for x in run.patterns['single']],
+                     composite=run.patterns['composite'],
+                     repeat={**run.patterns['repeat'],
                              'say': 'classes of different providers share a name but no contract'}),
              r=ROLE, pw=PARTS)
-    # every class with its parents of the project, for the drawing of a found pattern; the first ones are those of `cls`
-    known = {one['name']: one for one in D}
-    types = list(cls) + sorted({one['name'] for one in D if any(p in known for p in one['ext'] + one['impl'])} - set(cls))
+    if run.args.own in run.patterns.get('signs', {}):
+        d['pj']['signs'] = run.patterns['signs'][run.args.own]
+    return d
+
+
+def method_home():
+    """The file of every method, by its class and method name."""
+    from . import model
+    return {one['name'] + '.' + fn if one['name'] else fn: one['file'] for one in model.D for fn in one['methods']}
+
+
+def item_places(run):
+    """Which items live under each class and class-and-method name."""
+    places = collections.defaultdict(list)
+    for j, i in enumerate(run.items):
+        places[i['c'] + '.' + i['m']].append(j)
+        places[i['c']].append(j)
+    return places
+
+
+def resolve_group_part(part, places, home, type_index):
+    """The owners of one group part and its entry in the output."""
+    from . import model
+    name, pfile = (part[0], part[1]) if isinstance(part, list) else (part, home.get(part, ''))
+    names = [name]
+    while '.' in names[-1]:
+        names.append(names[-1].rsplit('.', 1)[0])
+    names += sorted(model.A.get(name, ()))
+    indices = []
+    for cand in names:
+        if cand in places:
+            indices = places[cand]
+            break
+    return indices, type_index[name] if name in type_index else [name.split('.')[-1], pfile]
+
+
+def add_found_groups(d, run, type_index):
+    """Add the found pattern groups, if the facts hold any."""
+    from . import model
+    found = [g for one in model.D for g in one.get('groups', ())]
+    if not found:
+        return
+    home = method_home()
+    places = item_places(run)
+    d['fg'] = []
+    for g in found:
+        owners = collections.defaultdict(list)
+        parts = []
+        for p, part in enumerate(g['parts']):
+            indices, entry = resolve_group_part(part, places, home, type_index)
+            for j in indices:
+                owners[j].append(p)
+            parts.append(entry)
+        d['fg'].append([g['kind'], g['name'].split('.')[-1], g['file'], g['line'], len(g['parts']),
+                        sorted(owners.items()), parts])
+
+
+def add_type_paths(d, run):
+    """Add every type with its project parents, for the drawing of a found pattern."""
+    from . import model
+    known = {one['name']: one for one in model.D}
+    types = list(run.classes) + sorted({one['name'] for one in model.D
+                                        if any(p in known for p in one['ext'] + one['impl'])} - set(run.classes))
     type_index = {c: i for i, c in enumerate(types)}
     tp = []
     for c in types:  # grows while it is read: parents come after their children
@@ -380,40 +555,15 @@ def main(argv=None):
                 type_index[p] = len(types)
                 types.append(p)
         path = known[c]['file'] if c in known else ''
-        tp.append([SH(c), files.index(path) if path in files else path, known[c]['kind'] if c in known else '',
-                   sorted({type_index[p] for p in parents})])
+        tp.append([model.SH(c), run.files.index(path) if path in run.files else path,
+                   known[c]['kind'] if c in known else '', sorted({type_index[p] for p in parents})])
     d['tp'] = tp
-    home = {one['name'] + '.' + fn if one['name'] else fn: one['file'] for one in D for fn in one['methods']}
-    # what the signs of the language found: a part is a function, or a class with the code it takes from its parents
-    places = collections.defaultdict(list)
-    for j, i in enumerate(I):
-        places[i['c'] + '.' + i['m']].append(j)
-        places[i['c']].append(j)
-    found = [g for one in D for g in one.get('groups', ())]
-    if found:
-        d['fg'] = []
-        for g in found:
-            owners = collections.defaultdict(list)
-            parts = []
-            for p, part in enumerate(g['parts']):
-                name, pfile = (part[0], part[1]) if isinstance(part, list) else (part, home.get(part, ''))
-                # the method of the data the part lives in: the longest prefix of its name that is one
-                names = [name]
-                while '.' in names[-1]:
-                    names.append(names[-1].rsplit('.', 1)[0])
-                names += sorted(A.get(name, ()))
-                for cand in names:
-                    if cand in places:
-                        for j in places[cand]:
-                            owners[j].append(p)
-                        break
-                parts.append(type_index[name] if name in type_index else [name.split('.')[-1], pfile])
-            d['fg'].append([g['kind'], g['name'].split('.')[-1], g['file'], g['line'], len(g['parts']), sorted(owners.items()), parts])
-    if args.own in PJ.get('signs', {}):
-        d['pj']['signs'] = PJ['signs'][args.own]
-    # When the existing output has exactly the same non-matrix fields, keep its
-    # projection too: an unchanged PHP map stays byte-for-byte the same.
-    for path in (args.out, os.path.join(here, 'logic.json')):
+    return type_index
+
+
+def keep_existing_projection(d, run):
+    """Keep the projection of an existing output with the same other fields."""
+    for path in (run.args.out, os.path.join(HERE, 'logic.json')):
         if not path or not os.path.isfile(path):
             continue
         try:
@@ -425,13 +575,40 @@ def main(argv=None):
                 and all(old.get(k) == d.get(k) for k in d if k not in ('sb', 'B', 'P'))):
             d['sb'], d['B'], d['P'] = old['sb'], old['B'], old['P']
             break
+
+
+def write_and_report(run, d):
+    """Write the output document and report what was written."""
     s = json.dumps(d, ensure_ascii=False, separators=(',', ':'))
-    with open(args.out, 'w', encoding='utf-8') as fh:
+    with open(run.args.out, 'w', encoding='utf-8') as fh:
         fh.write(s)
-    print(len(I), len(h), len(cls), len(s), 'cyrillic in words:',
+    print(len(run.items), len(run.highlights), len(run.classes), len(s), 'cyrillic in words:',
           len(re.findall('[\\u0430-\\u044f\\u0451]', json.dumps([d['cat'], d['pj'], d['r'], d['adds'],
-                                                [m[2] for m in M]], ensure_ascii=False))))
+                                                [m[2] for m in run.method_rows]], ensure_ascii=False))))
     return 0
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    load_model(args)
+    items = load_items(args)
+    titled = set_title_words(args, items)
+    catalog, patterns, ids = load_catalog_and_patterns(args)
+    run = ExportRun(args=args, items=items, catalog=catalog, patterns=patterns, ids=ids)
+    run.classes, run.class_index, run.contracts, run.contract_index = build_indexes(items)
+    old_rows = apply_legacy(run)
+    rows = build_feature_rows(items)
+    vocab, df = vocabulary(rows)
+    X = build_matrix(run, rows, vocab, df)
+    run.matrix_B, run.matrix_P, run.scale = reduce_matrix(run, X, len(vocab))
+    run.providers, run.files = collect_files_and_providers(run)
+    run.class_rows = build_class_rows(run, old_rows)
+    run.method_rows, run.highlights, run.word_index = build_method_rows(run, titled)
+    d = build_output(run)
+    type_index = add_type_paths(d, run)
+    add_found_groups(d, run, type_index)
+    keep_existing_projection(d, run)
+    return write_and_report(run, d)
 
 
 if __name__ == '__main__':
