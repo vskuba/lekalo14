@@ -89,18 +89,17 @@ Twenty-eight design patterns, each language by its own signs:
 
 | Design pattern | Languages |
 |---|---|
-| Decorator, Proxy, Chain of Responsibility, Composite, Iterator, Singleton, Visitor, Strategy, Pipes and Filters, State, Observer, Registry, Lazy Load | all seven |
+| Decorator, Proxy, Chain of Responsibility, Composite, Iterator, Singleton, Visitor, Strategy, Pipes and Filters, State, Observer, Registry, Lazy Load, Page Controller | all seven |
 | Template Method, Builder, Null Object | all but Go |
 | Adapter | all but Python |
 | Factory Method | all but Go and Rust, which have no inheritance |
 | Abstract Factory | all but Java and Go |
 | Command | PHP, Java, C#, JavaScript |
 | Prototype | Python, PHP, Java, C# |
-| Page Controller | Python, PHP, Java, C#, Go, Rust |
 | Specification | Python |
-| Repository | Python, Java, C# |
-| Data Transfer Object | Python, Java, C#, Go, Rust |
-| Domain Model | PHP, Java, C#, Go, Rust |
+| Repository | Python, Java, C#, JavaScript |
+| Data Transfer Object | all but PHP |
+| Domain Model | all but Python |
 | Provider, Module | JavaScript |
 
 No AI model takes part and nothing is guessed: the criteria are exact, and the same code always gives the same picture. What you find here is a good start for `design_patterns.yaml`; from then on the [check of lekalo14](https://github.com/vskuba/lekalo14#design-patterns) keeps it.
