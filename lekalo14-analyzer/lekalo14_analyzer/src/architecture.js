@@ -78,10 +78,13 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
       .filter(t => withoutContract || ancestors(t).has(contract)),
     // a function without a name says where it stands, not what file it could have
     unnamed = p => /^anon\d+$/.test(p[0]),
+    // the function that keeps the order of the work: the others hand it their steps
+    leads = p => choice?.leads && p[0] == choice.name && p[1] == choice.place,
+    lead = !!choice && withoutContract && choice.parts.some(p => !isType(p) && leads(p)),
     hidden = choice ? choice.parts.filter(p => !isType(p) && unnamed(p)).length : 0,
     parts = [
       ...variants.map(t => ({ name: nameOf(t), path: types[t][1] })),
-      ...(choice ? choice.parts.filter(p => !isType(p) && !unnamed(p)).map(([name, path]) => ({ name, path })) : []),
+      ...(choice ? choice.parts.filter(p => !isType(p) && !unnamed(p) && !leads(p)).map(([name, path]) => ({ name, path })) : []),
     ].filter(p => p.path);
   const paths = [...new Set(parts.map(p => p.path))];
   if (!parts.length && hidden && choice.role) return [{ path: choice.place, role: choice.role, note: choice.name }];
@@ -96,6 +99,7 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
     // a file of Python is named in small letters, also when a class gives it the name
     fileName = name => (paths[0].endsWith(".py") ? name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase() : name),
     short = name => (family ? family.short(name) : name.replace(/^_+(?=\w)/, ""));
+  if (lead) rows.push({ path: choice.place, role: "contract", note: choice.name });
   if (!withoutContract) rows.push({ path: types[contract][1], role: "contract", note: nameOf(contract) });
   for (const t of shared) rows.push({ path: types[t][1], role: "shared", note: nameOf(t) });
 
@@ -114,7 +118,7 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
     free = all.some(p => p.startsWith(folder + ownName + ".")) ? ownName + "s" : ownName,
     home = crowded && ownName && folder.split("/").at(-2) != free ? folder + free + "/" : folder;
   // wrappers and links always have a contract: when it is not among the types, a library brings it
-  if (withoutContract && title && !choice?.others) {
+  if (withoutContract && title && !lead && !choice?.others) {
     const top = copies ? folder.slice(0, folder.indexOf("{")) : home,
       suffix = place.slice(place.lastIndexOf("."));
     rows.push({ path: top + title + suffix, role: "contract", note: title, state: "new" });

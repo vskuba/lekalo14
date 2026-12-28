@@ -1672,6 +1672,7 @@ function analyzer(root, DT, options) {
       role: Object.keys(DT.pw?.[sign[0]] || {}).find(k => !["contract", "shared", "variant", "other"].includes(k)),
       others: ["decorator", "proxy", "chain_of_responsibility"].includes(sign[0]),
       hides: sign[0] == "module",
+      leads: sign[0] == "template_method",
       name: sign[1],
       place: sign[2],
       parts: sign[6],
@@ -1806,7 +1807,8 @@ function analyzer(root, DT, options) {
         out.push({ path, line: line || 0, role: "" });
       }
     };
-    if (choice?.role) add(sign[2], sign[3]);
+    // the file that chooses, or the one that keeps the order of the steps
+    if (choice?.role || choice?.leads) add(sign[2], sign[3]);
     const numeric = [];
     if (DT.tp) {
       readTypes();

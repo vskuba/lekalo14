@@ -103,3 +103,11 @@ test("a function without a name gets no file, and a small shared word is no cont
   assert.deepEqual(find("choice", "anon7", "anon12"), ["choice app/a.js"]);
   assert.deepEqual(find("choice", "roseOf", "leadersOf"), ["choice app/a.js", "variant moved app/listeners/roseOf.js", "variant moved app/listeners/leadersOf.js", "next new app/listeners/{name}.js"]);
 });
+test("the function that keeps the order of the steps is the contract, the files that hand it their steps are the variants", () => {
+  const parts = [["run_round", "app/round.py"], ["_work", "app/mail_round.py"], ["mail_run", "app/mail_round.py"], ["_work", "app/bill_round.py"], ["_work", "app/tax_round.py"]],
+    of3 = leads => of([], { members: [], choice: { leads, name: "run_round", place: "app/round.py", parts } });
+  assert.equal(of3(true)[0], "contract app/round.py");
+  assert.deepEqual(of3(true).filter(r => r.startsWith("variant")).length, 3);
+  assert.ok(!of3(true).some(r => r.startsWith("variant") && r.endsWith("/round.py")));
+  assert.ok(!of3(false).includes("contract app/round.py"));
+});

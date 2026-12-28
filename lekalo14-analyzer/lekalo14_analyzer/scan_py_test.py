@@ -978,3 +978,17 @@ def test_copy_without_kept_object_or_with_a_changed_copy_is_no_prototype(tmp_pat
     assert groups_of(tmp_path / 'b', with_like) == []
     no_copy = PROTOTYPE.replace('return copy.copy(self)', 'return self')
     assert groups_of(tmp_path / 'c', no_copy) == []
+
+
+def test_a_file_with_calls_on_kept_objects_and_an_empty_tuple_is_read(tmp_path):
+    text = """
+        SHOPS: dict[str, list] = {}
+        class Shop:
+            def __init__(self): self.rows: dict[str, Shop] = {}
+            def one(self, k, x: tuple[()] = ()): return self.rows.get(k).copy() or self.rows[k][k].copy()
+        KEPT: dict[str, Shop] = {}
+        def run(k): return KEPT.get(k).get(k).one(k) or KEPT[k][k].one(k)
+    """
+    data, proc = scan(tmp_path, {'m.py': text})
+    assert 'bad 0' in proc.stdout
+    assert 'm.Shop' in {one['name'] for one in data}

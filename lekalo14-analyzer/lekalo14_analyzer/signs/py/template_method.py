@@ -1,8 +1,12 @@
-"""Template Method: a ready method of a parent calls steps that only its children fill in."""
+"""Template Method: a ready method of a parent calls steps that only its children fill in.
+
+Without classes the same is done by functions: one function keeps the order of the work, and three or more files hand
+it their own steps: run_round(shops, gate=_gate, work=_work).
+"""
 import ast
 
 from ...sign_groups import add
-from ...signs_py import body_statements, class_made, is_abstract_method, nodes_of
+from ...signs_py import FUNCTIONS, body_statements, class_made, is_abstract_method, nodes_of, params_of
 
 
 def literal(node):
@@ -76,14 +80,62 @@ def own_statements(method, steps):
     return False
 
 
+def used_as_steps(function):
+    """The parameters a function calls itself or hands on to another one: only these can be steps of its work."""
+    used = set()
+    for call in (one for one in ast.walk(function) if isinstance(one, ast.Call)):
+        used.update(one.id for one in [call.func, *call.args, *(key.value for key in call.keywords)] if isinstance(one, ast.Name))
+    return used & set(params_of(function))
+
+
+class FunctionSteps:
+    """A function of this project that gets its steps from the files that call it."""
+
+    def __init__(self):
+        self.orders = {}  # function -> (its parameters, those used as steps, file, line)
+        self.calls = []  # (called function, calling function, file, {place or name of the parameter: the function handed})
+
+    def read(self, tree, module, rel, resolver):
+        home = module + '.' if module else ''
+        own = {one.name for one in tree.body if isinstance(one, FUNCTIONS)}
+        for function in tree.body:
+            if not isinstance(function, FUNCTIONS):
+                continue
+            self.orders[home + function.name] = (params_of(function), used_as_steps(function), rel, function.lineno)
+            inner = {one.name for one in ast.walk(function) if isinstance(one, FUNCTIONS)}
+            for call in (one for one in nodes_of(function.body) if isinstance(one, ast.Call)):
+                called = resolver.resolve_dotted(call.func) if isinstance(call.func, (ast.Name, ast.Attribute)) else None
+                given = [*enumerate(call.args), *((key.arg, key.value) for key in call.keywords)]
+                steps = {at: home + one.id if one.id in own else None for at, one in given
+                         if isinstance(one, ast.Name) and one.id in own | inner}
+                if called and steps:
+                    self.calls.append((called, home + function.name, rel, steps))
+
+    def join(self, records):
+        homes = {one['file']: one for one in reversed(records)}
+        users = {}
+        for called, caller, rel, steps in self.calls:
+            params, used, home, _ = self.orders.get(called, ((), (), rel, 0))
+            names = {(params[at] if at < len(params) else None) if isinstance(at, int) else at for at in steps} & set(used)
+            if names and rel != home:
+                users.setdefault(called, []).append((rel, names, {caller, *steps.values()} - {None}))
+        for called, rows in sorted(users.items()):
+            # one handed function is a callback, two of them are steps with an order between
+            if len({rel for rel, names, _ in rows if len(names) >= 2}) >= 3:
+                _, _, home, line = self.orders[called]
+                add(homes[home], 'template_method', called, home, line, {called}.union(*(parts for _, _, parts in rows)))
+
+
 class Sign:
     """The Template Method sign of Python."""
 
     def __init__(self):
+        self.functions = FunctionSteps()
         self.methods = {}  # class -> method -> {'abstract': bool, 'kind': str}
         self.templates = {}  # parent -> [(method name, [(line, called step)], has own statements)]
 
     def read(self, reader, tree, module, rel, resolver):
+        self.functions.read(tree, module, rel, resolver)
         for node, full in reader.classes:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
             by_name = {one.name: one for one in methods}
@@ -110,6 +162,7 @@ class Sign:
                     self.templates.setdefault(full, []).append((method.name, calls, own_statements(method, abstract)))
 
     def join(self, records, types):
+        self.functions.join(records)
         for parent, templates in sorted(self.templates.items()):
             if parent not in types.all:
                 continue

@@ -254,7 +254,7 @@ def annotation_info(node, resolver):
             return None, None, False
         if head in ('list', 'List', 'tuple', 'Tuple', 'set', 'Set', 'frozenset', 'Sequence', 'Iterable', 'Collection',
                     'MutableSequence', 'Deque', 'deque'):
-            first = inner.elts[0] if isinstance(inner, ast.Tuple) else inner
+            first = next(iter(inner.elts), None) if isinstance(inner, ast.Tuple) else inner  # tuple[()] holds nothing
             return None, annotation_info(first, resolver)[0], True
         if head in ('dict', 'Dict', 'Mapping', 'MutableMapping', 'DefaultDict', 'OrderedDict', 'ChainMap'):
             elts = inner.elts if isinstance(inner, ast.Tuple) else [inner]
@@ -278,6 +278,15 @@ def fill_info(old, new):
     if new is None:
         return old
     return old[0] or new[0], old[1] or new[1], old[2] or new[2]
+
+
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def params_of(function):
+    """The names of the parameters, those that can be handed by place first."""
+    given = function.args
+    return [one.arg for one in given.posonlyargs + given.args + given.kwonlyargs]
 
 
 def method_parameters(method):
@@ -577,16 +586,12 @@ def returns_copy(method, class_name, resolver, copied, mutated):
 
 
 class PythonSigns:
-    """Strategy: a table of functions or classes, one is taken by key and called.
-
-    Factory Method: a parent calls its own method, and its children return a new object from it.
+    """Factory Method: a parent calls its own method, and its children return a new object from it.
     Specification: many rules of one kind in one file, their answers go into one list.
     Pipes and Filters: three or more functions one after another take the same data and give it back.
     """
 
     def __init__(self):
-        self.tables = {}  # table -> the functions and classes in it, None for a lambda
-        self.table_calls = {}  # table -> the file and the line that take a part by key and call it
         self.one_class = OneClassSigns()
         self.rules = {}  # (file, last word) -> {function that collects: (line, functions whose answers it collects)}
         self.pipes = []  # (file, line, function, its filters)
@@ -605,15 +610,7 @@ class PythonSigns:
         self.signs = load_signs()
 
     def read(self, tree, module, rel, resolver):
-        """Tables of parts, and the places that call a part taken by key: TABLE[key](…) or TABLE.get(key)(…)."""
-        for node in tree.body:
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
-            if targets and isinstance(node.value, ast.Dict) and node.value.values:
-                parts = [None if isinstance(one, ast.Lambda) else resolver.resolve_dotted(one) or ''
-                         if isinstance(one, (ast.Name, ast.Attribute)) else '' for one in node.value.values]
-                for target in targets:
-                    if isinstance(target, ast.Name):
-                        self.tables[module + '.' + target.id if module else target.id] = parts
+        """What the classes and the functions of one file show; the signs of signs/py read the same file last."""
         registries = self.read_registries(tree, module, resolver)
         classes = [(node, module + '.' + node.name if module else node.name)
                    for node in tree.body if isinstance(node, ast.ClassDef)]
@@ -629,19 +626,6 @@ class PythonSigns:
                 self.one_class.read(node, module + '.' + node.name if module else node.name, rel, resolver)
                 self.read_functions(node.body, module + '.' + node.name if module else node.name, rel, resolver)
         self.read_functions(tree.body, module, rel, resolver)
-        for node in ast.walk(tree):
-            taken = node.func if isinstance(node, ast.Call) else None
-            if isinstance(taken, ast.Subscript):
-                table, key = taken.value, taken.slice
-            elif isinstance(taken, ast.Call) and isinstance(taken.func, ast.Attribute) and taken.func.attr == 'get' and taken.args:
-                table, key = taken.func.value, taken.args[0]
-            else:
-                continue
-            if isinstance(key, ast.Constant) or not isinstance(table, (ast.Name, ast.Attribute)):
-                continue  # a fixed key chooses nothing
-            name = resolver.resolve_dotted(table)
-            if name:
-                self.table_calls.setdefault(name, (rel, node.lineno))
         self.classes = classes_of(tree, module)
         for sign in self.signs:
             sign.read(self, tree, module, rel, resolver)
@@ -889,16 +873,16 @@ class PythonSigns:
         if isinstance(node, ast.Subscript):
             info, kept = self.kept_receiver_info(node.value, class_name, fields, params, resolver, registries)
             if kept and info[1]:
-                return info[1], None, False
+                return (info[1], None, False), True
             return info, kept
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Attribute) and node.func.attr == 'get' and node.args:
                 info, kept = self.kept_receiver_info(node.func.value, class_name, fields, params, resolver, registries)
                 if kept:
                     if info[1]:
-                        return info[1], None, False
+                        return (info[1], None, False), True
                     if info[0]:
-                        return info[0], None, False
+                        return (info[0], None, False), True
                 return (None, None, False), kept
             return (None, None, False), False
         if isinstance(node, ast.Attribute):
@@ -990,7 +974,7 @@ class PythonSigns:
                         self.kept_calls.append((call.func.attr, info[0], rel, call.lineno))
 
     def join(self, records):
-        """Keep a table when all its parts are functions or classes of this project, at least three different ones."""
+        """Prove what was read: only now all classes and functions of the project are known."""
         types = Types(records)
         join_one_class(self.one_class.found, types)
         # a method that returns text or a foreign object creates nothing of this project
@@ -1014,12 +998,6 @@ class PythonSigns:
             home = next((one for one in records if one['file'] == rel), None)
             if len(parts) >= 3 and home is not None:
                 home.setdefault('groups', []).append({'kind': 'pipes_and_filters', 'name': name, 'file': rel, 'line': line, 'parts': sorted(parts)})
-        for table, (rel, line) in sorted(self.table_calls.items()):
-            parts = {one for one in self.tables.get(table, ()) if one is not None}
-            if len(parts) >= 3 and parts <= known:
-                home = next((one for one in records if one['file'] == rel), None)
-                if home is not None:
-                    home.setdefault('groups', []).append({'kind': 'strategy', 'name': table, 'file': rel, 'line': line, 'parts': sorted(parts)})
         for sign in self.signs:
             sign.join(records, types)
         keep_more_exact(records)

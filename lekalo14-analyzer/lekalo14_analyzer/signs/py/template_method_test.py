@@ -474,3 +474,40 @@ def test_template_method_a_step_that_works_then_makes_an_object_stays(tmp_path):
         ('template_method', 'shop.Connection::handle',
          ['shop.Client', 'shop.Connection', 'shop.Server']),
     ]
+
+
+RUNNER = """
+    def run_round(shops, gate=None, work=None, name=''):
+        return [work(one) for one in shops if gate(one)]
+"""
+ROUND = """
+    from app.runner import run_round
+    def _gate(one): return one.open
+    def _work(one): return one.name
+    def start(shops): return run_round({given})
+"""
+
+
+def function_groups(tmp_path, given, count=3, runner=RUNNER):
+    (tmp_path / 'app').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'app/__init__.py').write_text('')
+    (tmp_path / 'app/runner.py').write_text(textwrap.dedent(runner))
+    for name in ('mail', 'bill', 'tax')[:count]:
+        (tmp_path / f'app/{name}.py').write_text(textwrap.dedent(ROUND.replace('{given}', given)))
+    return templates(tmp_path, '')
+
+
+def test_a_function_that_gets_its_steps_from_three_files_is_a_template_method(tmp_path):
+    steps = sorted(f'app.{one}.{name}' for one in ('mail', 'bill', 'tax') for name in ('_gate', '_work', 'start'))
+    found = [('template_method', 'app.runner.run_round', sorted(steps + ['app.runner.run_round']))]
+    assert function_groups(tmp_path / 'by_name', 'shops, gate=_gate, work=_work') == found
+    assert function_groups(tmp_path / 'by_place', 'shops, _gate, _work') == found
+    handed_on = RUNNER.replace('[work(one) for one in shops if gate(one)]', 'print(shops, gate=gate, work=work)')
+    assert function_groups(tmp_path / 'handed_on', 'shops, gate=_gate, work=_work', runner=handed_on) == found
+
+
+def test_one_step_two_files_or_unused_steps_are_no_template_method(tmp_path):
+    assert function_groups(tmp_path / 'callback', 'shops, work=_work') == []
+    assert function_groups(tmp_path / 'two', 'shops, gate=_gate, work=_work', count=2) == []
+    unused = RUNNER.replace('[work(one) for one in shops if gate(one)]', 'work(shops)')
+    assert function_groups(tmp_path / 'unused', 'shops, gate=_gate, work=_work', runner=unused) == []
