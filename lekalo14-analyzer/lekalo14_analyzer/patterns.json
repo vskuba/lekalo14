@@ -143,7 +143,10 @@
   {"kind": "observer", "from": 1, "say": "an object keeps a list of objects or functions given to it and calls every one of them in a loop, without gathering their answers", "found": "stand behind {name}", "place": "The kept ones are called in {place}"},
   {"kind": "registry", "from": 1, "say": "a type keeps objects under a key: one method puts an object in, another gives it back by the key", "found": "belong to {name}", "place": "The objects are given back in {place}"},
   {"kind": "adapter", "from": 1, "say": "a type answers for an interface of this project and passes the work on to a kept object of a library", "found": "stand behind {name}", "place": "The call goes to the library in {place}"},
-  {"kind": "lazy_load", "from": 1, "say": "a method makes a value only when its field is empty, keeps it there and gives it back", "found": "belong to {name}", "place": "The value is made in {place}"}],
+  {"kind": "lazy_load", "from": 1, "say": "a method makes a value only when its field is empty, keeps it there and gives it back", "found": "belong to {name}", "place": "The value is made in {place}"},
+{"kind": "page_controller", "from": 1, "say": "three or more functions or methods answer the requests of a web framework: gin, echo, chi, fiber, gorilla/mux or net/http", "found": "answer requests through {name}", "place": "The first of them is in {place}"},
+{"kind": "domain_model", "from": 1, "say": "three or more structs keep the data of the project together with its rules, GORM marks them: gorm.Model or AutoMigrate", "found": "keep the data of the project as {name}", "place": "The first of them is in {place}"},
+{"kind": "data_transfer_object", "from": 1, "say": "three or more structs only carry data over a border and do no work: a request bound by gin, echo, fiber or encoding/json", "found": "carry data as {name}", "place": "The first of them is in {place}"}],
 "rust": [
 {"kind": "decorator", "from": 1, "say": "a type wraps an object of its own trait and calls the same method on it", "found": "stand in wrappers of {name}", "place": "The call goes on to the wrapped object in {place}"},
 {"kind": "proxy", "from": 1, "say": "a type stands before an object of its own trait: it makes the object when first needed, or lets the call through only on a condition", "found": "stand before {name}", "place": "The call goes on to the real object in {place}"},
@@ -162,6 +165,9 @@
   {"kind": "adapter", "from": 1, "say": "a type answers for a trait of this project and passes the work on to a kept object of a library", "found": "stand behind {name}", "place": "The call goes to the library in {place}"},
   {"kind": "abstract_factory", "from": 1, "say": "one trait of this project makes two or more different kinds of objects, and two or more types answer for it", "found": "stand behind {name}", "place": "The first object is made in {place}"},
   {"kind": "lazy_load", "from": 1, "say": "a method makes a value only when its field is empty, keeps it there and gives it back", "found": "belong to {name}", "place": "The value is made in {place}"},
-  {"kind": "null_object", "from": 1, "say": "a type answers for a trait of this project and does nothing in every method", "found": "belong to {name}", "place": "The empty type is in {place}"}]},
+  {"kind": "null_object", "from": 1, "say": "a type answers for a trait of this project and does nothing in every method", "found": "belong to {name}", "place": "The empty type is in {place}"},
+{"kind": "page_controller", "from": 1, "say": "three or more functions answer the requests of a web framework: axum, actix-web, rocket or warp", "found": "answer requests through {name}", "place": "The first of them is in {place}"},
+{"kind": "domain_model", "from": 1, "say": "three or more types keep the data of the project together with its rules: diesel Queryable, sea-orm DeriveEntityModel or sqlx FromRow", "found": "keep the data of the project as {name}", "place": "The first of them is in {place}"},
+{"kind": "data_transfer_object", "from": 1, "say": "three or more types only carry data over a border and do no work: a request bound by axum Json or actix-web web::Json", "found": "carry data as {name}", "place": "The first of them is in {place}"}]},
 "repeat": {"providers":3,"share":0.6,"say":"classes of different providers share a name but no contract"}
 }
