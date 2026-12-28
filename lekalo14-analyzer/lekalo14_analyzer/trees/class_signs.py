@@ -495,6 +495,25 @@ def steps_of(function):
     return list(body.named_children) if body is not None else []
 
 
+@dataclass
+class FunctionRun:
+    """One method being read: its class, its steps and the signs reader."""
+    one: object
+    function: object
+    add: object
+    full: object
+    loop: object
+    forwards: dict
+
+    def __post_init__(self):
+        """Read the method's name, parameters, steps and hidden names."""
+        self.own = text(self.function.child_by_field_name('name'))
+        self.params = given(self.function.child_by_field_name('parameters'))
+        self.steps = steps_of(self.function)
+        self.hidden = {name for name, _ in self.params} | {text(c.child_by_field_name('name')) for c in walk(self.function) if c.type == 'variable_declarator'}
+        self.kinds = dict(self.params)
+
+
 class ClassSigns:
     """Collects the signs of all classes, then joins them."""
 
@@ -804,60 +823,93 @@ class ClassSigns:
                     return
 
     def function(self, one, function, add, full, loop, forwards):
-        own = text(function.child_by_field_name('name'))
-        params = given(function.child_by_field_name('parameters'))
-        steps = steps_of(function)
-        hidden = {name for name, _ in params} | {text(c.child_by_field_name('name')) for c in walk(function) if c.type == 'variable_declarator'}
-        kinds = dict(params)
-        for call in [found for step in steps for found in calls(step)]:
-            held = one.held(call.object, hidden)
-            of_type = full(one.fields.get(held))
-            if held and of_type and held not in one.static:
-                how = one.how.get(held)
-                if of_type == one.name:
-                    if how in ('given', 'set') and one.way_of(steps, call, held, hidden) != 'decorator' or how == 'set' and self.asks_next(function, held, one, hidden):
-                        add('chain_of_responsibility', call.node, one.name, [call.name])
-                elif call.name == own and how:
-                    forwards.setdefault(of_type, []).append(('proxy' if how == 'late' else one.way_of(steps, call, held, hidden), call, own, held))
-            called = text(call.object) if call.object is not None and call.object.type == 'identifier' else None
-            if called in kinds:
-                to_next = called.lower().startswith('next') and call.name == own and len(params) > 1
-                if to_next or re.search(r'Chain$', kinds[called]) and call.args:
-                    add('chain_of_responsibility', call.node, same=[own])
-                by_type = re.fullmatch(r'(?i)visit', call.name) and 'Visitor' in kinds[called]
-                if len(call.args) == 1 and text(call.args[0]) == 'this' and (by_type or re.match(r'[vV]isit[A-Z]', call.name)):
-                    add('visitor', call.node, same=[own])
-            if call.object is None and not call.by and call.name in kinds and call.name.lower().startswith('next') and len(params) > 1:
-                add('chain_of_responsibility', call.node, same=[own])
-            # map.get(key).work(…), map[key].work(…)
-            inner = bare(call.object)
-            if inner is not None and inner.type in CALLS and Call(inner).name in ('get', 'getOrDefault') and Call(inner).args:
-                table, key = one.held(Call(inner).object, hidden), Call(inner).args[0]
-            elif inner is not None and inner.type == 'element_access_expression':
-                table, key = one.held(inner.child_by_field_name('expression'), hidden), inner
-            else:
-                table = key = None
-            if table in one.maps and 'literal' not in key.type:
-                loop('strategy', one.maps[table], call.node)
-            # list.stream().filter(part -> part.fits(x)).findFirst(), list.First(part => part.Fits(x))
-            picked = one.root(call.object, hidden) if FIRST.fullmatch(call.name) else None
-            if picked in one.lists and any(asked for asked in self.lambdas(call.node)):
-                loop('strategy', one.lists[picked], call.node)
-            each = one.root(call.object, hidden)
-            if each in one.lists and any(asked.name == own for asked in self.lambdas(call.node)):
-                add('composite', call.node, full(one.lists[each]), [])
-        for place in [found for step in steps for found in walk(step) if found.type in LOOPS]:
-            at = place.child_by_field_name
-            java = place.type == 'enhanced_for_statement'
-            source, part = one.held(at('value') if java else at('right'), hidden), text(at('name') if java else at('left'))
-            if source not in one.lists:
-                continue
-            body = at('body')
-            if any(c.name == own and text(c.object) == part for c in calls(body)):
-                add('composite', place, full(one.lists[source]), [])
-            kind = self.kind_of_loop(body, part)
-            if kind:
-                loop(kind, one.lists[source], place)
+        """Every sign a method's calls and loops show, in the order they appear."""
+        state = FunctionRun(one, function, add, full, loop, forwards)
+        for call in [found for step in state.steps for found in calls(step)]:
+            self.call_signs(state, call)
+        for place in [found for step in state.steps for found in walk(step) if found.type in LOOPS]:
+            self.loop_signs(state, place)
+
+    def call_signs(self, state, call):
+        """The signs one call shows: its kept field, parameter types, map and list containers."""
+        self.field_call(state, call)
+        self.parameter_call(state, call)
+        self.map_strategy(state, call)
+        self.list_strategy(state, call)
+
+    def field_call(self, state, call):
+        """A call on a kept field: a chain link, a forward to the same method, or a proxy."""
+        held = state.one.held(call.object, state.hidden)
+        of_type = state.full(state.one.fields.get(held))
+        if not self.is_live_field(state, held, of_type):
+            return
+        how = state.one.how.get(held)
+        if of_type == state.one.name:
+            if self.chain_calls_forward(state, call, held, how):
+                state.add('chain_of_responsibility', call.node, state.one.name, [call.name])
+        elif call.name == state.own and how:
+            state.forwards.setdefault(of_type, []).append(('proxy' if how == 'late' else state.one.way_of(state.steps, call, held, state.hidden), call, state.own, held))
+
+    @staticmethod
+    def is_live_field(state, held, of_type):
+        """A kept non-static field of the class that has a resolved type."""
+        return bool(held and of_type and held not in state.one.static)
+
+    def chain_calls_forward(self, state, call, held, how):
+        """A field of the class itself gives the call to its next link and does not pass it on as a decorator."""
+        return how in ('given', 'set') and state.one.way_of(state.steps, call, held, state.hidden) != 'decorator' or how == 'set' and self.asks_next(state.function, held, state.one, state.hidden)
+
+    def parameter_call(self, state, call):
+        """A call through a parameter type: a chain link or a visitor; a bare next call as a chain link."""
+        called = text(call.object) if call.object is not None and call.object.type == 'identifier' else None
+        if called in state.kinds:
+            self.parameter_kind_signs(state, call, called)
+        if call.object is None and not call.by and call.name in state.kinds and call.name.lower().startswith('next') and len(state.params) > 1:
+            state.add('chain_of_responsibility', call.node, same=[state.own])
+
+    def parameter_kind_signs(self, state, call, called):
+        """The chain and visitor signs when the called name is a parameter."""
+        to_next = called.lower().startswith('next') and call.name == state.own and len(state.params) > 1
+        if to_next or re.search(r'Chain$', state.kinds[called]) and call.args:
+            state.add('chain_of_responsibility', call.node, same=[state.own])
+        by_type = re.fullmatch(r'(?i)visit', call.name) and 'Visitor' in state.kinds[called]
+        if len(call.args) == 1 and text(call.args[0]) == 'this' and (by_type or re.match(r'[vV]isit[A-Z]', call.name)):
+            state.add('visitor', call.node, same=[state.own])
+
+    def map_strategy(self, state, call):
+        """A strategy chosen from a map of types by a key that is not a literal."""
+        inner = bare(call.object)
+        if inner is not None and inner.type in CALLS and Call(inner).name in ('get', 'getOrDefault') and Call(inner).args:
+            table, key = state.one.held(Call(inner).object, state.hidden), Call(inner).args[0]
+        elif inner is not None and inner.type == 'element_access_expression':
+            table, key = state.one.held(inner.child_by_field_name('expression'), state.hidden), inner
+        else:
+            table = key = None
+        if table in state.one.maps and 'literal' not in key.type:
+            state.loop('strategy', state.one.maps[table], call.node)
+
+    def list_strategy(self, state, call):
+        """A strategy picked by findFirst or a composite walking every item of a list."""
+        picked = state.one.root(call.object, state.hidden) if FIRST.fullmatch(call.name) else None
+        if picked in state.one.lists and any(asked for asked in self.lambdas(call.node)):
+            state.loop('strategy', state.one.lists[picked], call.node)
+        each = state.one.root(call.object, state.hidden)
+        if each in state.one.lists and any(asked.name == state.own for asked in self.lambdas(call.node)):
+            state.add('composite', call.node, state.full(state.one.lists[each]), [])
+
+    def loop_signs(self, state, place):
+        """A loop over a kept list: a composite that calls the same method, or a loop pattern."""
+        at = place.child_by_field_name
+        java = place.type == 'enhanced_for_statement'
+        source, part = state.one.held(at('value') if java else at('right'), state.hidden), text(at('name') if java else at('left'))
+        if source not in state.one.lists:
+            return
+        body = at('body')
+        if any(c.name == state.own and text(c.object) == part for c in calls(body)):
+            state.add('composite', place, state.full(state.one.lists[source]), [])
+        kind = self.kind_of_loop(body, part)
+        if kind:
+            state.loop(kind, state.one.lists[source], place)
 
     @staticmethod
     def asks_next(function, held, one, hidden):
