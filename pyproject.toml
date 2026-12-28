@@ -36,7 +36,7 @@ Issues = "https://github.com/vskuba/lekalo14/issues"
 lekalo14 = "lekalo14.cli:main"
 
 [tool.setuptools]
-packages = ["lekalo14", "lekalo14.commands", "lekalo14.drafts", "lekalo14.languages", "lekalo14.losses", "lekalo14.validation"]
+packages = ["lekalo14", "lekalo14.commands", "lekalo14.config", "lekalo14.drafts", "lekalo14.languages", "lekalo14.losses", "lekalo14.validation"]
 
 [tool.setuptools.package-data]
 lekalo14 = ["page.html", ".lekalo14/*.yaml", ".lekalo14/*/*.py"]

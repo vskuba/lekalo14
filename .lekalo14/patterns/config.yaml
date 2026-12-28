@@ -1,0 +1,53 @@
+# The config pipe: one filter per file, over one Reading.
+# A new filter is a new file here and one word in STEPS, never a longer function.
+config_steps:
+  description: Runs every config step in order over one Reading
+  files: "lekalo14/config/__init__.py"
+  code:
+    contain: ["STEPS = (*", "def config_read(folder: Path, cache: Cache | None = None) -> tuple[Config | None, list[Error]]:",
+              "def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Error]]:",
+              "def _merge_configs(system: Config, project: Config, root: Path, folder: Path) -> Config:",
+              "for step in STEPS:"]
+  validators: [one_statement, public_docstrings]
+
+config_base:
+  description: One Reading and what the config steps share
+  files: "lekalo14/config/base.py"
+  code:
+    contain: ["class Field:", "class Config:", "class Reading:", "def _check_fields(*", "def _kind(*"]
+  validators: [one_statement, public_docstrings]
+
+config_sources:
+  description: Reading the folder and its imports into raw values
+  files: "lekalo14/config/sources.py"
+  code:
+    contain: ["def resolve_imports(*", "def _read_folder(*", "def _read_sources(*",
+              "def _read_pattern_map(*"]
+  validators: [one_statement, public_docstrings]
+
+config_validators:
+  description: "The code behind the patterns: validators and helpers checked as files"
+  files: "lekalo14/config/validators.py"
+  code:
+    contain: ["def _code_hash(*", "def _check_validators(*", "def validator_text(*",
+              "def _check_code_file(*"]
+  validators: [one_statement, public_docstrings]
+
+config_bad:
+  description: The BAD samples of a validator, read from its source without running it
+  files: "lekalo14/config/bad.py"
+  code:
+    contain: ["def bad_literal(*", "def bad_rest(*", "def _bad_from_tree(*"]
+  validators: [one_statement, public_docstrings]
+
+config_step:
+  description: One config filter, it answers with the Reading it was given
+  files: "lekalo14/config/{step}.py"
+  except: ["lekalo14/config/__init__.py", "lekalo14/config/base.py",
+           "lekalo14/config/sources.py", "lekalo14/config/validators.py",
+           "lekalo14/config/bad.py"]
+  code:
+    contain: ["def step(reading: Reading) -> Reading:"]
+    not_contain: ["from . import*", "from .project import*", "from .patterns import*",
+                  "from .designs import*", "from .keyed import*", "from .proof import*"]
+  validators: [one_statement, public_docstrings]

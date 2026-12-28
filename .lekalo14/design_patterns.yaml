@@ -79,3 +79,14 @@ validation:
     - validation_proxy
     - validation_real
     - validation_messages
+
+configuration:
+  description: Reading .lekalo14 is one filter per file over one Reading
+  kind: pipes_and_filters
+  patterns:
+    - config_steps
+    - config_base
+    - config_sources
+    - config_validators
+    - config_bad
+    - config_step+

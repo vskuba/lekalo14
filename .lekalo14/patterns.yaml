@@ -8,3 +8,4 @@ import:
   - patterns/languages.yaml
   - patterns/commands.yaml
   - patterns/validation.yaml
+  - patterns/config.yaml
