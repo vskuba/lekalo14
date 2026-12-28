@@ -12,88 +12,151 @@ class RegistrySign:
         self.shapes = {}  # class -> (methods count, property count)
 
     def read(self, signs, one, source, space):
+        """Find the map field a writer fills under a key and a getter reads back by it."""
         self.shapes[one.name] = (
             sum(1 for f in one.functions if f.type not in ('constructor_declaration', 'compact_constructor_declaration')),
             sum(1 for m in one.members if m.type in ('field_declaration', 'property_declaration')))
         if signs.language.types_of.get(one.node.type) != 'class':
             return
+        maps = self.typed_maps(signs, one, source, space)
+        if not maps:
+            return
+        calls = self.self_calls(one)
+        puts, proofs = self.writers(one, maps)
+        if not puts:
+            return
+        self.find_getters(one, source, puts, proofs, calls)
+
+    def typed_maps(self, signs, one, source, space):
+        """field -> (value type word, resolved type) for string-keyed maps of named types."""
         maps = {}
         for field in one.fields:
             node = field_type_node(one, field)
             if node is None or short_of(base(node)) not in MAP_TYPES:
                 continue
             parts = generic_arguments(node)
-            if len(parts) < 2 or short_of(base(parts[0])) not in ('String', 'string'):
+            if not self.string_keyed(parts):
                 continue
             word = base(parts[1])
-            if not word or is_plain_type(word) or word in ('Object', 'object'):
+            if not self.named_value(word):
                 continue
             maps[field] = (word, resolve(signs, word, source, space))
-        if not maps:
-            return
-        # method -> set of methods it calls on itself
+        return maps
+
+    @staticmethod
+    def string_keyed(parts):
+        """A map reads with a String key: it has two type arguments and the first is one."""
+        return len(parts) >= 2 and short_of(base(parts[0])) in ('String', 'string')
+
+    @staticmethod
+    def named_value(word):
+        """A kept value type: it has a name and is not a plain built-in."""
+        return bool(word) and not is_plain_type(word) and word not in ('Object', 'object')
+
+    @staticmethod
+    def self_calls(one):
+        """method name -> set of methods it calls on itself."""
         calls = {}
         for function in one.functions:
             name = function_name(function)
             calls[name] = {c.name for n in walk(function) if n.type in ('method_invocation', 'invocation_expression')
                            for c in [Call(n)] if c.on_itself}
-        puts = {}  # field -> [method names]
-        proofs = {}  # field -> [(resolved, word)]
+        return calls
+
+    def writers(self, one, maps):
+        """(field -> writer methods, field -> proof entries) for every writer of a kept map."""
+        puts, proofs = {}, {}
         for function in one.functions:
             if function in one.creates or 'private' in marks(function):
                 continue
             name = function_name(function)
             if not name.lower().startswith(('put', 'register', 'add', 'store', 'with', 'update', 'define', 'map')):
-                continue  # a writer named set is a plain map wrapper, not a registry entry
+                continue
             params = dict(given(function.child_by_field_name('parameters')))
-            locals_ = {}
+            locals_ = self.local_values(function)
             for node in walk(function):
-                if node.type == 'variable_declarator':
-                    nm = text(node.child_by_field_name('name'))
-                    if nm:
-                        locals_[nm] = node.child_by_field_name('value')
-                elif node.type == 'assignment_expression':
-                    left = node.child_by_field_name('left')
-                    if left is not None and left.type == 'identifier':
-                        locals_[text(left)] = node.child_by_field_name('right')
-            for node in walk(function):
-                if node.type in ('method_invocation', 'invocation_expression'):
-                    call = Call(node)
-                    if call.name in ('put', 'Put') and len(call.args) >= 2 and one.held(call.object, set()) in maps:
-                        value = call.args[1]
-                        if value.type == 'identifier' and text(value) in params \
-                                and self.key_is_name(call.args[0], params, text(value), locals_):
-                            puts.setdefault(one.held(call.object, set()), []).append(name)
-                            proofs.setdefault(one.held(call.object, set()), []).append(maps[one.held(call.object, set())][::-1])
-                elif node.type == 'assignment_expression':
-                    left = node.child_by_field_name('left')
-                    if left is not None and left.type == 'element_access_expression':
-                        field = one.held(left.child_by_field_name('expression'), set())
-                        right = node.child_by_field_name('right')
-                        if field in maps and right is not None and right.type == 'identifier' and text(right) in params:
-                            key = self.access_key(left)
-                            if key is not None and self.key_is_name(key, params, text(right), locals_):
-                                puts.setdefault(field, []).append(name)
-                                proofs.setdefault(field, []).append(maps[field][::-1])
-        if not puts:
-            return
-        # a getter returns the map entry by a parameter key, and writes nothing itself
+                field = self.put_node_field(one, maps, node, params, locals_)
+                if field is None:
+                    continue
+                puts.setdefault(field, []).append(name)
+                proofs.setdefault(field, []).append(maps[field][::-1])
+        return puts, proofs
+
+    @staticmethod
+    def local_values(function):
+        """Name -> assigned value node for every local variable and local write in a method."""
+        locals_ = {}
+        for node in walk(function):
+            if node.type == 'variable_declarator':
+                nm = text(node.child_by_field_name('name'))
+                if nm:
+                    locals_[nm] = node.child_by_field_name('value')
+            elif node.type == 'assignment_expression':
+                left = node.child_by_field_name('left')
+                if left is not None and left.type == 'identifier':
+                    locals_[text(left)] = node.child_by_field_name('right')
+        return locals_
+
+    def put_node_field(self, one, maps, node, params, locals_):
+        """The kept map field one node writes into, or None."""
+        if node.type in ('method_invocation', 'invocation_expression'):
+            return self.call_put_field(one, maps, node, params, locals_)
+        if node.type == 'assignment_expression':
+            return self.assignment_put_field(one, maps, node, params, locals_)
+        return None
+
+    def call_put_field(self, one, maps, node, params, locals_):
+        """The kept map field a put call writes a parameter into under a matching key."""
+        call = Call(node)
+        if call.name not in ('put', 'Put') or len(call.args) < 2:
+            return None
+        field = one.held(call.object, set())
+        if field not in maps:
+            return None
+        value = call.args[1]
+        if value.type == 'identifier' and text(value) in params and self.key_is_name(call.args[0], params, text(value), locals_):
+            return field
+        return None
+
+    def assignment_put_field(self, one, maps, node, params, locals_):
+        """The kept map field an element access assignment writes a parameter into under a matching key."""
+        left = node.child_by_field_name('left')
+        if left is None or left.type != 'element_access_expression':
+            return None
+        field = one.held(left.child_by_field_name('expression'), set())
+        right = node.child_by_field_name('right')
+        if field not in maps or right is None or right.type != 'identifier' or text(right) not in params:
+            return None
+        key = self.access_key(left)
+        if key is not None and self.key_is_name(key, params, text(right), locals_):
+            return field
+        return None
+
+    def find_getters(self, one, source, puts, proofs, calls):
+        """Record the first non-private getter that returns a written map entry by a parameter key."""
         for function in one.functions:
             if function in one.creates or 'private' in marks(function):
                 continue
-            name = function_name(function)
-            params = dict(given(function.child_by_field_name('parameters')))
             for node in walk(function):
                 if node.type != 'return_statement' or not node.named_children:
                     continue
-                value = bare(node.named_children[0])
-                for field in list(puts):
-                    if name in puts[field] or self.writes_map(function, one, field):
-                        continue
-                    key = self.getter_key(value, one, field, params, function)
-                    if key is not None and any(p != name for p in puts[field]) and not self.reaches_writer(name, puts[field], calls):
-                        self.found[one.name] = (source.rel, node.start_point.row + 1, proofs[field])
-                        return
+                field = self.getter_field(one, function, node, puts, calls)
+                if field is not None:
+                    self.found[one.name] = (source.rel, node.start_point.row + 1, proofs[field])
+                    return
+
+    def getter_field(self, one, function, node, puts, calls):
+        """The kept field a return statement gives back through a getter, or None."""
+        name = function_name(function)
+        params = dict(given(function.child_by_field_name('parameters')))
+        value = bare(node.named_children[0])
+        for field in list(puts):
+            if name in puts[field] or self.writes_map(function, one, field):
+                continue
+            key = self.getter_key(value, one, field, params, function)
+            if key is not None and any(p != name for p in puts[field]) and not self.reaches_writer(name, puts[field], calls):
+                return field
+        return None
 
     @staticmethod
     def access_key(node):
