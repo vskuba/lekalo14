@@ -37,8 +37,12 @@ def entities(mark, folder='src', names=NAMES, space='App'):
 
 
 def test_classes_doctrine_keeps_are_a_domain_model(tmp_path):
-    for i, mark in enumerate(('#[ORM\\Entity]', '/** @ORM\\Entity(repositoryClass="X") */', '#[ORM\\Embeddable]')):
-        assert found(tmp_path / str(i), entities(mark), 'domain_model') == [('Entity', list(NAMES), 'src/Bill.php', 4 + (mark[0] == '/'))]
+    # an @Entity is an active record now; an @Embeddable keeps the data and its rules
+    for i, mark in enumerate(('#[ORM\\Entity]', '/** @ORM\\Entity(repositoryClass="X") */')):
+        assert found(tmp_path / str(i), entities(mark), 'domain_model') == []
+        assert found(tmp_path / str(i), entities(mark), 'active_record') == [('Entity', list(NAMES), 'src/Bill.php', 4 + (mark[0] == '/'))]
+    assert found(tmp_path / 'embeddable', entities('#[ORM\\Embeddable]'), 'domain_model') == [
+        ('Entity', list(NAMES), 'src/Bill.php', 4)]
 
 
 def test_two_classes_or_plain_ones_are_no_domain_model(tmp_path):
