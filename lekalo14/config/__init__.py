@@ -31,6 +31,16 @@ def _run_pipe(reading: Reading) -> Reading:
     return reading
 
 
+def _run_folder(root: Path, folder: Path, origin: str, cache: Cache,
+                validate: bool = True) -> tuple[Config | None, list[Error]]:
+    """Open one folder and run every step over it."""
+    reading, errors = _read_folder(root, folder, origin, validate, cache)
+    if reading is None:
+        return None, errors
+    reading = _run_pipe(reading)
+    return reading.config, reading.errors
+
+
 def config_read(folder: Path, cache: Cache | None = None) -> tuple[Config | None, list[Error]]:
     """Read the system folder and one project folder with the same reader."""
     cache = cache or Cache()
@@ -57,15 +67,15 @@ def _config_read(folder: Path, cache: Cache) -> tuple[Config | None, list[Error]
     system: Config | None = None
     system_errors: list[Error] = []
     if SYSTEM_DIR.is_dir():
-        system, system_errors = _read_folder(SYSTEM_DIR.parent, SYSTEM_DIR, "system",
-                                             validate=False, cache=cache)
+        system, system_errors = _run_folder(SYSTEM_DIR.parent, SYSTEM_DIR, "system", cache,
+                                            validate=False)
     if system is not None and SYSTEM_DIR.resolve() == folder_path.resolve():
         system.root, system.folder = project_root, folder_path
         system.system_only = True
         _check_validators(system, project_root, system_errors, cache, "system")
         _check_code_files(system, "helpers", project_root, system_errors, cache)
         return system, system_errors
-    project, project_errors = _read_folder(project_root, folder_path, "project", cache=cache)
+    project, project_errors = _run_folder(project_root, folder_path, "project", cache)
     if project is None:
         return None, system_errors + project_errors
     errors = system_errors + project_errors

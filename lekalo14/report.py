@@ -65,34 +65,44 @@ class Outcome:
     stop_place: str = ".lekalo14/"
 
 
-def check_outcome(root, config: Config | None = None, profile: str | None = None,
-                  only: str | None = None, base: str | None = None,
-                  cache: Cache | None = None, names: list[str] | None = None,
-                  stats: Stats | None = None, expected: list[str] | None = None,
-                  gitlinks: list[str] | None = None,
-                  changed: bool = False) -> Outcome:
+@dataclass
+class Known:
+    """What the caller has already read of the project; the check reads the rest itself."""
+
+    config: Config | None = None
+    names: list[str] | None = None
+    expected: list[str] | None = None
+    gitlinks: list[str] | None = None
+
+
+def check_outcome(root, profile: str | None = None, only: str | None = None,
+                  base: str | None = None, cache: Cache | None = None,
+                  stats: Stats | None = None, changed: bool = False,
+                  known: Known | None = None) -> Outcome:
     """The one order: config and phase one, files, requirements, ratchet, filters."""
     if only and base is not None:
         raise ValueError("--only cannot be combined with --base: --only would hide the lock")
     root = Path(root).resolve()
     cache = cache or Cache()
-    stats = stats if stats is not None else Stats()
-    phase1_start = time.perf_counter()
+    known = known or Known()
+    found = Outcome([], [], None, cache, stats if stats is not None else Stats(),
+                    profile or "soft", False, phase1_start=time.perf_counter())
     if _has_project_python(root):
         status = _isolation_call("isolation_works")()
         cache.isolation = status
         if base is not None:
             ok, reason = _isolation_state(status)
             if not ok:
-                return Outcome([_no_isolation(reason)], [], None, cache, stats, profile or "soft", False,
-                               phase1_start=phase1_start, phase1_end=time.perf_counter())
-    config, config_errors = _config_phase(root, config, cache)
-    phase1_end = time.perf_counter()
-    profile = profile or (config.profile if config is not None else "soft")
-    visible = _visible_errors(config_errors, profile)
+                found.errors = [_no_isolation(reason)]
+                found.phase1_end = time.perf_counter()
+                return found
+    config, config_errors = _config_phase(root, known.config, cache)
+    found.config, found.phase1_end = config, time.perf_counter()
+    found.profile = profile or (config.profile if config is not None else "soft")
+    visible = _visible_errors(config_errors, found.profile)
     if visible or config is None:
-        return Outcome(visible, [], config, cache, stats, profile, False,
-                       phase1_start=phase1_start, phase1_end=phase1_end)
+        found.errors = visible
+        return found
     isolation_note = None
     if _needs_isolation(root, config):
         status = cache.isolation
@@ -102,31 +112,30 @@ def check_outcome(root, config: Config | None = None, profile: str | None = None
         ok, reason = _isolation_state(status)
         if not ok:
             if base is not None:
-                return Outcome([_no_isolation(reason)], [], config, cache, stats, profile, False,
-                               phase1_start=phase1_start, phase1_end=phase1_end)
+                found.errors = [_no_isolation(reason)]
+                return found
             isolation_note = (f"validators ran without isolation: {reason}")
+    names, expected, gitlinks = known.names, known.expected, known.gitlinks
     if names is None:
         listing = list_files(root)
         names, expected, git_error = listing
         if git_error is not None:
-            return Outcome([git_error], [], config, cache, stats, profile, False,
-                           phase1_start=phase1_start, phase1_end=phase1_end,
-                           stop_place=".")
+            found.errors, found.stop_place = [git_error], "."
+            return found
         if gitlinks is None:
             gitlinks = getattr(listing, "gitlinks", None)
     if config.system_only:
         names = [name for name in names if name.startswith(".lekalo14/")]
-    errors = _report_own(root, names, config, profile, cache, stats, expected,
-                         gitlinks or [])
+    found.errors = _report_own(root, names, config, found.profile, cache, found.stats, expected,
+                               gitlinks or [])
     if only:
-        errors = [f for f in errors if f.category == only]
-    return _finish_check(root, base, config, names, cache, errors, profile,
-                         changed, stats, phase1_start, phase1_end, isolation_note)
+        found.errors = [f for f in found.errors if f.category == only]
+    return _finish_check(root, found, base, names, changed, isolation_note)
 
 
-def _finish_check(root, base, config, names, cache, errors, profile, changed,
-                  stats, phase1_start, phase1_end, isolation_note) -> Outcome:
+def _finish_check(root, found: Outcome, base, names, changed, isolation_note) -> Outcome:
     """Apply the ratchet, lock and filters, and return the final outcome."""
+    config, cache, errors, profile = found.config, found.cache, found.errors, found.profile
     warnings_out: list[str] = []
     from .ratchet import consent_matches, consent_value, list_checks, ratchet_result, unreadable_warning, warning_text
     result = ratchet_result(root, base, config=config, names=names, cache=cache)
@@ -162,8 +171,9 @@ def _finish_check(root, base, config, names, cache, errors, profile, changed,
         errors = _changed_only(root, errors)
     soft = [f for f in errors if f.soft and profile == "soft"]
     errors = [f for f in errors if not (f.soft and profile == "soft")]
-    return Outcome(_sorted(errors), _sorted(soft), config, cache, stats, profile, True, lock,
-                   warnings_out, phase1_start, phase1_end)
+    found.errors, found.soft, found.checked = _sorted(errors), _sorted(soft), True
+    found.lock, found.warnings = lock, warnings_out
+    return found
 
 
 def _no_isolation(reason: str) -> Error:
@@ -245,9 +255,8 @@ def lekalo14_report(root, config: Config | None = None, profile: str | None = No
             and expected is None and gitlinks is None:
         errors, _warnings = _report_child(root, profile, only, base)
         return errors
-    return check_outcome(root, config=config, profile=profile, only=only, base=base,
-                         cache=cache, names=names, stats=stats,
-                         expected=expected, gitlinks=gitlinks).errors
+    return check_outcome(root, profile=profile, only=only, base=base, cache=cache, stats=stats,
+                         known=Known(config, names, expected, gitlinks)).errors
 
 
 def _config_phase(root: Path, config: Config | None, cache: Cache):

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..config import config_read
 from ..files import Cache, files_file_remove, files_file_write, list_files
-from ..report import Stats, check_outcome, debt_standing
+from ..report import check_outcome, debt_standing
 from .base import Command, _resolve
 from .check_report import _finish_check, _not_checked
 
@@ -44,10 +44,9 @@ class Check(Command):
         if args.pay:
             _pay(root)
         cache = Cache()
-        stats = Stats()
         start = time.perf_counter()
         outcome = check_outcome(root, profile=args.profile, only=args.only,
-                                base=args.base, cache=cache, stats=stats,
+                                base=args.base, cache=cache,
                                 changed=args.changed)
         end = time.perf_counter()
         if not outcome.checked:
@@ -55,7 +54,7 @@ class Check(Command):
                          outcome.phase1_start, outcome.phase1_end,
                          args.time, args.base is not None)
             return 1
-        errors, soft, lock = outcome.errors, outcome.soft, outcome.lock
+        errors, lock = outcome.errors, outcome.lock
         if lock is not None:
             # The LOST block says these two itself. They are found as objects, not by name:
             # a pattern may demand a line that reads "permission".
@@ -63,8 +62,7 @@ class Check(Command):
             if lock.result.losses or lock.unreadable:
                 errors = [error for error in errors if id(error) not in said]
             lock.command = args.deploy
-        return _finish_check(errors, soft, outcome.config, lock, args, stats, start, end,
-                             cache, outcome.phase1_start, outcome.phase1_end)
+        return _finish_check(outcome, errors, args, start, end)
 
 
 def _pay(root: Path) -> None:

@@ -6,13 +6,12 @@ from ..config import Error
 from ..design import grouped
 from ..files import Cache
 from ..ratchet import PUT_BACK, _count, _short_ref
-from ..report import Lock, Stats
+from ..report import Lock, Outcome, Stats
 
 
-def _finish_check(errors: list[Error], soft: list[Error], config, lock,
-                  args, stats: Stats, start: float, end: float, cache: Cache,
-                  phase1_start: float, phase1_end: float) -> int:
+def _finish_check(outcome: Outcome, errors: list[Error], args, start: float, end: float) -> int:
     """Print statistics, errors and the lock, and return the check exit code."""
+    soft, lock, stats = outcome.soft, outcome.lock, outcome.stats
     lost = lock is not None and not lock.permitted and (lock.result.losses or lock.unreadable)
     deploy = args.base is not None
     if lost:
@@ -25,10 +24,10 @@ def _finish_check(errors: list[Error], soft: list[Error], config, lock,
         if lock is not None:
             head += "\n" + _lock_line(lock, args.base is not None)
     if args.time:
-        head += "\n" + "\n".join(_time_lines(cache, phase1_start, phase1_end, end))
+        head += "\n" + "\n".join(_time_lines(outcome.cache, outcome.phase1_start, outcome.phase1_end, end))
     parts = [head]
     if errors or soft:
-        lines = _to_fix(errors, config, lock, bool(lost)) if deploy and errors \
+        lines = _to_fix(errors, outcome.config, lock, bool(lost)) if deploy and errors \
             else grouped(errors)
         lines += [f"warning: {error}" for error in soft]
         parts.append("\n".join(lines))

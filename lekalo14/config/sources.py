@@ -52,8 +52,10 @@ def _shadow_error(root: Path) -> Error | None:
                      "rename or remove it, and start the check by the command lekalo14")
     return None
 
-def _read_folder(root: Path, folder: Path, origin: str = "project",
-                 validate: bool = True, cache: Cache | None = None) -> tuple[Config | None, list[Error]]:
+
+def _read_folder(root: Path, folder: Path, origin: str, validate: bool,
+                 cache: Cache) -> tuple[Reading | None, list[Error]]:
+    """The raw values of one folder, ready for the steps; None when there is nothing to read."""
     errors: list[Error] = _symlink_errors(root, folder)
     raw: dict[str, object] = {}
     pattern_sources, read_files, top_ok = _read_sources(root, folder, errors, raw)
@@ -66,13 +68,11 @@ def _read_folder(root: Path, folder: Path, origin: str = "project",
         return None, errors
     if errors and not raw.get("project.yaml"):
         return None, errors
-    from . import _run_pipe
-    reading = Reading(root=root, folder=folder, raw=raw,
-                      pattern_sources=pattern_sources, origin=origin,
-                      validate=validate, cache=cache or Cache(),
-                      config=Config(root=root, folder=folder), errors=errors)
-    reading = _run_pipe(reading)
-    return reading.config, reading.errors
+    return Reading(root=root, folder=folder, raw=raw,
+                   pattern_sources=pattern_sources, origin=origin,
+                   validate=validate, cache=cache,
+                   config=Config(root=root, folder=folder), errors=errors), errors
+
 
 def _read_pattern_yaml(path: Path, root: Path, errors: list[Error]):
     """Read one YAML file and name its errors by the path inside the project."""

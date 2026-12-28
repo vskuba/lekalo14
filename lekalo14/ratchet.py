@@ -105,9 +105,8 @@ def ratchet_result(root: Path, base: str | None = None, config: Config | None = 
         base_root.mkdir()
         for rel, data in sorted(configs.items()):
             files_file_write(base_root, rel, data, replace=True)
-        _compare(root, ref, base_root, base_names, tree, result, base is not None,
-                 config=config, names=names, cache=cache,
-                 base_contentless=base_contentless)
+        earlier = BaseTree(ref, base_root, base_names, tree, set(base_contentless))
+        _compare(root, earlier, result, base is not None, config, names, cache)
     if result.losses:
         from .change import rules_change
         result.change = rules_change(configs, root, [loss.detail for loss in result.losses])
@@ -426,14 +425,23 @@ def _base_error(result: RatchetResult, ref: str, reason: str) -> None:
     result.errors = [_unreadable(ref, reason)]
 
 
-def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
-             tree: dict[str, str], result: RatchetResult, explicit: bool,
-             config: Config | None = None, names: list[str] | None = None,
-             cache=None, base_contentless: Iterable[str] = ()) -> None:
+@dataclass
+class BaseTree:
+    """The base as git keeps it: its .lekalo14 written out, its files and their hashes."""
+
+    ref: str
+    folder: Path
+    names: list[str]
+    hashes: dict[str, str]
+    contentless: set[str]
+
+
+def _compare(root: Path, earlier: BaseTree, result: RatchetResult, explicit: bool,
+             config: Config | None, names: list[str] | None, cache) -> None:
     """Read both descriptions, compare their checks and fill the result."""
-    old, old_errors = config_read(base_root)
+    old, old_errors = config_read(earlier.folder)
     if old_errors or old is None:
-        _base_unreadable(result, ref, old_errors, explicit, base_root, root,
+        _base_unreadable(result, earlier.ref, old_errors, explicit, earlier.folder, root,
                          now=config)
         return
     now = config
@@ -450,14 +458,13 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
             result.errors = [git_error]
             return
     present_empty = _contentless_paths(root, present, cache)
-    base_empty = set(base_contentless)
-    if present == base_names and present_empty == base_empty \
+    if present == earlier.names and present_empty == earlier.contentless \
             and _same_description(old, now):
         present_state = base_state = _list_state(now, present, without_content=present_empty)
     else:
-        base_state = _list_state(old, base_names, without_content=base_empty)
+        base_state = _list_state(old, earlier.names, without_content=earlier.contentless)
         present_state = _list_state(now, present, without_content=present_empty)
-    base = Snapshot(old, base_names, tree, *base_state)
+    base = Snapshot(old, earlier.names, earlier.hashes, *base_state)
     hashes = {name: cache_hash(cache, root, name) for name in present if name not in present_empty}
     now_snapshot = Snapshot(now, present, hashes, *present_state)
     code_moves = {kind: _code_moves(base.config.folder / kind,
@@ -471,7 +478,7 @@ def _compare(root: Path, ref: str, base_root: Path, base_names: list[str],
     _fill_result(result, base, now_snapshot, losses, root, change.affected, change.weak)
     if losses:
         touched = {file for file, _owner, _line in base_state[0] - present_state[0]}
-        touched |= set(present) - set(base_names)
+        touched |= set(present) - set(earlier.names)
         result.broken = _broken_now(root, sorted(touched & set(present)), old, now)
 
 
