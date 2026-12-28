@@ -849,14 +849,17 @@ main:has(> .az) {
 .az .beside > section + section:not(:last-child) {
   --bar: var(--az-f);
 }
-.az .az-body > .bar > *,
-.az .beside > section:not(:last-child) > * {
-  visibility: hidden;
-}
-.az .beside > section:not(:last-child) > * {
+.az .beside > section:not(:last-child, .bar) > * {
   display: none;
 }
+.az .az-body > .bar {
+  overflow: hidden;
+}
+.az .az-body > .bar > * {
+  width: var(--full);
+}
 .az .az-body.sliding {
+  align-items: start;
   overflow-x: hidden;
 }
 /* the proposed tree lies on a light green field; the field is a shadow, so no row moves */

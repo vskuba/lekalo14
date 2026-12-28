@@ -2378,16 +2378,28 @@ function analyzer(root, DT, options) {
     change();
     const after = parts();
     if (before.bars == after.bars || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timing = { duration: 460, easing: "cubic-bezier(.4, 0, .2, 1)" },
+      last = after.sections.length - 1,
+      ends = after.sections.map(section => section.getBoundingClientRect());
     after.body.classList.add("sliding");
-    const timing = { duration: 420, easing: "cubic-bezier(.4, 0, .2, 1)" },
-      moves = after.sections.map((section, i) => {
-        const was = places[i],
-          is = section.getBoundingClientRect();
-        if (i == after.sections.length - 1)
-          return section.animate(after.bars ? { clipPath: [`inset(-10px -10px -10px ${Math.max(0, was.left - is.left)}px)`, "inset(-10px)"] } : { opacity: [0, 1] }, timing);
-        section.classList.add("bar");
-        return section.animate({ width: [`${was.width}px`, `${is.width}px`], transform: [`translateX(${was.left - is.left}px)`, "none"] }, timing);
-      });
+    // a column rolls up with its text as it is; only a narrow strip changes to the colour of its bar
+    const moves = after.sections.flatMap((section, i) => {
+      const was = places[i],
+        is = ends[i];
+      if (i == last)
+        return section.animate(after.bars ? { clipPath: [`inset(-10px -10px -10px ${Math.max(0, was.left - is.left)}px)`, "inset(-10px)"] } : { opacity: [0, 1] }, timing);
+      section.classList.add("bar");
+      section.style.setProperty("--full", `${Math.max(was.width, is.width)}px`);
+      const colour = getComputedStyle(section).backgroundColor,
+        clear = "transparent",
+        change = after.bars ? [0, 0.7, 0.88, 1] : [0, 0.12, 0.3, 1],
+        size = one => ({ width: `${one.width}px`, height: `${one.height}px` });
+      return [
+        section.animate([{ ...size(was), transform: `translateX(${was.left - is.left}px)` }, { ...size(is), transform: "none" }], timing),
+        section.animate({ backgroundColor: after.bars ? [clear, clear, colour, colour] : [colour, colour, clear, clear], offset: change }, timing.duration),
+        ...[...section.children].map(child => child.animate({ opacity: after.bars ? [1, 1, 0, 0] : [0, 0, 1, 1], offset: change }, timing.duration)),
+      ];
+    });
     Promise.allSettled(moves.map(move => move.finished)).then(() => {
       after.body.classList.remove("sliding");
       for (const section of after.sections) section.classList.remove("bar");

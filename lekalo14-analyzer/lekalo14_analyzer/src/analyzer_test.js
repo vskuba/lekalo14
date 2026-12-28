@@ -712,5 +712,5 @@ test("the columns beside the files slide into bars and back", () => {
   const slide = source.slice(source.indexOf("function slideColumns("), source.indexOf("Promise.allSettled(moves"));
   assert.ok(source.includes("slideColumns(() => (shownFind ? showFind(shownFind) : showPanel()));"), "the button starts the slide");
   assert.ok(slide.includes("prefers-reduced-motion: reduce"), "who wants no motion gets the end at once");
-  assert.ok(slide.includes("width: [") && slide.includes("translateX("), "a column travels and changes its width");
+  assert.ok(slide.includes("width: `${one.width}px`") && slide.includes("translateX("), "a column travels and changes its width");
 });
