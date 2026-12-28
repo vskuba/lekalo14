@@ -528,3 +528,24 @@ test("a circle of one function that is a pattern, or a part of one, has its box 
   assert.ok(at("partOfFind(n)", box) < at("!wholeFinds.has(n)", box), "a part is asked for before the plain function is left out");
   assert.ok(at("part.piece ? analyzerText.pieceHere", 0) > 0, "less than one function counts no parts");
 });
+
+function fillRoles() {
+  const start = source.indexOf("const fillRoles = "),
+    end = source.indexOf("\n  // { path: role }", start);
+  assert.ok(start >= 0 && end > start, "fillRoles is in analyzer.js");
+  return eval(source.slice(start, end) + "; fillRoles");
+}
+
+test("the only role seen in a part of a described pattern is the role of all its files", () => {
+  const fill = fillRoles(),
+    words = { choice: "Context", contract: "Strategy", variant: "ConcreteStrategy" };
+  const roles = fill(new Map([["json.py", "ConcreteStrategy"], ["base.py", "Strategy"]]), ["json.py", "css.py", "base.py", "parts.py"], words, [["json.py", "css.py"], ["parts.py", "words.py"]]);
+  assert.deepEqual([...roles], [["json.py", "ConcreteStrategy"], ["base.py", "Strategy"], ["css.py", "ConcreteStrategy"]]);
+  // two roles in one part prove nothing about the third file
+  assert.equal(fill(new Map([["a", "Strategy"], ["b", "ConcreteStrategy"]]), ["a", "b", "c"], words, [["a", "b", "c"]]).has("c"), false);
+});
+
+test("a pattern with one participant gives its name to every file", () => {
+  assert.deepEqual([...fillRoles()(new Map(), ["a.php", "b.php"], { variant: "Repository" }, [])], [["a.php", "Repository"], ["b.php", "Repository"]]);
+  assert.equal(fillRoles()(new Map(), ["a.php"], undefined, []).size, 0);
+});

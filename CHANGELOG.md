@@ -11,6 +11,13 @@ A change that finds less is named first.
   Builder, Null Object, Adapter, Abstract Factory and Command. No name in the code is ever a proof. A sign that was
   not right in nine finds of ten on open projects is not in that language; the table in the README of the analyzer
   says which language finds what.
+- The page of a design pattern has a third tab, Details: it leads to the circle of the pattern in the analyzer, with
+  its files, their roles and its actions. A pattern without logic, such as a set of pictures, has no such tab.
+- Every known pattern the analyzer names has roles for its files, now also Repository, Plugin, Page Controller, Data
+  Transfer Object, Domain Model, Gateway, Service Layer and Layers. The files of one part of a described pattern have
+  one role: before, a file without a class of its own stood without it.
+- Pipes and Filters is found in Python also when the filters stand in a list and a loop hands the answer of one to
+  the next.
 - An Abstract Factory is found in PHP and C# also when its contract is split over several interfaces.
 - `lekalo14 init` works in a project with many files named like `UserRepository`, `package` or `import`: it proposed
   a name that lekalo14 keeps for itself and then refused its own proposal. The name is now `repository_file`.

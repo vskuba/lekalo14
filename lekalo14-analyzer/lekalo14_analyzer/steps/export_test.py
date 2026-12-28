@@ -47,7 +47,8 @@ def test_js_parts_inside_a_function_get_the_file_and_the_method(tmp_path):
 def test_every_sign_kind_has_parts_and_role():
     data = json.loads((Path(__file__).resolve().parents[1] / 'patterns.json').read_text(encoding='utf-8'))
     kinds = {entry['kind'] for entries in data['signs'].values() for entry in entries}
-    assert kinds
+    kinds |= {entry['kind'] for part in ('single', 'composite') for entry in data[part]}
+    assert 'repository' in kinds and 'layers' in kinds and 'observer' in kinds
     for kind in sorted(kinds):
         assert kind in export.PARTS, kind
         assert kind in export.ROLE, kind

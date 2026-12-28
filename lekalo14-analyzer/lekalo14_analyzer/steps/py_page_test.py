@@ -91,6 +91,7 @@ def test_every_described_file_is_known():
     got = own_patterns(page, {'files': ['w/a.py'], 'cls': [['a', 0, -1]]})
     assert got['fs'] == ['w/a.py', 'w/a_test.py', 'w/b.py']
     assert got['fd'] == {0: [['', [0, 1, 2]]]}
+    assert got['fr'] == {0: [[0, 2]]}
 
 
 def test_build_takes_an_optional_name(tmp_path, plain_map):

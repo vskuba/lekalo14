@@ -1614,6 +1614,17 @@ function analyzer(root, DT, options) {
       place: sign[2],
       parts: sign[6],
     };
+  // The files the code tells no role of. The files of one part of a described pattern are of one kind, so the only role
+  // seen among them is the role of all; and a pattern with one participant gives its name to every file.
+  const fillRoles = (roles, paths, words, parts) => {
+    const names = [...new Set(Object.values(words || {}))];
+    for (const part of parts) {
+      const seen = [...new Set(part.map(path => roles.get(path)).filter(Boolean))];
+      if (seen.length == 1) for (const path of part) if (!roles.has(path)) roles.set(path, seen[0]);
+    }
+    if (names.length == 1) for (const path of paths) if (!roles.has(path)) roles.set(path, names[0]);
+    return roles;
+  };
   // { path: role } of the files as they are: of a design pattern .lekalo14 describes, or of one the analyzer found
   function rolesToday(n, found) {
     const part = partOfFind(n);
@@ -1652,7 +1663,9 @@ function analyzer(root, DT, options) {
         choice = choiceOf(sign);
       if (choice?.role && words[choice.role] && !roles.has(choice.place)) roles.set(choice.place, words[choice.role]);
     }
-    return roles;
+    const described = q && q[6] ? DT.lk.g.findIndex(one => one[0] == q[5]) : -1,
+      parts = (described >= 0 && DT.lk.fr?.[described]) || [];
+    return fillRoles(roles, found.keys(), words, parts.map(part => part.map(i => DT.lk.fs[i])));
   }
   function proposedFiles(n) {
     const part = partOfFind(n);
@@ -2029,6 +2042,32 @@ function analyzer(root, DT, options) {
     showPanel();
     requestDraw();
   }
+  // open the circle of a design pattern .lekalo14 describes, by its name; before the first count the name waits
+  let waitingDesign = null;
+  root.openDesign = name => {
+    waitingDesign = name;
+    if (!model.methods.length) return;
+    waitingDesign = null;
+    let target = -1;
+    for (let n = 0; n < nodeCount; n++) {
+      const q = patternOfNode(n);
+      if (q && q[6] && q[5] == name && (target < 0 || weight[n] > weight[target])) target = n;
+    }
+    if (target < 0) {
+      // no circle bears the name: the smallest one that holds all its logic
+      const design = DT.lk.g.findIndex(one => one[0] == name),
+        files = new Set((DT.lk.fd[design] || []).flatMap(([, list]) => list.map(i => DT.lk.fs[i]))),
+        ours = i => files.has(model.methods[model.actions[i][0]][2]),
+        own = model.actions.map((_, i) => i).filter(ours);
+      if (!own.length) return;
+      for (target = parentOf[own[0]]; parentOf[target] >= 0 && actionsIn(target).filter(ours).length < own.length;) target = parentOf[target];
+    }
+    if (previousLevel == null) previousLevel = +element("z").value;
+    standAlone(target);
+    revealBox();
+    showPanel();
+    requestDraw();
+  };
   element("found").onclick = e => {
     const b = e.target.closest("[data-find]");
     if (!b) return;
@@ -2472,6 +2511,7 @@ function analyzer(root, DT, options) {
       return;
     }
     bootModel(result);
+    if (waitingDesign) root.openDesign(waitingDesign);
     const s = summary(),
       b = previousSummary,
       ar = (x, y, u = "") =>

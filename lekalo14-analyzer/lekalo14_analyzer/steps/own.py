@@ -63,7 +63,9 @@ def own_patterns(page, data):
 
 
 def described_files(facts, at, word, names):
-    """{'fs': [path], 'fd': {design: [[copy, [path numbers]]]}}: every described file.
+    """{'fs': [path], 'fd': {design: [[copy, [path numbers]]]}, 'fr': {design: [[path numbers]]}}: every described file.
+
+    `fr` puts the files of one part together, from all copies: what the code says about one of them is true for the others.
 
     A file without a single action, a table of words or a test, is on no circle, but it belongs to its design pattern.
     """
@@ -79,7 +81,14 @@ def described_files(facts, at, word, names):
         return [path for inner in (value.values() if isinstance(value, dict) else value or ()) for path in below(inner)]
 
     designs = {at[one['name']]: [[copy['values'].get(word, ''), sorted(set(below(copy['roles'])))] for copy in one['copies']] for one in facts['designs']}
-    return {'fs': paths, 'fd': designs}
+    parts = {}
+    for one in facts['designs']:
+        rows = parts[at[one['name']]] = {}
+        for copy in one['copies']:
+            for role in copy['roles']:
+                for name, value in role.items() if isinstance(role, dict) else ():
+                    rows.setdefault(name, set()).update(below(value))
+    return {'fs': paths, 'fd': designs, 'fr': {design: [sorted(files) for files in rows.values() if len(files) > 1] for design, rows in parts.items()}}
 
 
 def own_copies(page, word, known, files):
