@@ -37,7 +37,7 @@ def eloquent(names=NAMES, base='Illuminate\\Database\\Eloquent\\Model'):
 
 def test_eloquent_models_are_an_active_record(tmp_path):
     assert found(tmp_path, eloquent(), 'active_record') == [
-        ('Illuminate.Database.Eloquent.Model', list(NAMES), 'src/Bill.php', 4)]
+        ('Eloquent', list(NAMES), 'src/Bill.php', 4)]
 
 
 def test_a_base_extended_by_the_project_is_not_a_row(tmp_path):
@@ -47,7 +47,7 @@ def test_a_base_extended_by_the_project_is_not_a_row(tmp_path):
     files['src/Base.php'] = ('<?php\nnamespace App;\nuse Illuminate\\Database\\Eloquent\\Model;\n'
                              'abstract class Base extends Model { function sum($x) { return $x + 1; } }\n')
     assert found(tmp_path, files, 'active_record') == [
-        ('Illuminate.Database.Eloquent.Model', list(NAMES), 'src/Bill.php', 3)]
+        ('Eloquent', list(NAMES), 'src/Bill.php', 3)]
 
 
 def test_doctrine_entities_are_an_active_record(tmp_path):

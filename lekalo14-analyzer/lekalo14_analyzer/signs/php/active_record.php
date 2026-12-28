@@ -47,7 +47,7 @@ class ActiveRecordSign
                 }
                 $seen[$parent] = true;
                 if (in_array($parent, self::ELOQUENT, true)) {
-                    $groups[$parent][] = $name;
+                    $groups['Eloquent'][] = $name;
                     break;
                 }
                 if (isset($byName[$parent])) {

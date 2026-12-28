@@ -16,7 +16,7 @@ class V extends NodeVisitorAbstract{ public $out=[]; public $file; private $st=[
   $i=count($this->st)-1; if($i<0)return; $c=&$this->st[$i];
   if($n instanceof Node\Expr\MethodCall&&$n->name instanceof Node\Identifier){$nm=strtolower($n->name->toString());
    if(($n->var instanceof Node\Expr\Variable&&$n->var->name==='this'&&in_array($nm,['save','delete','update','forcedelete'],true))
-    ||(isset($n->args[0])&&$n->args[0]->value instanceof Node\Expr\Variable&&$n->args[0]->value->name==='this'&&in_array($nm,['persist','merge'],true)))
+    ||(($n->args[0]??null) instanceof Node\Arg&&$n->args[0]->value instanceof Node\Expr\Variable&&$n->args[0]->value->name==='this'&&in_array($nm,['persist','merge'],true)))
     $c['ar']['self_write']=true;}
   if($n instanceof Node\Stmt\ClassMethod){$this->m=$n->name->toString();$c['methods'][$this->m]=0;$c['span'][$this->m]=[$n->getStartLine(),$n->getEndLine()]; if($this->m==='__construct')foreach($n->params as $p){$t=$p->type;if($t instanceof Node\NullableType)$t=$t->type;if($t instanceof Node\Name)$c['ctor'][]=$t->toString();}}
   if($n instanceof Node\Expr\New_&&$n->class instanceof Node\Name)$c['new'][]=$n->class->toString();
