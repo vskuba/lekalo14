@@ -310,7 +310,7 @@ main:has(> .az) {
   height: 18px;
 }
 /* a group of Found is found by the analyzer, as beside a found pattern in the box: green, not violet */
-.az #found h2 .kind.standard {
+.az #found h2 .kind.analyzer {
   color: var(--az-p);
 }
 .az #list h2 svg {
@@ -972,7 +972,7 @@ main:has(> .az) {
   vertical-align: -4px;
 }
 /* orange is a design pattern of .lekalo14, blue a pattern of files, green is what the analyzer finds */
-.az :is(#pats b, .pt strong, .pt li b) .kind.standard {
+.az :is(#pats b, .pt strong, .pt li b) .kind.analyzer {
   color: var(--az-p);
 }
 .az .pt.no strong .kind {

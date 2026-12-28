@@ -826,6 +826,7 @@ function analyzer(root, DT, options) {
     lightColors = [],
     innerColors = [],
     stripeColor = "",
+    standardColor = "",
     inkColor = "",
     mutedColor = "";
   function readColors() {
@@ -847,6 +848,7 @@ function analyzer(root, DT, options) {
     lightColors = statusColors.map(c => mix(c, property("--paper"), 0.13));
     innerColors = statusColors.map(c => mix(c, property("--paper"), 0.27));
     stripeColor = mix(statusColors[0], property("--paper"), 0.4);
+    standardColor = property("--k-analyzer");
     inkColor = property("--ink");
     mutedColor = property("--muted");
   }
@@ -892,7 +894,7 @@ function analyzer(root, DT, options) {
       // rows from top to bottom: the name, the pattern, the description, the count
       const rows = [
         ...titleLines.map(t => [t, fs, 1.14, "650", inkColor]),
-        ...PL.map(t => [t, pf, 1.25, "700", statusColors[pn == "Custom" ? 3 : mb ? 1 : 0]]),
+        ...PL.map(t => [t, pf, 1.25, "700", pn == "Custom" ? statusColors[3] : isDescribed(node) ? standardColor : statusColors[mb ? 1 : 0]]),
         ...D2.map(t => [t, fd, 1.32, "400", inkColor]),
       ];
       const inside = radius > 60 && !q ? nestedOf(node).count || 0 : 0;
@@ -1590,7 +1592,7 @@ function analyzer(root, DT, options) {
     }
     const s = pattern[0],
       nm = patternName(pattern[1]);
-    return `<div class="pt${s == 2 || s == 3 ? " no" : ""}">${describedBox(pattern)}${pattern[5] || (s != 1 && s != 3) || mostlyDescribed(n) ? "" : `<p class="new">${analyzerText.notDescribed}</p>`}${nm == "Custom" ? customMark : nm ? `<strong>${icon}${s == 1 || s == 4 ? "" : analyzerText.canBecome}${s == 3 ? nm : googleLink(nm)}</strong><p class="mid">${escapeHtml(model.patternDescriptions[pattern[1]] || "")}</p>` : ""}${pattern[2] ? `<p>${escapeHtml(pattern[2][0].toUpperCase() + pattern[2].slice(1))}.</p>` : ""}${pattern[3] ? `<p>${s == 1 ? analyzerText.differs : analyzerText.missing}${escapeHtml(pattern[3])}.</p>` : ""}${
+    return `<div class="pt${s == 2 || s == 3 ? " no" : ""}">${describedBox(pattern)}${pattern[5] || (s != 1 && s != 3) || mostlyDescribed(n) ? "" : `<p class="new">${analyzerText.notDescribed}</p>`}${nm == "Custom" ? customMark : nm ? `<strong>${pattern[5] ? options.icons?.standard || icon : icon}${s == 1 || s == 4 ? "" : analyzerText.canBecome}${s == 3 ? nm : googleLink(nm)}</strong><p class="mid">${escapeHtml(model.patternDescriptions[pattern[1]] || "")}</p>` : ""}${pattern[2] ? `<p>${escapeHtml(pattern[2][0].toUpperCase() + pattern[2].slice(1))}.</p>` : ""}${pattern[3] ? `<p>${s == 1 ? analyzerText.differs : analyzerText.missing}${escapeHtml(pattern[3])}.</p>` : ""}${
       s == 4 && !pattern[5]
         ? `<h3>${analyzerText.patternsInside}</h3>${insideList(pattern[4])}`
         : ""
@@ -2060,7 +2062,7 @@ function analyzer(root, DT, options) {
       pattern = [];
     pattern[5] = name;
     pattern[6] = copies;
-    const known = kind == "Custom" ? customMark : `<strong>${icon}${googleLink(kind)}</strong>`,
+    const known = kind == "Custom" ? customMark : `<strong>${options.icons?.standard || icon}${googleLink(kind)}</strong>`,
       title = name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
     selected = pinned = -1;
     flightTarget = 1;
