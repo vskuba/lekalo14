@@ -16,6 +16,7 @@ A change that finds less is named first.
   without roles work as before. An older lekalo14 does not read a file with roles.
 - The tabs of a design pattern stand in one order on every page: Tree, Project Files, Details, then the table of its
   copies. Tree opens first.
+- The word Custom beside a design pattern of your own has an icon, a pencil.
 - The page of a design pattern has a third tab, Details: it leads to the circle of the pattern in the analyzer, with
   its files, their roles and its actions. A pattern without code, such as a set of pictures, shows
   its files there.
