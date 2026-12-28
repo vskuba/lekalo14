@@ -25,6 +25,49 @@ PLAIN = {'String', 'OsString', 'OsStr', 'PathBuf', 'Path', 'CStr', 'CString', 'S
          'NonZeroU8', 'NonZeroU16', 'NonZeroU32', 'NonZeroU64', 'NonZeroUsize', 'NonZeroI32', 'NonZeroI64'}
 
 
+def test_marked(node):
+    """Whether the item stands under #[cfg(test)], directly or in a holder: code only built for tests."""
+    one = node
+    while one is not None:
+        before = one.prev_named_sibling
+        while before is not None and before.type == 'attribute_item':
+            raw = text(before)
+            if 'cfg' in raw and 'test' in raw:
+                mark = re.sub(r'"[^"]*"', '', raw)
+                if re.search(r'cfg(?:_attr)?\s*\(.*\btest\b', mark, re.S):
+                    return True
+            before = before.prev_named_sibling
+        one = one.parent
+    return False
+
+
+def uses_crate(source, crate):
+    """Whether this file writes a `use` or an `extern crate` rooted at the crate at file level."""
+    for one in source.tree.named_children:
+        if one.type not in ('use_declaration', 'extern_crate_declaration') or test_marked(one):
+            continue
+        raw = text(one)
+        if one.type == 'use_declaration':
+            found = re.search(r'\buse\s+(?:::)?([A-Za-z_][A-Za-z0-9_]*)', raw)
+            if found and found.group(1) == crate:
+                return True
+        else:
+            found = re.search(r'\bextern\s+crate\s+([A-Za-z_][A-Za-z0-9_]*)', raw)
+            if found and found.group(1) == crate:
+                return True
+    return False
+
+
+def module_items(node):
+    """The items of a module and of the modules inside it, without walking function or type bodies."""
+    for one in node.named_children:
+        if one.type == 'attribute_item':
+            continue
+        yield one
+        if one.type == 'mod_item' and one.child_by_field_name('body') is not None:
+            yield from module_items(one.child_by_field_name('body'))
+
+
 def patterns():
     """The signs of the folder signs/rust: every file brings one pattern, the reader knows no pattern by name."""
     folder = os.path.dirname(rust_folder.__file__)
@@ -403,6 +446,8 @@ class RustSigns:
 
     def visit(self, source, node, space):
         for one in node.named_children:
+            if test_marked(one):
+                continue
             if one.type == 'struct_item':
                 self.structs.setdefault(self.language.at(source, text(one.child_by_field_name('name'))), StructInfo(source, space, one))
             elif one.type == 'trait_item':

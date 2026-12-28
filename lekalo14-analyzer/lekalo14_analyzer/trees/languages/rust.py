@@ -4,9 +4,9 @@ import collections, os, re
 import tree_sitter_rust
 
 from ..language import Language
-from ..nodes import base, for_tests, given, text
+from ..nodes import base, given, text
 from ..rules import Rules, words
-from ..rust_signs import RustSigns
+from ..rust_signs import RustSigns, module_items, test_marked
 
 
 class Rust(Language):
@@ -80,12 +80,40 @@ class Rust(Language):
             parts = parts[:-1]
         return '.'.join([crate.replace('/', '.') + '!'] + parts)
 
+    def test_module_files(self):
+        """The files a test-marked `mod tests;` names, so every file of the test module is left out."""
+        found = set()
+        for source in self.sources:
+            for one in module_items(source.tree):
+                if one.type != 'mod_item' or one.child_by_field_name('body') is not None or not test_marked(one):
+                    continue
+                name = text(one.child_by_field_name('name'))
+                folder = os.path.dirname(source.rel)
+                stem = os.path.basename(source.rel)[:-3]
+                if stem not in ('lib', 'main', 'mod'):
+                    folder = os.path.join(folder, stem)
+                for rel in (os.path.join(folder, name + '.rs'), os.path.join(folder, name, 'mod.rs')):
+                    found.add(os.path.normpath(rel).replace(os.sep, '/'))
+        return found
+
     def declare(self):
+        test_files = self.test_module_files()
+        if test_files:
+            kept = []
+            for source in self.sources:
+                if source.rel in test_files:
+                    self.files -= 1
+                    continue
+                kept.append(source)
+            self.sources = kept
+            self.bad = [one for one in self.bad if one.split(':', 1)[0] not in test_files]
         for source in self.sources:
             self.learn(source, source.tree, source.space)
 
     def learn(self, source, node, space):
         for one in node.named_children:
+            if one.type == 'attribute_item' or test_marked(one):
+                continue
             name = text(one.child_by_field_name('name'))
             if one.type in self.types_of:
                 self.types[space + '.' + name] = self.at(source, name)
@@ -93,7 +121,7 @@ class Rust(Language):
                 self.items[space][name] = ('type', self.at(source, name))
             elif one.type == 'function_item':
                 self.items[space][name] = ('func', self.at(source))
-            elif one.type == 'mod_item' and one.child_by_field_name('body') is not None and not for_tests(one):
+            elif one.type == 'mod_item' and one.child_by_field_name('body') is not None:
                 self.learn(source, one.child_by_field_name('body'), space + '.' + name)
             elif one.type == 'use_declaration':
                 self.learn_use(one.child_by_field_name('argument'), [], space)
@@ -181,6 +209,9 @@ class Rust(Language):
             if one.type == 'attribute_item':
                 marks.append(one)
                 continue
+            if test_marked(one):
+                marks = []
+                continue
             if one.type in self.types_of:
                 r = self.record(self.at(source, name), self.types_of[one.type], source)
                 r['lines'] += one.end_point.row - one.start_point.row + 1
@@ -210,7 +241,7 @@ class Rust(Language):
                 if not any('test' in text(m) for m in marks):
                     self.take(source, space, home, name, marks + [one], one, {}, set())
             elif one.type == 'mod_item':
-                if at('body') is not None and not for_tests(one):
+                if at('body') is not None:
                     self.module_facts(source, at('body'), space + '.' + name, home)
             elif one.type in ('const_item', 'static_item', 'macro_invocation', 'expression_statement'):
                 loose.append(one)
@@ -226,6 +257,9 @@ class Rust(Language):
                 continue
             if f.type == 'function_item':
                 name = text(f.child_by_field_name('name'))
+                if test_marked(f) or any('test' in text(m) for m in marks):
+                    marks = []
+                    continue
                 if name == 'new':
                     r['ctor'] += [x for x in (self.find(t, source, space) for _, t in given(f.child_by_field_name('parameters'))) if x]
                 self.take(source, space, r, name, marks + [f], f, {}, set())
