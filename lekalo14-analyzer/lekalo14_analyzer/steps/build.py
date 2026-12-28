@@ -108,7 +108,7 @@ function showDetails(name) {
 }
 function viewAnalyzer() {
   if (!analyzed) {
-    analyzed = analyzer(h("div.az"), logicData(), { icon: kind("analyzer").outerHTML, iconOf: design => kind(design ? "design" : "pattern").outerHTML, pattern: (name, design) => h("a.lnk", { href: link(design ? "design" : "pattern", name) }, kind(design ? "design" : "pattern"), name).outerHTML, yaml: (name, design) => { const one = (design ? DS : byName)[name]; return one ? source(one).outerHTML : ""; }, file: (p, name = p) => FILE.has(p) ? `<a class="lnk" href="#/files?${encodeURIComponent(p)}" title="${p}">${name}</a>` : `<span class="mid">${name}</span>` });
+    analyzed = analyzer(h("div.az"), logicData(), { icon: kind("analyzer").outerHTML, iconOf: name => kind(iconOf(name)).outerHTML, pattern: (name, design) => h("a.lnk", { href: link(design ? "design" : "pattern", name) }, kind(iconOf(name)), name).outerHTML, yaml: (name, design) => { const one = (design ? DS : byName)[name]; return one ? source(one).outerHTML : ""; }, file: (p, name = p) => FILE.has(p) ? `<a class="lnk" href="#/files?${encodeURIComponent(p)}" title="${p}">${name}</a>` : `<span class="mid">${name}</span>` });
     analyzed.querySelector("h1").append(kind("analyzer"), "Design Pattern Analyzer");
   }
   return analyzed;
@@ -117,6 +117,4 @@ function viewAnalyzer() {
 # the third tab of a design pattern leads to its circle, before the table of the copies
 q('"Project Files", now ? label(now) : null], table &&','"Project Files", now ? label(now) : null], logicData().lk && ["details", "analyzer", "Details"], table &&')
 q('id => { who.copies =','id => { if (id === "details") return showDetails(d.name); who.copies =')
-# the name of a known pattern carries the same mark here as in the list of the analyzer
-q('title: "Search Google for this pattern" }, ','title: "Search Google for this pattern" }, kind("analyzer"), ')
 open(OUT,'w').write(t);print(len(t))

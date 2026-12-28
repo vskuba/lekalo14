@@ -1561,7 +1561,7 @@ function analyzer(root, DT, options) {
       .slice(0, insideLimit)
       .map(
         v =>
-          `<li><button data-n="${v}"><b>${isDescribed(v) ? options.iconOf(!!patternOfNode(v)[6]) : icon}${patternTitle(v)}</b> ${escapeHtml(isDescribed(v) ? patternName(patternOfNode(v)[1]) : nodeInfo(v).t)} <span class="mid">${formatNumber(weight[v])}</span></button></li>`,
+          `<li><button data-n="${v}"><b>${isDescribed(v) ? options.iconOf(patternOfNode(v)[5]) : icon}${patternTitle(v)}</b> ${escapeHtml(isDescribed(v) ? patternName(patternOfNode(v)[1]) : nodeInfo(v).t)} <span class="mid">${formatNumber(weight[v])}</span></button></li>`,
       )
       .join("")}</ul>`;
   // the pattern stands in a part of the circle: its own box, how much of the circle it is, and the way to it
@@ -2065,7 +2065,7 @@ function analyzer(root, DT, options) {
     const panel = element("a");
     delete panel.dataset.n;
     panel.innerHTML =
-      `<div class="az-top"><button class="az-back plain" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}">${options.iconOf(true)}</button><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(description)}${/[.!?]$/.test(description) ? "" : "."}</p><p class="mid">${plural(found.size, analyzerText.file)}</p></div></div>` +
+      `<div class="az-top"><button class="az-back plain" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}">${options.iconOf(name)}</button><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(description)}${/[.!?]$/.test(description) ? "" : "."}</p><p class="mid">${plural(found.size, analyzerText.file)}</p></div></div>` +
       `<div class="az-body"><section><div class="pt">${describedBox(pattern)}${known}<p>${analyzerText.noCode}</p></div>${options.yaml ? options.yaml(name, true) : ""}</section>` +
       `<section><h3>${analyzerText.filesTree}</h3>${fileTree(found, writtenRoles(pattern))}</section></div>`;
     panel.classList.add("open");
