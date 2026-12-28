@@ -4,6 +4,7 @@
 Uses only the standard library (ast). Python 3.11+.
 """
 import ast
+from dataclasses import dataclass
 import functools
 import json
 import os
@@ -599,9 +600,32 @@ def _receiver_families(receiver, ctx):
     return set()
 
 
-def detect_call(node, ctx, names=None):
-    """Criteria found by a call: node rules and the Python regular expressions of find_py."""
-    out = []
+@dataclass
+class CallView:
+    """One call with its name, resolved target and receiver families."""
+    node: object
+    ctx: dict
+    line: int
+    func: object
+    bare: object
+    attr: object
+    last: object
+    names: list
+    resolved: object
+    families: set
+
+
+def call_families(func, bare, resolved, ctx):
+    """The receiver families of a call, through its bare name or its receiver."""
+    if bare is not None:
+        return families_of_full(resolved) if resolved else _root_families(bare, ctx)
+    if isinstance(func, ast.Attribute):
+        return _receiver_families(func.value, ctx)
+    return set()
+
+
+def call_view(node, ctx, names):
+    """The line, name parts, resolution and receiver families of a call."""
     line = _line(node)
     func = node.func
     bare = func.id if isinstance(func, ast.Name) else None
@@ -609,52 +633,109 @@ def detect_call(node, ctx, names=None):
     last = bare if bare is not None else attr
     names = names or []
     resolved = ctx['resolver'].resolve_dotted(func) if isinstance(func, (ast.Name, ast.Attribute)) else None
-    if bare is not None:
-        families = families_of_full(resolved) if resolved else _root_families(bare, ctx)
-    elif isinstance(func, ast.Attribute):
-        families = _receiver_families(func.value, ctx)
-    else:
-        families = set()
-    if attr == 'get' and (len(node.args) >= 2 or any(k.arg == 'default' for k in node.keywords)):
-        out.append(('coalesce', line))
-    if isinstance(func, ast.Attribute):
-        parts = dotted_parts(func) or []
-        if 'objects' in parts[:-1]:
-            out.append(('orm', line))
-        if len(parts) >= 2 and parts[-1] not in ROUTE_NAMES:
-            root = parts[0]
-            root_name = ctx['resolver'].name_of(func.value) or root
-            if ((root in ctx['resolver'].aliases or root in ctx['resolver'].locals)
-                    and root_name.split('.')[-1][:1].isupper()):
-                out.append(('static', line))
-    if attr in REGEX_METHODS and 'regex' in families:
-        out.append(('regex', line))
-    # recursion: a call of a name of an enclosing function, or self.name / cls.name
-    if isinstance(func, ast.Name) and func.id in names:
-        out.append(('recursion', line))
-    elif (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
-          and func.value.id in ('self', 'cls') and func.attr in names):
-        out.append(('recursion', line))
-    # regular expressions of the catalog, matched on the resolved name
-    if last is not None:
-        for cid, pattern in ctx['rules']['functions']:
-            if pattern.search(last):
-                out.append((cid, line))
-        for cid, pattern in ctx['rules']['calls']:
-            if pattern.search(last) and (cid not in CALL_ORIGINS or families & CALL_ORIGINS[cid]):
-                out.append((cid, line))
-    if resolved is not None:
-        for cid, pattern in ctx['rules']['full']:
-            if pattern.search(resolved):
-                out.append((cid, line))
-    full = instantiated(node, ctx['resolver'])
-    if full is not None:
-        tail = full.split('.')[-1]
-        for cid, pattern in ctx['rules']['new']:
-            if cid == 'new' and tail.endswith('Exception'):
-                continue
-            if pattern.search(tail):
-                out.append((cid, line))
+    families = call_families(func, bare, resolved, ctx)
+    return CallView(node, ctx, line, func, bare, attr, last, names, resolved, families)
+
+
+def call_coalesce(view):
+    """Criteria of a get call that takes a default."""
+    if view.attr == 'get' and (len(view.node.args) >= 2 or any(k.arg == 'default' for k in view.node.keywords)):
+        return [('coalesce', view.line)]
+    return []
+
+
+def static_call(view, parts):
+    """Whether an attribute call looks like a static call on a named class."""
+    if len(parts) < 2 or parts[-1] in ROUTE_NAMES:
+        return False
+    root = parts[0]
+    root_name = view.ctx['resolver'].name_of(view.func.value) or root
+    if not (root in view.ctx['resolver'].aliases or root in view.ctx['resolver'].locals):
+        return False
+    return root_name.split('.')[-1][:1].isupper()
+
+
+def attribute_criteria(view):
+    """Criteria of an attribute call: orm and static lookups."""
+    if not isinstance(view.func, ast.Attribute):
+        return []
+    out = []
+    parts = dotted_parts(view.func) or []
+    if 'objects' in parts[:-1]:
+        out.append(('orm', view.line))
+    if static_call(view, parts):
+        out.append(('static', view.line))
+    return out
+
+
+def regex_criterion(view):
+    """Criterion of a regex method call on a regex receiver."""
+    if view.attr in REGEX_METHODS and 'regex' in view.families:
+        return [('regex', view.line)]
+    return []
+
+
+def recursion_criterion(view):
+    """Criterion of a recursive call of an enclosing function name or self.name."""
+    if isinstance(view.func, ast.Name) and view.func.id in view.names:
+        return [('recursion', view.line)]
+    if (isinstance(view.func, ast.Attribute) and isinstance(view.func.value, ast.Name)
+            and view.func.value.id in ('self', 'cls') and view.func.attr in view.names):
+        return [('recursion', view.line)]
+    return []
+
+
+def catalog_name_criteria(view):
+    """Catalog function patterns on the last name, and call patterns filtered by receiver family."""
+    out = []
+    if view.last is None:
+        return out
+    for cid, pattern in view.ctx['rules']['functions']:
+        if pattern.search(view.last):
+            out.append((cid, view.line))
+    for cid, pattern in view.ctx['rules']['calls']:
+        if pattern.search(view.last) and (cid not in CALL_ORIGINS or view.families & CALL_ORIGINS[cid]):
+            out.append((cid, view.line))
+    return out
+
+
+def catalog_full_criteria(view):
+    """Catalog patterns on the resolved dotted name."""
+    out = []
+    if view.resolved is None:
+        return out
+    for cid, pattern in view.ctx['rules']['full']:
+        if pattern.search(view.resolved):
+            out.append((cid, view.line))
+    return out
+
+
+def catalog_new_criteria(view):
+    """Catalog new patterns on the tail of the instantiated class, skipping exception classes."""
+    out = []
+    full = instantiated(view.node, view.ctx['resolver'])
+    if full is None:
+        return out
+    tail = full.split('.')[-1]
+    for cid, pattern in view.ctx['rules']['new']:
+        if cid == 'new' and tail.endswith('Exception'):
+            continue
+        if pattern.search(tail):
+            out.append((cid, view.line))
+    return out
+
+
+def detect_call(node, ctx, names=None):
+    """Criteria found by a call: node rules and the Python regular expressions of find_py."""
+    view = call_view(node, ctx, names)
+    out = []
+    out += call_coalesce(view)
+    out += attribute_criteria(view)
+    out += regex_criterion(view)
+    out += recursion_criterion(view)
+    out += catalog_name_criteria(view)
+    out += catalog_full_criteria(view)
+    out += catalog_new_criteria(view)
     return out
 
 class FunctionWalker(ast.NodeVisitor):
