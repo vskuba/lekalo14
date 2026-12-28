@@ -26,6 +26,14 @@ A change that finds less is named first.
 - Three new signs of Python. Repository: three or more classes named so extend one base class, also when a library
   brings it. Page Controller: functions that answer the requests of a web framework, such as FastAPI or Flask. Data
   Transfer Object: classes of pydantic that only carry data.
+- Java and C#: four new signs. Page Controller: classes with a route of Spring, JAX-RS or Micronaut, of ASP.NET Core or
+  Razor. Domain Model: the classes JPA or a `DbSet` of Entity Framework keeps. Data Transfer Object: classes without work
+  that come with a request, go back from a handler or carry the marks of a JSON library. Repository: the types of Spring
+  Data, or three or more classes named so that extend one base.
+- Go and Rust: three new signs. Page Controller: functions that answer the requests of gin, echo, chi, fiber, gorilla/mux
+  or net/http, and of axum, actix-web, rocket or warp. Domain Model: the types GORM, diesel, SeaORM or sqlx keeps. Data
+  Transfer Object: types without work that a framework reads from a request.
+- Java, C# and Rust: tests take no part in the circles and in the score, as in PHP. The same for the migrations of C#.
 - Python files with a method called on an object kept in a list or a dict, or with `tuple[()]`, are not left out any more.
 - The rule "A long file does one job" sees JavaScript, Go and Rust files with code outside the functions: before, that
   code counted as a function that ties everything together, and such a file was never named.
