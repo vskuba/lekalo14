@@ -17,7 +17,8 @@ A change that finds less is named first.
 - The tabs of a design pattern stand in one order on every page: Tree, Project Files, Details, then the table of its
   copies. Tree opens first.
 - The page of a design pattern has a third tab, Details: it leads to the circle of the pattern in the analyzer, with
-  its files, their roles and its actions. A pattern without logic, such as a set of pictures, has no such tab.
+  its files, their roles and its actions. A pattern without code, such as a set of pictures, shows
+  its files there.
 - Every known pattern the analyzer names has roles for its files, now also Repository, Plugin, Page Controller, Data
   Transfer Object, Domain Model, Gateway, Service Layer and Layers. The files of one part of a described pattern have
   one role: before, a file without a class of its own stood without it.

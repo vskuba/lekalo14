@@ -736,6 +736,16 @@ main:has(> .az) {
   background: none;
   cursor: pointer;
 }
+.az .az-back.plain {
+  border: 6px solid var(--az-o);
+  width: 122px;
+  height: 122px;
+  margin: 6px;
+}
+.az .az-back.plain svg {
+  width: 48px;
+  height: 48px;
+}
 .az .az-back:hover {
   box-shadow: 0 0 0 5px var(--az-hit);
 }

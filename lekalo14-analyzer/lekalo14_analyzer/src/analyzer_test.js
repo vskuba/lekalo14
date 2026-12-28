@@ -549,3 +549,36 @@ test("a pattern with one participant gives its name to every file", () => {
   assert.deepEqual([...fillRoles()(new Map(), ["a.php", "b.php"], { variant: "Repository" }, [])], [["a.php", "Repository"], ["b.php", "Repository"]]);
   assert.equal(fillRoles()(new Map(), ["a.php"], undefined, []).size, 0);
 });
+
+test("a design pattern without code shows its files, one with code opens its circle", () => {
+  const start = source.indexOf("  function showFilesOnly(name)"),
+    text = source.slice(start, source.indexOf("  // open the circle of a design pattern", start));
+  const run = name => {
+    const panel = { dataset: { n: "3" }, classList: { add: word => (panel.opened = word) }, innerHTML: "" },
+      DT = {
+        files: ["a.py"],
+        cls: [["A", 0]],
+        m: [[0]],
+        lk: {
+          g: [["pictures", "Our pictures", 0, "Custom", 2], ["code", "Our code", 0, "Proxy", 1]],
+          fs: ["img/one.svg", "img/two.svg", "a.py"],
+          fd: { 0: [["one", [0]], ["two", [1]]], 1: [["", [2]]] },
+        },
+      };
+    const shown = new Function(
+      "DT", "panel", "name",
+      `let selected = 5, pinned = 5, flightTarget = 0; const icon = "", options = { iconOf: () => "" }, model = { methods: [] }, analyzerText = { file: "file" };
+      const element = () => panel, escapeHtml = x => x, googleLink = x => x, plural = (n, word) => n + " " + word, describedBox = p => p[5] + "," + p[6], requestDraw = () => {};
+      const writtenRoles = () => new Map(), fileTree = found => [...found.keys()].join(" ");
+      ${text}
+      return showFilesOnly(name);`,
+    )(DT, panel, name);
+    return [shown, panel];
+  };
+  const [shown, panel] = run("pictures");
+  assert.equal(shown, true);
+  assert.equal(panel.opened, "open");
+  assert.ok(panel.innerHTML.includes("img/one.svg img/two.svg") && panel.innerHTML.includes("pictures,2"));
+  assert.equal(run("code")[0], false, "its circle is opened");
+  assert.equal(run("unknown")[0], false);
+});

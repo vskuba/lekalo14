@@ -101,14 +101,7 @@ i=t.index('/* ---------- the analyzer: a package of its own');j=t.index('/* ----
 q('analyzerItem(item), ','item("#/analyzer", "Design Pattern Analyzer", null, "analyzer"), ')
 q('/* ---------- menu, theme, picture ---------- */','/* ---------- the analyzer: the logic of the code from single actions to one whole ---------- */\n'+engine_src+src('architecture.js')+src('analyzer.js')+'''let analyzed = null, logicFacts = null;
 const logicData = () => logicFacts ||= JSON.parse($("logic-data").textContent);
-/* whether a design pattern has logic to show: pictures and tables of words have none */
-function hasLogic(name) {
-  const { lk, m, cls, files } = logicData();
-  if (!lk) return false;
-  const known = new Set(m.map(one => files[cls[one[0]][1]]));
-  return (lk.fd[lk.g.findIndex(one => one[0] === name)] || []).some(([, list]) => list.some(i => known.has(lk.fs[i])));
-}
-/* the page of the analyzer with the circle of this design pattern open */
+/* the page of the analyzer with this design pattern open: its circle, or only its files when they hold no code */
 function showDetails(name) {
   location.hash = "#/analyzer";
   requestAnimationFrame(() => viewAnalyzer().openDesign(name));
@@ -122,7 +115,7 @@ function viewAnalyzer() {
 }
 /* ---------- menu, theme, picture ---------- */''')
 # the third tab of a design pattern leads to its circle, before the table of the copies
-q('"Project Files", now ? label(now) : null], table &&','"Project Files", now ? label(now) : null], hasLogic(d.name) && ["details", "analyzer", "Details"], table &&')
+q('"Project Files", now ? label(now) : null], table &&','"Project Files", now ? label(now) : null], logicData().lk && ["details", "analyzer", "Details"], table &&')
 q('id => { who.copies =','id => { if (id === "details") return showDetails(d.name); who.copies =')
 # the name of a known pattern carries the same mark here as in the list of the analyzer
 q('title: "Search Google for this pattern" }, ','title: "Search Google for this pattern" }, kind("analyzer"), ')

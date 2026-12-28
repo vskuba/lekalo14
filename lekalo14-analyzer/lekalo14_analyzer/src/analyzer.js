@@ -179,6 +179,7 @@ const analyzerText = {
   actionsInside: "Actions inside",
   madeOf: "Made of",
   filesTree: "Files",
+  noCode: "No code inside, so there is no logic to draw.",
   action: "action",
   method: "method",
   file: "file",
@@ -2047,10 +2048,38 @@ function analyzer(root, DT, options) {
     showPanel();
     requestDraw();
   }
+  // a design pattern of pictures or tables of words has no logic, so no circle: its page shows what it is and its files
+  function showFilesOnly(name) {
+    const design = DT.lk.g.findIndex(one => one[0] == name),
+      withLogic = new Set(DT.m.map(m => DT.files[DT.cls[m[0]][1]])),
+      found = new Map((DT.lk.fd[design] || []).flatMap(([copy, files]) => files.map(i => [DT.lk.fs[i], copy])));
+    if (design < 0 || [...found.keys()].some(path => withLogic.has(path))) return false;
+    const [, description, , kind, copies] = DT.lk.g[design],
+      pattern = [];
+    pattern[5] = name;
+    pattern[6] = copies;
+    const known = kind == "Custom" ? "" : `<strong>${icon}${googleLink(kind)}</strong>`,
+      title = name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
+    selected = pinned = -1;
+    flightTarget = 1;
+    const panel = element("a");
+    delete panel.dataset.n;
+    panel.innerHTML =
+      `<div class="az-top"><button class="az-back plain" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}">${options.iconOf(true)}</button><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(description)}${/[.!?]$/.test(description) ? "" : "."}</p><p class="mid">${plural(found.size, analyzerText.file)}</p></div></div>` +
+      `<div class="az-body"><section><div class="pt">${describedBox(pattern)}${known}<p>${analyzerText.noCode}</p></div>${options.yaml ? options.yaml(name, true) : ""}</section>` +
+      `<section><h3>${analyzerText.filesTree}</h3>${fileTree(found, writtenRoles(pattern))}</section></div>`;
+    panel.classList.add("open");
+    if (model.methods.length) requestDraw();
+    return true;
+  }
   // open the circle of a design pattern .lekalo14 describes, by its name; before the first count the name waits
   let waitingDesign = null;
   root.openDesign = name => {
     waitingDesign = name;
+    if (showFilesOnly(name)) {
+      if (model.methods.length) waitingDesign = null;
+      return;
+    }
     if (!model.methods.length) return;
     waitingDesign = null;
     let target = -1;
