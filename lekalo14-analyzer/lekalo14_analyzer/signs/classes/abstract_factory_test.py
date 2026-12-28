@@ -1,5 +1,17 @@
 """Proves the abstract factory sign on small Java and C# sources."""
+import json
+from pathlib import Path
+
 from lekalo14_analyzer.trees import scan_tree
+
+
+def test_abstract_factory_words_live_in_php_and_cs_only(tmp_path):
+    """No true find in Java, so Java has no abstract_factory words; PHP and C# keep them."""
+    data = json.loads((Path(__file__).resolve().parents[2] / 'patterns.json').read_text(encoding='utf-8'))
+    kinds = {lang: {entry['kind'] for entry in entries} for lang, entries in data['signs'].items()}
+    assert 'abstract_factory' not in kinds['java']
+    assert 'abstract_factory' in kinds['php']
+    assert 'abstract_factory' in kinds['cs']
 
 
 def found(tmp_path, lang, files, kind='abstract_factory'):
@@ -155,6 +167,49 @@ def test_java_split_chain_result_does_not_depend_on_file_order(tmp_path):
     backward = found(tmp_path, 'java', {'Chain.java': reversed_text})
     assert len(forward) == 1 and len(backward) == 1
     assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
+
+
+def test_java_split_making_only_an_iterator_over_itself_is_not_a_kind(tmp_path):
+    """A method giving an iterator over the factory itself makes no kind of its own."""
+    text = '''
+import java.util.Iterator;
+interface Reader {}
+interface Cursor extends Iterator {}
+interface ReaderFactory { Reader createReader(); }
+interface CursorFactory { Cursor createCursor(); }
+class ShopReader implements Reader {}
+class ShopCursor implements Cursor {}
+class CatalogReader implements Reader {}
+class CatalogCursor implements Cursor {}
+class Shop implements ReaderFactory, CursorFactory {
+    public Reader createReader() { return new ShopReader(); }
+    public Cursor createCursor() { return new ShopCursor(); }
+}
+class Catalog implements ReaderFactory, CursorFactory {
+    public Reader createReader() { return new CatalogReader(); }
+    public Cursor createCursor() { return new CatalogCursor(); }
+}'''
+    assert found(tmp_path, 'java', {'Split.java': text}) == []
+
+
+def test_java_split_making_itself_is_not_a_kind(tmp_path):
+    """A method giving the factory class itself makes no kind of its own."""
+    text = '''
+interface Reader {}
+interface Copy {}
+interface ReaderFactory { Reader createReader(); }
+interface CopyFactory { Copy createCopy(); }
+class ShopReader implements Reader {}
+class CatalogReader implements Reader {}
+class Shop implements ReaderFactory, CopyFactory {
+    public Reader createReader() { return new ShopReader(); }
+    public Copy createCopy() { return new Shop(); }
+}
+class Catalog implements ReaderFactory, CopyFactory {
+    public Reader createReader() { return new CatalogReader(); }
+    public Copy createCopy() { return new Catalog(); }
+}'''
+    assert found(tmp_path, 'java', {'Split.java': text}) == []
 
 
 def test_java_split_one_shared_interface_only(tmp_path):
@@ -321,6 +376,48 @@ def test_cs_split_chain_result_does_not_depend_on_file_order(tmp_path):
     backward = found(tmp_path, 'cs', {'Chain.cs': reversed_text})
     assert len(forward) == 1 and len(backward) == 1
     assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
+
+
+def test_cs_split_making_only_an_iterator_over_itself_is_not_a_kind(tmp_path):
+    """A method giving an iterator over the factory itself makes no kind of its own."""
+    text = '''
+public interface IReader {}
+public interface ICursor : IEnumerator {}
+public interface IReaderFactory { IReader CreateReader(); }
+public interface ICursorFactory { ICursor CreateCursor(); }
+public class ShopReader : IReader {}
+public class ShopCursor : ICursor {}
+public class CatalogReader : IReader {}
+public class CatalogCursor : ICursor {}
+public class Shop : IReaderFactory, ICursorFactory {
+    public IReader CreateReader() { return new ShopReader(); }
+    public ICursor CreateCursor() { return new ShopCursor(); }
+}
+public class Catalog : IReaderFactory, ICursorFactory {
+    public IReader CreateReader() { return new CatalogReader(); }
+    public ICursor CreateCursor() { return new CatalogCursor(); }
+}'''
+    assert found(tmp_path, 'cs', {'Split.cs': text}) == []
+
+
+def test_cs_split_making_itself_is_not_a_kind(tmp_path):
+    """A method giving the factory class itself makes no kind of its own."""
+    text = '''
+public interface IReader {}
+public interface ICopy {}
+public interface IReaderFactory { IReader CreateReader(); }
+public interface ICopyFactory { ICopy CreateCopy(); }
+public class ShopReader : IReader {}
+public class CatalogReader : IReader {}
+public class Shop : IReaderFactory, ICopyFactory {
+    public IReader CreateReader() { return new ShopReader(); }
+    public ICopy CreateCopy() { return new Shop(); }
+}
+public class Catalog : IReaderFactory, ICopyFactory {
+    public IReader CreateReader() { return new CatalogReader(); }
+    public ICopy CreateCopy() { return new Catalog(); }
+}'''
+    assert found(tmp_path, 'cs', {'Split.cs': text}) == []
 
 
 def test_cs_split_one_shared_interface_only(tmp_path):

@@ -298,6 +298,60 @@ def test_split_chain_result_does_not_depend_on_file_order(tmp_path):
     assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
 
 
+def test_split_making_only_an_iterator_over_itself_is_not_a_kind(tmp_path):
+    """A method giving an iterator over the factory itself makes no kind of its own."""
+    text = '''<?php
+namespace App;
+interface Reader {}
+interface Cursor extends Iterator {}
+interface ReaderFactory {
+    public function createReader(): Reader;
+}
+interface CursorFactory {
+    public function createCursor(): Cursor;
+}
+class ShopReader implements Reader {}
+class ShopCursor implements Cursor {}
+class CatalogReader implements Reader {}
+class CatalogCursor implements Cursor {}
+class Shop implements ReaderFactory, CursorFactory {
+    public function createReader(): Reader { return new ShopReader(); }
+    public function createCursor(): Cursor { return new ShopCursor(); }
+}
+class Catalog implements ReaderFactory, CursorFactory {
+    public function createReader(): Reader { return new CatalogReader(); }
+    public function createCursor(): Cursor { return new CatalogCursor(); }
+}
+'''
+    assert found(tmp_path, {'split.php': text}) == []
+
+
+def test_split_making_itself_is_not_a_kind(tmp_path):
+    """A method giving the factory class itself makes no kind of its own."""
+    text = '''<?php
+namespace App;
+interface Reader {}
+interface Copy {}
+interface ReaderFactory {
+    public function createReader(): Reader;
+}
+interface CopyFactory {
+    public function createCopy(): Copy;
+}
+class ShopReader implements Reader {}
+class CatalogReader implements Reader {}
+class Shop implements ReaderFactory, CopyFactory {
+    public function createReader(): Reader { return new ShopReader(); }
+    public function createCopy(): Copy { return new Shop(); }
+}
+class Catalog implements ReaderFactory, CopyFactory {
+    public function createReader(): Reader { return new CatalogReader(); }
+    public function createCopy(): Copy { return new Catalog(); }
+}
+'''
+    assert found(tmp_path, {'split.php': text}) == []
+
+
 def test_two_methods_of_the_same_kind_are_not_abstract_factory(tmp_path):
     """Two or more different kinds of object: both methods give ProductA here."""
     text = '''<?php
