@@ -862,6 +862,30 @@ def class_kind(node, resolver, methods):
     return 'class', bases
 
 
+def active_record_facts(node, methods):
+    """Whether the class writes itself to storage, and whether its Meta makes it abstract."""
+    self_write = False
+    for fn in methods:
+        for sub in ast.walk(fn):
+            if not isinstance(sub, ast.Call) or not isinstance(sub.func, ast.Attribute):
+                continue
+            if isinstance(sub.func.value, ast.Name) and sub.func.value.id == 'self' \
+                    and sub.func.attr in ('save', 'delete', 'update', 'insert'):
+                self_write = True
+            if sub.args and isinstance(sub.args[0], ast.Name) and sub.args[0].id == 'self' \
+                    and sub.func.attr in ('add', 'save', 'insert', 'update', 'delete'):
+                self_write = True
+    abstract_meta = False
+    for stmt in node.body:
+        if isinstance(stmt, ast.ClassDef) and stmt.name == 'Meta':
+            for inner in stmt.body:
+                if isinstance(inner, ast.Assign) and any(
+                        isinstance(t, ast.Name) and t.id == 'abstract' for t in inner.targets) \
+                        and isinstance(inner.value, ast.Constant) and inner.value.value is True:
+                    abstract_meta = True
+    return {'self_write': self_write, 'abstract_meta': abstract_meta}
+
+
 def analyze_class(node, full_name, module, file, resolver, facts):
     methods = list(function_scope(node.body))
     kind, bases = class_kind(node, resolver, methods)
@@ -870,6 +894,7 @@ def analyze_class(node, full_name, module, file, resolver, facts):
         full_name, kind, file, node, bases, list(bases), ctor_types(init, resolver),
         node.end_lineno - node.lineno + 1,
     )
+    record['ar'] = active_record_facts(node, methods)
     for fn in methods:
         analyze_function(fn, record, fn.name, None, full_name, resolver, facts)
     # names used by the class, including its bases and decorators, not nested classes
