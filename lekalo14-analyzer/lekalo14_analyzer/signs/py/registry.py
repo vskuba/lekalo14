@@ -777,17 +777,6 @@ class Sign:
         candidate = base or item
         return candidate if candidate and self.object_type(candidate) else None
 
-    def field_candidates(self, field, reader, full, field_notes, resolver):
-        candidates = []
-        info = reader.class_fields.get(full, {}).get(field)
-        if info and info[2] and info[1]:
-            candidates.append(info[1])
-        for note in field_notes.get(field, []):
-            found = map_value_annotation(note, resolver)
-            if found:
-                candidates.append(found)
-        return candidates
-
     def value_ok(self, node, params, locals_map, method_nodes, method_annotation, field_candidates,
                  resolver, class_names, seen=frozenset(), declared=()):
         """What proves the kept thing an object: (True from a hand, the type names that vouch for it)."""

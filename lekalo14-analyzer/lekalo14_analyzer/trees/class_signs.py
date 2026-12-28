@@ -631,6 +631,10 @@ class ClassSigns:
             return full(one.fields[held])
         if node.type == 'identifier' and text(node) in kinds:
             return full(kinds[text(node)])
+        return self.type_of_field(node, one, kinds, hidden, full)
+
+    def type_of_field(self, node, one, kinds, hidden, full):
+        """The type of a field read through another object: `order.customer`."""
         obj, name = self.access(node)
         if obj is not None:
             base_name = self.receiver_type(obj, one, kinds, hidden, full)
@@ -653,12 +657,7 @@ class ClassSigns:
             return full(kinds[text(node)])
         if node.type == 'identifier' and declared and text(node) in declared:
             return full(declared[text(node)])
-        obj, name = self.access(node)
-        if obj is not None:
-            base_name = self.receiver_type(obj, one, kinds, hidden, full)
-            if base_name and base_name in self.fields and name in self.fields[base_name]:
-                return self.fields[base_name][name][0]
-        return None
+        return self.type_of_field(node, one, kinds, hidden, full)
 
     def kept_receiver(self, node, one, hidden, full):
         node = bare(node)
