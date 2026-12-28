@@ -971,7 +971,7 @@ function viewDesign(name, arg) {
   if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, file: "", bad: false, top: 0, left: 0, copies: false });
   const inside = partOf(d);
   const box = h("div");
-  box.append(h("div.head", {}, h("h1", {}, kind(iconOf(name)), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => named(x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
+  box.append(h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => named(x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
     source(d));
   const table = d.key.length > 0 && d.copies.length > 0, tab = table && who.copies ? "copies" : who.real && d.copies.length ? "real" : "tree";
   if (d.copies.length) box.append(tabBar([["tree", "tree", "Tree", now ? label(now) : null], ["real", "files", "Project Files", now ? label(now) : null], table && ["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length]].filter(Boolean), tab, id => { who.copies = id === "copies"; if (!who.copies) who.real = id === "real"; }));
