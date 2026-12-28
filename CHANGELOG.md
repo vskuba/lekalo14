@@ -13,8 +13,8 @@ A change that finds less is named first.
   when their common class lives in a library. Page Controller: a class with a route of Symfony, FOSRest or Laravel.
   Domain Model: the classes Doctrine keeps.
 - Every found pattern shows Now and Proposed. Proposed stays pressed and puts the proposed files beside the files of
-  today, on a light green field; the other columns slide to the right and wait there as thin bars. Pressed again it
-  takes the files away and the columns slide back. Both trees are drawn the same way. When the files
+  today, on a light green field; the other columns shrink into thin bars at the left. Pressed again it takes the
+  files away and the columns open again. Both trees are drawn the same way. When the files
   are where they belong, Proposed says so. A find without a circle of its own opens a page with its files.
 - A circle in green stripes always names the pattern it is a part of. When two finds held its functions, its box said
   "No pattern yet".

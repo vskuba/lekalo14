@@ -2358,7 +2358,7 @@ function analyzer(root, DT, options) {
     if (!proposed) return head(analyzerText.filesTree, note, buttons) + now;
     return `<div class="trees"><div>${head(analyzerText.filesNow)}${now}</div><div class="next">${head(analyzerText.filesProposed, note, buttons)}${proposed}</div></div>`;
   }
-  // the trees stand side by side and take the room of the columns beside them, those stand as thin bars at the right;
+  // the trees stand side by side and take the room of the columns beside them, those stand as thin bars at the left;
   // only on a narrow screen one tree stands under the other
   function layTrees() {
     const body = element("a").querySelector(".az-body");
@@ -2367,7 +2367,7 @@ function analyzer(root, DT, options) {
     body.classList.toggle("beside", body.clientWidth >= 900);
     if (body.scrollWidth > body.clientWidth + 1) body.classList.add("tight");
   }
-  // the columns travel to the right and become bars, the bars travel back and become columns
+  // the columns shrink to the left into bars, the bars open again into columns
   function slideColumns(change) {
     const parts = () => {
         const body = element("a").querySelector(".az-body");

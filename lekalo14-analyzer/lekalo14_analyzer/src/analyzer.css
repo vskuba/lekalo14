@@ -819,16 +819,16 @@ main:has(> .az) {
     min-width: 400px;
   }
 }
-/* both trees of a pattern side by side: the columns beside them become thin bars at the right */
+/* both trees of a pattern side by side: the columns beside them become thin bars at the left */
 .az .az-body.beside {
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-columns: 14px;
-  grid-auto-flow: column;
+  grid-template-columns: 14px minmax(0, 1fr);
   gap: 0 10px;
 }
+.az .az-body.beside:has(> section:nth-child(3)) {
+  grid-template-columns: 14px 14px minmax(0, 1fr);
+}
 .az .beside > section:last-child {
-  order: -1;
-  margin-right: 12px;
+  margin-left: 12px;
 }
 .az .beside .trees {
   display: grid;
