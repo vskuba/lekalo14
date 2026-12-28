@@ -204,3 +204,22 @@ def join_prototypes(copies, kept_calls, kept_clones, types):
         if ok:
             seen.add((cls, method))
             add(types.all[cls], 'prototype', cls + '::' + method, rel, line, [cls])
+
+
+def one_name_per_class(records):
+    """An active record is no domain model and no repository: its parts leave those groups."""
+    rows = {one for record in records for group in record.get('groups', ()) if group['kind'] == 'active_record'
+            for one in group['parts']}
+    if not rows:
+        return
+    for record in records:
+        if not record.get('groups'):
+            continue
+        kept = []
+        for group in record['groups']:
+            if group['kind'] in ('domain_model', 'repository'):
+                group['parts'] = sorted(set(group['parts']) - rows)
+                if len(group['parts']) < 3:
+                    continue
+            kept.append(group)
+        record['groups'] = kept

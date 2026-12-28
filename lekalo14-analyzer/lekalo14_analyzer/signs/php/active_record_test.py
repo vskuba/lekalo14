@@ -60,3 +60,9 @@ def test_embeddables_and_plain_classes_are_no_active_record(tmp_path):
     files = {f'src/{name}.php': f'<?php\nnamespace App;\nuse Doctrine\\ORM\\Mapping as ORM;\n#[ORM\\Embeddable]\nclass {name} {{ function sum($x) {{ return $x + 1; }} }}\n'
             for name in NAMES}
     assert found(tmp_path, files, 'active_record') == []
+
+
+def test_an_active_record_is_no_domain_model(tmp_path):
+    files = {f'src/{name}.php': f'<?php\nnamespace App;\nuse Doctrine\\ORM\\Mapping as ORM;\n#[ORM\\Entity]\nclass {name} {{ function sum($x) {{ return $x + 1; }} }}\n'
+            for name in NAMES}
+    assert found(tmp_path, files, 'domain_model') == []

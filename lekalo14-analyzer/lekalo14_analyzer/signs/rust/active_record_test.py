@@ -66,3 +66,18 @@ impl Item { fn close(&self) { self.save(); } }
 impl Shop { fn close(&self) { self.save(); } }
 '''
     assert seen(tmp_path, text) == set()
+
+
+def test_an_active_record_is_no_domain_model(tmp_path):
+    text = '''use diesel::prelude::*;
+#[derive(Queryable)]
+struct Bill { id: i32 }
+#[derive(Queryable)]
+struct Item { id: i32 }
+#[derive(Queryable)]
+struct Shop { id: i32 }
+impl Bill { fn close(&self) { self.save(); } }
+impl Item { fn close(&self) { self.save(); } }
+impl Shop { fn close(&self) { self.save(); } }
+'''
+    assert seen(tmp_path, text, 'domain_model') == set()

@@ -837,6 +837,35 @@ class PhpSigns
         foreach ($this->signs as $sign) {
             $sign->join($this, $records);
         }
+        $this->oneNamePerClass($records);
+    }
+
+    /** An active record is no domain model and no repository: its parts leave those groups. */
+    private function oneNamePerClass(array &$records): void
+    {
+        $rows = [];
+        foreach ($records as $one) {
+            foreach ($one['groups'] ?? [] as $group) {
+                if ($group['kind'] === 'active_record') {
+                    $rows = [...$rows, ...$group['parts']];
+                }
+            }
+        }
+        if (!$rows) {
+            return;
+        }
+        foreach ($records as &$one) {
+            foreach ($one['groups'] ?? [] as $i => $group) {
+                if ($group['kind'] === 'domain_model' || $group['kind'] === 'repository') {
+                    $one['groups'][$i]['parts'] = array_values(array_diff($group['parts'], $rows));
+                    if (count($one['groups'][$i]['parts']) < 3) {
+                        unset($one['groups'][$i]);
+                    }
+                }
+            }
+            $one['groups'] = array_values($one['groups'] ?? []);
+        }
+        unset($one);
     }
 
     /** Signs one class shows alone; join() then asks whether the class is of the type it wraps. */

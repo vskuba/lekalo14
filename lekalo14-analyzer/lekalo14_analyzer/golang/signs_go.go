@@ -202,6 +202,7 @@ func findSigns(s *scanner) {
 	for _, one := range goSigns {
 		one(sg)
 	}
+	oneNamePerClass()
 	sortGroups()
 }
 
@@ -2629,5 +2630,42 @@ func (sg *signFinder) stateFunctions() {
 			parts = append(parts, b.fullName)
 		}
 		addGroup(t.name, "state", t.name, t.from.rel, sg.s.line(t.spec.Pos()), parts)
+	}
+}
+
+
+// An active record is no domain model and no repository: its parts leave those groups.
+func oneNamePerClass() {
+	rows := map[string]bool{}
+	for _, groups := range groupsByRecord {
+		for _, g := range groups {
+			if g.Kind == "active_record" {
+				for _, part := range g.Parts {
+					rows[part] = true
+				}
+			}
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	for name, groups := range groupsByRecord {
+		kept := groups[:0]
+		for _, g := range groups {
+			if g.Kind == "domain_model" || g.Kind == "repository" {
+				parts := make([]string, 0, len(g.Parts))
+				for _, part := range g.Parts {
+					if !rows[part] {
+						parts = append(parts, part)
+					}
+				}
+				if len(parts) < 3 {
+					continue
+				}
+				g.Parts = parts
+			}
+			kept = append(kept, g)
+		}
+		groupsByRecord[name] = kept
 	}
 }

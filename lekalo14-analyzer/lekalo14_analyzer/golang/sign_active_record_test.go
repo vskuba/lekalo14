@@ -100,3 +100,28 @@ func (s *Shop) Close() error { return s.db.Save(s) }
 `
 	oneSign(t, map[string]string{"a.go": src}, "active_record", "gorm.Model", []string{"a.Bill", "a.Item", "a.Shop"})
 }
+
+func TestAnActiveRecordIsNoDomainModel(t *testing.T) {
+	src := `package a
+
+import "gorm.io/gorm"
+
+type Bill struct {
+	ID uint ` + "`gorm:\"primaryKey\"`" + `
+	db *gorm.DB
+}
+type Item struct {
+	ID uint ` + "`gorm:\"primaryKey\"`" + `
+	db *gorm.DB
+}
+type Shop struct {
+	ID uint ` + "`gorm:\"primaryKey\"`" + `
+	db *gorm.DB
+}
+func (b *Bill) Close() error { return b.db.Save(b).Error }
+func (i *Item) Close() error { return i.db.Save(i).Error }
+func (s *Shop) Close() error { return s.db.Save(s).Error }
+`
+	oneSign(t, map[string]string{"a.go": src}, "active_record", "gorm.Model", []string{"a.Bill", "a.Item", "a.Shop"})
+	noSign(t, map[string]string{"a.go": src}, "domain_model")
+}

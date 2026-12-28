@@ -48,3 +48,10 @@ def test_a_project_base_carries_the_library_save(tmp_path):
             "abstract class Owned extends Model {}\n"
             + ''.join(f"@Table({{ tableName: '{name}' }})\nexport class {name} extends Owned {{}}\n" for name in NAMES))
     assert found(tmp_path, {'src/models.ts': text}) == [('sequelize-typescript.Model', list(NAMES), 3)]
+
+
+def test_an_active_record_is_no_domain_model(tmp_path):
+    text = "import { Entity } from 'typeorm';\n" + ''.join(
+        f"@Entity()\nexport class {name} {{ close() {{ this.save(); }} }}\n" for name in NAMES)
+    assert found(tmp_path, {'src/models.ts': text}, 'active_record') == [('Entity', list(NAMES), 2)]
+    assert found(tmp_path, {'src/models.ts': text}, 'domain_model') == []

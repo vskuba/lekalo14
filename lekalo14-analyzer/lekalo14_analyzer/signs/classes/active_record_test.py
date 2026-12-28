@@ -51,3 +51,8 @@ public class Quiet { public void Close() { this.Save(); } }'''
 def test_dbset_items_that_write_themselves_are_an_active_record(tmp_path):
     assert found(tmp_path, 'cs', {'A.cs': CS_DBSET}) == [
         ('DbSet', ['Bill', 'Mail', 'Shop'], 'A.cs', 8)]
+
+
+def test_an_active_record_is_no_domain_model(tmp_path):
+    assert found(tmp_path, 'java', {'A.java': JAVA_ENTITY}, 'domain_model') == []
+    assert found(tmp_path, 'cs', {'A.cs': CS_DBSET}, 'domain_model') == []

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .nodes import base, given, text
-from ..sign_groups import Types, join_factory_methods, join_loops, join_one_class, join_prototypes, join_states
+from ..sign_groups import Types, join_factory_methods, join_loops, join_one_class, join_prototypes, join_states, one_name_per_class
 
 CALLS = {'method_invocation', 'invocation_expression'}
 CREATES = {'object_creation_expression', 'implicit_object_creation_expression'}
@@ -561,6 +561,7 @@ class ClassSigns:
         join_prototypes(self.copies, self.kept_calls, [], types)
         for sign in self.sign_list:
             sign.join(self, types, records)
+        one_name_per_class(records)
 
     def read(self, node, name, source, space, members, parents):
         """One class: its signs wait for join()."""

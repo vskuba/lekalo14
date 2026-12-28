@@ -9,7 +9,7 @@ import importlib
 import os
 import re
 
-from .sign_groups import Types, join_factory_methods, join_one_class, join_prototypes, join_states
+from .sign_groups import Types, join_factory_methods, join_one_class, join_prototypes, join_states, one_name_per_class
 
 
 def own_property(node):
@@ -1004,6 +1004,7 @@ class PythonSigns:
                 home.setdefault('groups', []).append({'kind': 'pipes_and_filters', 'name': name, 'file': rel, 'line': line, 'parts': sorted(parts)})
         for sign in self.signs:
             sign.join(records, types)
+        one_name_per_class(records)
         keep_more_exact(records)
 
 

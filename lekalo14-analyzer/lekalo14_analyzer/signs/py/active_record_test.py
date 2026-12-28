@@ -57,3 +57,12 @@ def test_a_project_base_carries_the_library_save(tmp_path):
             + '\n\n'.join(f'class {name}(Owned):\n    def close(self):\n        self.save()\n'
                            for name in ('Bill', 'Mail', 'Shop')) + '\n')
     assert groups_of(tmp_path, text) == [('django.db.models.Model', ['Bill', 'Mail', 'Shop'])]
+
+
+def test_an_active_record_is_no_repository(tmp_path):
+    text = 'from django.db import models\n\n\n' + '\n\n'.join(
+        f'class {name}Repository(models.Model):\n    def close(self):\n        self.save()\n'
+        for name in ('Bill', 'Mail', 'Shop')) + '\n'
+    assert groups_of(tmp_path, text, 'active_record') == [('django.db.models.Model',
+                                                           ['BillRepository', 'MailRepository', 'ShopRepository'])]
+    assert groups_of(tmp_path, text, 'repository') == []

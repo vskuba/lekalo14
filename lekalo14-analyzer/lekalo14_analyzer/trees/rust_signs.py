@@ -7,7 +7,7 @@ The answer is the same for every language: a record gets `groups`, each {kind, n
 import importlib, os, pkgutil, re
 
 from .nodes import base, text
-from ..sign_groups import Types, add
+from ..sign_groups import Types, add, one_name_per_class
 from ..signs import rust as rust_folder
 
 BOXES = {'Box', 'Arc', 'Rc'}
@@ -455,6 +455,7 @@ class RustSigns:
             for source in self.language.sources:
                 sign.read(self, source)
             sign.join(self, self.language.records)
+        one_name_per_class(list(self.language.records.values()))
 
     # ---- collecting ----
 
