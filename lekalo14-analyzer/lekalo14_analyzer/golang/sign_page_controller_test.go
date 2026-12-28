@@ -1,0 +1,90 @@
+package main
+
+import "testing"
+
+const pageHandlers = `
+func one(c any) {}
+func two(c any) {}
+func three(c any) {}
+`
+
+func pageSource(path, setup, verb string) string {
+	return "package a\n\nimport \"" + path + "\"\n\nfunc routes() {\n\t" + setup + "\n\t" + verb + "\n}\n" + pageHandlers
+}
+
+func TestThePageControllersOfEveryFramework(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{"gin", pageSource("github.com/gin-gonic/gin", "r := gin.New()", "r.GET(\"/one\", one)\n\tr.POST(\"/two\", two)\n\tr.DELETE(\"/three\", three)")},
+		{"echo", pageSource("github.com/labstack/echo/v4", "r := echo.New()", "r.GET(\"/one\", one)\n\tr.POST(\"/two\", two)\n\tr.DELETE(\"/three\", three)")},
+		{"chi", pageSource("github.com/go-chi/chi/v5", "r := chi.NewRouter()", "r.Get(\"/one\", one)\n\tr.Post(\"/two\", two)\n\tr.Delete(\"/three\", three)")},
+		{"fiber", pageSource("github.com/gofiber/fiber/v2", "r := fiber.New()", "r.Get(\"/one\", one)\n\tr.Post(\"/two\", two)\n\tr.Delete(\"/three\", three)")},
+		{"gorilla/mux", pageSource("github.com/gorilla/mux", "r := mux.NewRouter()", "r.HandleFunc(\"/one\", one).Methods(\"GET\")\n\tr.HandleFunc(\"/two\", two).Methods(\"POST\")\n\tr.HandleFunc(\"/three\", three).Methods(\"DELETE\")")},
+		{"net/http", `package a
+
+import "net/http"
+
+func routes() {
+	http.HandleFunc("/one", one)
+	http.Handle("/two", http.HandlerFunc(two))
+	http.HandleFunc("/three", three)
+}
+` + pageHandlers},
+	}
+	for _, one := range cases {
+		t.Run(one.name, func(t *testing.T) {
+			oneSign(t, map[string]string{"a.go": one.source}, "page_controller", one.name, []string{"a.one", "a.three", "a.two"})
+		})
+	}
+}
+
+func TestAPageControllerNeedsTheResolvedFrameworkAndThreeHandlers(t *testing.T) {
+	fake := `package a
+
+import "example.com/other/gin"
+
+func routes() {
+	r := gin.New()
+	r.GET("/one", one)
+	r.POST("/two", two)
+	r.DELETE("/three", three)
+}
+` + pageHandlers
+	noSign(t, map[string]string{"a.go": fake}, "page_controller")
+
+	two := `package a
+
+import "github.com/gin-gonic/gin"
+
+func routes() {
+	r := gin.New()
+	r.GET("/one", one)
+	r.POST("/two", two)
+}
+` + pageHandlers
+	noSign(t, map[string]string{"a.go": two}, "page_controller")
+
+	namesOnly := `package a
+
+import "github.com/gin-gonic/gin"
+
+func oneController(c *gin.Context) {}
+func twoController(c *gin.Context) {}
+func threeController(c *gin.Context) {}
+`
+	noSign(t, map[string]string{"a.go": namesOnly}, "page_controller")
+
+	notMade := `package a
+
+import "github.com/gin-gonic/gin"
+
+func routes() {
+	r.GET("/one", one)
+	r.POST("/two", two)
+	r.DELETE("/three", three)
+}
+` + pageHandlers
+	noSign(t, map[string]string{"a.go": notMade}, "page_controller")
+}
