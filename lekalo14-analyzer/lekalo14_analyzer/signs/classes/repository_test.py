@@ -28,6 +28,20 @@ def test_spring_data_repositories(tmp_path):
          ['PlanRepository', 'ShopRepository', 'UserRepository'], 'A.java', 3)]
 
 
+def test_mixed_spring_data_bases_are_one_family(tmp_path):
+    text = '''
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.Repository;
+public interface ShopRepository extends JpaRepository<Shop, Long> {}
+public interface UserRepository extends JpaRepository<User, Long> {}
+public interface PlanRepository extends Repository<Plan, Long> {}
+public class Shop {}
+public class User {}
+public class Plan {}'''
+    assert found(tmp_path, 'java', {'A.java': text}) == [
+        ('org.springframework.data', ['PlanRepository', 'ShopRepository', 'UserRepository'], 'A.java', 4)]
+
+
 def test_two_or_a_crud_repository_of_another_library(tmp_path):
     assert found(tmp_path / 'two', 'java', {'A.java': SPRING_DATA.replace(
         'public interface PlanRepository extends JpaRepository<Plan, Long> {}', '')}) == []

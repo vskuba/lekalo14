@@ -58,8 +58,12 @@ class RepositorySign:
             for parent in direct.get(name, ()):
                 if parent.rsplit('.', 1)[-1] in SPRING_DATA_SHORTS and in_roots(parent, SPRING_DATA_ROOTS):
                     spring_bases.add(parent)
-        for base in sorted(spring_bases):
-            emit(base, below(base))
+        if spring_bases:
+            # a family, not one base: JpaRepository and Repository of one project are one repository sign
+            parts = set()
+            for base in sorted(spring_bases):
+                parts.update(below(base))
+            emit(sorted(spring_bases)[0] if len(spring_bases) == 1 else 'org.springframework.data', parts)
         for base in sorted(children):
             if base in spring_bases or not is_named(base):
                 continue
