@@ -24,6 +24,9 @@ def short(name):
 
 def chain_of(record, by_name):
     """The full names of the bases of a type, through the bases of this project."""
+    by_short = {}
+    for name, rec in by_name.items():
+        by_short.setdefault(short(name), []).append(rec)
     out, seen, queue = [], set(), list(record.get('ext', []))
     while queue:
         one = queue.pop()
@@ -32,6 +35,9 @@ def chain_of(record, by_name):
         seen.add(one)
         out.append(one)
         base = by_name.get(one)
+        if base is None:
+            matches = by_short.get(short(one), [])
+            base = matches[0] if len(matches) == 1 else None
         if base:
             queue.extend(base.get('ext', []))
     return out
@@ -76,7 +82,7 @@ class Sources:
     def class_index(self, record):
         """The line index of the declaration of a type, in its own file, or None."""
         lines = self.lines(record['file'])
-        pattern = re.compile(r'^\s*(?:(?:public|private|protected|internal|abstract|sealed|partial|static|pub)\s+)*(?:class|struct|interface|trait)\s+'
+        pattern = re.compile(r'^\s*(?:(?:public|private|protected|internal|abstract|sealed|partial|static|pub|export|declare)\s+)*(?:class|struct|interface|trait)\s+'
                              + re.escape(short(record['name'])) + r'\b')
         for i, line in enumerate(lines):
             if pattern.search(line):
@@ -241,7 +247,7 @@ def find_php(records, src):
 # --------------------------------------------------------------------------- Python
 
 PY_SAVE_BASES = {'django.db.models.Model', 'django.contrib.gis.db.models.Model',
-                 'peewee.Model', 'tortoise.models.Model'}
+                 'peewee.Model', 'tortoise.models.Model', 'django_softdelete.models.SoftDeleteModel'}
 PY_ROW_BASES = PY_SAVE_BASES | {'sqlalchemy.orm.DeclarativeBase',
                                 'sqlalchemy.ext.declarative.declarative_base'}
 
@@ -292,7 +298,7 @@ def find_py(records, src):
 
 # --------------------------------------------------------------------------- JavaScript
 
-JS_SAVE_BASES = ('sequelize.Model', 'sequelize-typescript.SequelizeModel', 'typeorm.BaseEntity', 'objection.Model')
+JS_SAVE_BASES = ('sequelize.Model', 'sequelize-typescript.Model', 'sequelize-typescript.SequelizeModel', 'typeorm.BaseEntity', 'objection.Model')
 
 
 def js_save_base(chain):
@@ -312,13 +318,28 @@ def js_self_save(record, src):
     return None
 
 
+def js_module_base(record, by_name, src):
+    """A superclass brought through a re-export index: the ext names a module, not the base class.
+
+    The class declaration in the source names the superclass itself; only the known
+    library base short names count, and only when the ext resolves to a module."""
+    for one in record.get('ext', []):
+        target = by_name.get(one)
+        if target and target.get('kind') == 'module':
+            lines = src.lines(record['file'])
+            for line in lines:
+                if re.search(r'\bclass\s+' + re.escape(short(record['name'])) + r'\s+extends\s+(?:[\w.]*\.)?(SequelizeModel|Model|BaseEntity)\b', line):
+                    return 'sequelize-typescript.Model' if 'SequelizeModel' in line or 'Model' in line else 'typeorm.BaseEntity'
+    return None
+
+
 def find_js(records, src):
     by_name = {one['name']: one for one in records}
     found = []
     for record in records:
         if record.get('kind') != 'class':
             continue
-        base = js_save_base(chain_of(record, by_name))
+        base = js_save_base(chain_of(record, by_name)) or js_module_base(record, by_name, src)
         if base:
             above, below = src.before_class(record, lines_back=40), src.below_class(record)
             is_row = bool(re.search(r'@(Table|Entity)\b', above)
