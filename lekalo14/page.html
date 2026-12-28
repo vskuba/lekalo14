@@ -929,7 +929,7 @@ const who = { folded: new Set(), opened: new Set(), real: false, file: "", desig
 function copiesTable(d, now) {
   const wide = d.roles.length > 5, label = c => copyName(d, c), all = d.copies.map(c => { const st = copyStates(d, c); return { c, st, broken: st.some(isBad) }; }), bad = all.filter(x => x.broken).length;
   if (!bad) who.bad = false;
-  const mark = st => pip({ names: [""] }, st, true), go = c => { keep = scrollY; if (c !== now) inTree = true; location.hash = link("design", d.name, c === now ? "" : label(c)); };
+  const mark = st => pip({ names: [""] }, st, true), go = c => { keep = scrollY; if (c !== now) who.copies = false; location.hash = link("design", d.name, c === now ? "" : label(c)); };
   const grid = h("div.grid" + (wide ? ".wide" : ""), { tabindex: 0, onscroll: e => { if (e.target.isConnected) { who.top = e.target.scrollTop; who.left = e.target.scrollLeft; } } });
   /* the names of many roles lie flat on poles of different height: the left half looks left, the right half
      looks right, and the highest stand in the middle, so no pole crosses a name */
@@ -963,15 +963,15 @@ function knownAs(d) {
 function viewDesign(name, arg) {
   const d = DS[name]; if (!d) return missing(name);
   const label = c => copyName(d, c), now = arg ? d.copies.find(c => label(c) === arg) : null;
-  if (now && now !== who.now) inTree = true;
+  if (now && now !== who.now) who.copies = false;
   who.now = now;
-  if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, file: "", bad: false, top: 0, left: 0 });
+  if (who.design !== d.name) Object.assign(who, { design: d.name, role: null, file: "", bad: false, top: 0, left: 0, copies: false });
   const inside = partOf(d);
   const box = h("div");
   box.append(h("div.head", {}, h("h1", {}, kind("design"), nm(name), knownAs(d)), h("p", {}, d.description, inside.length ? [". Part of ", inside.map(x => named(x.name))] : ""), d.purpose ? h("p", {}, h("b", {}, d.kind), ": ", d.purpose) : ""),
     source(d));
-  const table = d.key.length > 0 && d.copies.length > 0, tab = table && !inTree ? "copies" : who.real && d.copies.length ? "real" : "tree";
-  if (d.copies.length) box.append(tabBar([table && ["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length], ["tree", "tree", "Tree", now ? label(now) : null], ["real", "files", "Project Files", now ? label(now) : null]].filter(Boolean), tab, id => { if (id === "copies") inTree = false; else { inTree = inTree || table; who.real = id === "real"; } }));
+  const table = d.key.length > 0 && d.copies.length > 0, tab = table && who.copies ? "copies" : who.real && d.copies.length ? "real" : "tree";
+  if (d.copies.length) box.append(tabBar([["tree", "tree", "Tree", now ? label(now) : null], ["real", "files", "Project Files", now ? label(now) : null], table && ["copies", "table", d.key.length === 1 ? plural(d.key[0]) : "Copies", d.copies.length]].filter(Boolean), tab, id => { who.copies = id === "copies"; if (!who.copies) who.real = id === "real"; }));
   box.append(h("div.pane", { role: "tabpanel" }, tab === "copies" ? copiesTable(d, now) : tab === "real" ? realView(d, now) : splitView(d, now, now && label(now))));
   const sec = h("section.sec");
   if (d.key.length && !d.copies.length) sec.append(h("p", {}, "No file exists yet, so nothing is demanded."));
@@ -993,7 +993,7 @@ const PLACE = new Map();
 [...D.designs].sort((a, b) => partOf(b).length - partOf(a).length).forEach(d => d.copies.forEach(c => d.roles.flatMap(deepNames).forEach(name => {
   const path = byName[name].files[0].replace(/\{([^{}]*)\}/g, (all, k) => c.values[k] ?? all); if (!PLACE.has(path)) PLACE.set(path, [d, c, name]); })));
 const ghostLink = (path, text) => { const at = PLACE.get(path); if (!at) return h("span.nm", {}, gaps(text)); const [d, c, role] = at;
-  return h("a.nm.lnk", { title: "Show its place in the design pattern", href: link("design", d.name, copyName(d, c)), onclick: () => { inTree = true; Object.assign(who, { design: d.name, role, reveal: true }); } }, gaps(text)); };
+  return h("a.nm.lnk", { title: "Show its place in the design pattern", href: link("design", d.name, copyName(d, c)), onclick: () => Object.assign(who, { design: d.name, role, reveal: true, copies: false, real: false }) }, gaps(text)); };
 /* why a mark stands at a file */
 const reason = (f, k) => k === "excused" ? `Exception: ${excused.get(f.path)}` : k === "errors" ? faulty.get(f.path)[4].replace("\n", ": ") : k === "cut" ? f.cut.map(([i, by]) => `${P[i].name} has except ${by}`).join("; ") + ". No other pattern asks anything of it" : COVER[k][0];
 const takesAny = ([i, at]) => !P[i].system && !P[i].lines.length && !P[i].validators.length && P[i].files[at].endsWith("**");
@@ -1092,7 +1092,7 @@ function viewErrors(_, arg) {
   const kinds = Object.keys(FAULT).filter(k => faults(k).length), out = h("div"); let on = kinds.includes(arg) ? arg : "";
   const group = (list, of, head, row, foot, what = "What the file is") => h("div.faults", {}, groupBy(list, of).sort((a, b) => b[1].length - a[1].length).map(([name, rows], _, all) => h("details", { open: all.length < 4 }, h("summary", {}, h("span.p", {}, head(name)), h("span.num.errors", {}, num(rows.length))), h("div.tbl.two", {}, cols("File", what), rows.map(row), foot?.(name)))));
   const copy = whose => { const [name, ...rest] = whose.split(" "), at = rest.join(" · "); return [kind("design"), name, at && [" ", h("span.gap", {}, at)]]; };
-  const goTree = whose => { const [name, ...rest] = whose.split(" "); return h("div", {}, h("a.lnk", { href: link("design", name, rest.join(" · ")), onclick: () => { inTree = true; } }, "Show in the tree"), h("span")); };
+  const goTree = whose => { const [name, ...rest] = whose.split(" "); return h("div", {}, h("a.lnk", { href: link("design", name, rest.join(" · ")), onclick: () => Object.assign(who, { copies: false, real: false }) }, "Show in the tree"), h("span")); };
   const body = { none: () => fileTree(faults("none").map(e => FILE.get(e[1])), false),
     line: () => group(faults("line"), e => e[3] + "\n" + e[4], k => { const [p, l] = k.split("\n"); return [kind("pattern"), p, " ", h("span.mono", {}, gaps(l))]; }, e => h("div", {}, h("a.nm.lnk", { href: link("pattern", e[3], e[1]) }, `${e[1]}:${e[2]}`), h("span", {}, e[4].split("\n")[1])), null, "What to do"),
     other: () => h("div.tbl.two", {}, cols("File", "What is wrong"), faults("other").map(e => h("div", {}, FILE.has(e[1]) ? h("a.nm.lnk", { href: fileLink(e[1]) }, `${e[1]}:${e[2]}`) : h("span.nm", {}, `${e[1]}:${e[2]}`), h("span", {}, e[4])))) };

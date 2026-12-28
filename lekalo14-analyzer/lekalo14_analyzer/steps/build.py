@@ -121,9 +121,9 @@ function viewAnalyzer() {
   return analyzed;
 }
 /* ---------- menu, theme, picture ---------- */''')
-# the third tab of a design pattern leads to its circle
-q('"Project Files", now ? label(now) : null]].filter(Boolean)','"Project Files", now ? label(now) : null], hasLogic(d.name) && ["details", "analyzer", "Details"]].filter(Boolean)')
-q('id => { if (id === "copies") inTree','id => { if (id === "details") return showDetails(d.name); if (id === "copies") inTree')
+# the third tab of a design pattern leads to its circle, before the table of the copies
+q('"Project Files", now ? label(now) : null], table &&','"Project Files", now ? label(now) : null], hasLogic(d.name) && ["details", "analyzer", "Details"], table &&')
+q('id => { who.copies =','id => { if (id === "details") return showDetails(d.name); who.copies =')
 # the name of a known pattern carries the same mark here as in the list of the analyzer
 q('title: "Search Google for this pattern" }, ','title: "Search Google for this pattern" }, kind("analyzer"), ')
 open(OUT,'w').write(t);print(len(t))
