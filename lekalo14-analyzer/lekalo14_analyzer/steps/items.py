@@ -49,7 +49,7 @@ def main(argv=None):
     with open(args.out, 'w', encoding='utf-8') as fh:
         json.dump(I, fh, ensure_ascii=False)
     print(len(I), sum(len(i['h']) for i in I), sum(len(i['code']) for i in I),
-          max(len(i['code']) for i in I))
+          max((len(i['code']) for i in I), default=0))
     return 0
 
 

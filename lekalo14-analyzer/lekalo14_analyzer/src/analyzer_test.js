@@ -117,12 +117,20 @@ test("a find is listed without a circle, and the choice file stands first", () =
   assert.ok(source.indexOf("add(sign[2], sign[3])", files) < source.indexOf("sign[6]", files), "the choice file stands before the parts");
 });
 
-test("a described sign is skipped by kind and by the same files", () => {
-  const at = (needle, from) => source.indexOf(needle, from);
-  const described = at("function isDescribedFind", 0);
-  assert.ok(at("DT.lk.g[j][3] !== sign[0]", described) > described, "the kind must match");
-  assert.ok(at("theirs.size == mine.size", described) > described, "the files must match as a set");
-  assert.ok(at("if (isDescribedFind(sign, files)) continue;", 0) > described, "collectFoundData skips it");
+test("a find inside a described design pattern of its kind is not new", () => {
+  const start = source.indexOf("  const kindWord ="),
+    text = source.slice(start, source.indexOf("  // the files of a named circle", start));
+  const run = (kind, files, lk = { g: [["config", "", -1, "Pipes and Filters", 2]], fs: ["a", "b", "c", "d"], fd: { 0: [["one", [0, 1, 2]], ["two", [3]]] } }) =>
+    new Function("DT", "kind", "files", `${text}\nreturn isDescribedFind([kind], files.map(path => ({ path })));`)({ lk }, kind, files);
+  assert.equal(run("pipes_and_filters", ["a", "b", "c"]), true, "the same files");
+  assert.equal(run("pipes_and_filters", ["a", "b"]), true, "the described one also holds its helpers");
+  assert.equal(run("observer", ["a", "b"]), false, "another pattern inside it is new");
+  assert.equal(run("pipes_and_filters", ["a", "x"]), false, "a file outside it");
+  assert.equal(run("pipes_and_filters", ["a", "d"]), false, "it goes across two copies");
+  assert.equal(run("pipes_and_filters", ["a"], null), false, "nothing is described");
+  const loop = source.indexOf("if (isDescribedFind(sign, files)) continue;");
+  assert.ok(loop > start, "collectFoundData skips the sign");
+  assert.ok(source.indexOf("if (isDescribedFind([q[1]], files)) continue;", loop) > loop, "and the circle");
 });
 
 test("the Found tab stands before the criteria tabs, with its panel", () => {

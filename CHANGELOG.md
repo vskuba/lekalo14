@@ -2,6 +2,13 @@
 
 A change that finds less is named first.
 
+## Next
+
+- The list Found names only what is new: a find whose files a described design pattern of the same kind already holds
+  is no longer in it. Another pattern inside a described one stays.
+- A project without a single function gets a plain sentence, on the page and in the terminal, instead of
+  `Traceback`; a step that stops tells the reason itself.
+
 ## 1.5.0
 
 - The analyzer names fewer circles by a likeness. Adapter, Builder, Template Method and Abstract Factory are now

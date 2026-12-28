@@ -88,7 +88,7 @@ def page_add(page, root, language=None):
         reader = _run(_reader_command(language, root, facts, folders))
         if reader.returncode:
             return [_stopped(language, 'reader', reader)]
-        stopped = _items_and_logic(language, root, facts, items, logic, adds)
+        stopped = _items_and_logic(language, root, facts, items, logic, adds, _read(reader, NAMES[language]))
         if stopped:
             return [stopped]
         staging = page.parent / (page.name + '.tmp-analyzer')
@@ -126,13 +126,15 @@ def _shell_path(path):
     return shlex.quote(str(path))
 
 
-def _items_and_logic(language, root, facts, items, logic, adds):
-    """Make the items and the logic; one line of what stopped, or None."""
+def _items_and_logic(language, root, facts, items, logic, adds, read):
+    """Make the items and the logic; one line of what stopped or that there is no logic yet, or None."""
     step = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.items',
                  '--root', str(root), '--facts', str(facts), '--out', str(items),
                  '--provider-rule', 'none', '--exclude', '', '--hide-strings'])
     if step.returncode:
         return _stopped(language, 'items', step)
+    if not any(one['h'] for one in json.loads(items.read_text(encoding='utf-8'))):
+        return f'no logic yet: the analyzer read {read} and found no function that does something'
     step = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.export',
                  '--root', str(root), '--facts', str(facts), '--items', str(items),
                  '--out', str(logic), '--provider-rule', 'none', '--exclude', '',
@@ -243,5 +245,7 @@ def _read(proc, name):
 
 def _stopped(language, stage, proc):
     """One line about what stopped in the `stage` of `language`."""
-    first = (proc.stderr or proc.stdout or '').strip().splitlines()
-    return f'the {language} {stage} stopped' + (f': {first[0]}' if first else '')
+    said = (proc.stderr or proc.stdout or '').strip().splitlines()
+    # Python tells the reason in the last line of a traceback, the other readers in their first one
+    reason = said[-1 if said[0].startswith('Traceback') else 0] if said else ''
+    return f'the {language} {stage} stopped' + (f': {reason}' if reason else '')

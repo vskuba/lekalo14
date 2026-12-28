@@ -1693,7 +1693,7 @@ function analyzer(root, DT, options) {
     let rows = null,
       words = null;
     if (DT.tp && q && q[6]) {
-      const kind = DT.lk.g.find(one => one[0] == q[5])[3].toLowerCase().replace(/\W+/g, "_");
+      const kind = kindWord(DT.lk.g.find(one => one[0] == q[5])[3]);
       words = DT.pw[kind];
       if (!words) return writtenRoles(q);
       readTypes();
@@ -1815,20 +1815,17 @@ function analyzer(root, DT, options) {
       f.role = roleMap.get(f.path) || (f.path == sign[2] && choice?.role ? words[choice.role] : "") || words.variant || "";
     return out;
   }
-  // .lekalo14 already describes this sign: same kind, same files. It is orange, not found.
+  // the kind of a described design pattern as the signs spell it: Pipes and Filters is pipes_and_filters
+  const kindWord = kind => kind.toLowerCase().replace(/\W+/g, "_");
+  // .lekalo14 already describes this sign: a design pattern of the same kind holds all its files in one copy
   function isDescribedFind(sign, files) {
-    if (!DT.lk?.g?.length) return false;
-    const mine = new Set(files.map(f => f.path));
-    for (let j = 0; j < DT.lk.g.length; j++) {
-      if (DT.lk.g[j][3] !== sign[0]) continue;
-      const theirs = new Set();
-      DT.cls.forEach((c, ci) => {
-        if (DT.lk.c[ci] == j) theirs.add(DT.files[c[1]]);
+    return (DT.lk?.g || []).some(([, , , kind], design) => {
+      if (kindWord(kind) !== sign[0]) return false;
+      return (DT.lk.fd?.[design] || []).some(([, list]) => {
+        const theirs = new Set(list.map(i => DT.lk.fs[i]));
+        return files.every(f => theirs.has(f.path));
       });
-      for (const copy of DT.lk.fd?.[j] || []) for (const idx of copy[1]) theirs.add(DT.lk.fs[idx]);
-      if (theirs.size == mine.size && [...mine].every(x => theirs.has(x))) return true;
-    }
-    return false;
+    });
   }
   // the files of a named circle, with the roles the Files list gives them
   function criteriaFiles(node, q) {
@@ -1906,6 +1903,8 @@ function analyzer(root, DT, options) {
     for (let n = model.methodTreeEnd; n < nodeCount; n++) {
       const q = patternOfNode(n);
       if (!q || q[0] != 1 || q[5]) continue;
+      const files = criteriaFiles(n, q);
+      if (isDescribedFind([q[1]], files)) continue;
       const methodPositions = new Set(actionsIn(n).map(a => model.actions[a][0]));
       circles.push({
         kind: q[1],
@@ -1914,7 +1913,7 @@ function analyzer(root, DT, options) {
         weight: weight[n],
         node: n,
         largestNode: n,
-        files: criteriaFiles(n, q),
+        files,
         methodPositions,
       });
     }

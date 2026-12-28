@@ -3,8 +3,11 @@ import json
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
-from lekalo14_analyzer.page import _add_ons, _detect_language, _folders, _full_command, page_add
+import pytest
+
+from lekalo14_analyzer.page import _add_ons, _detect_language, _folders, _full_command, _stopped, page_add
 
 
 def test_detect_language_takes_the_most_common_code_language():
@@ -83,3 +86,22 @@ def test_php_without_its_parser_leaves_the_plain_map_and_says_what_to_install(tm
     lines = page_add(plain_map, tmp_path)
     assert len(lines) == 1 and 'nikic/php-parser' in lines[0]
     assert plain_map.read_bytes() == before
+
+
+@pytest.mark.parametrize('code', ['x = 1\n', '', 'def later():\n    pass\n', 'class Empty:\n    pass\n'])
+def test_a_project_without_logic_keeps_the_plain_map_and_says_so(tmp_path, plain_map, code):
+    """The first files of a new project hold no function yet: a plain sentence, not a traceback."""
+    (tmp_path / 'proj').mkdir()
+    (tmp_path / 'proj/settings.py').write_text(code, encoding='utf-8')
+    before = plain_map.read_bytes()
+    assert page_add(plain_map, tmp_path / 'proj') == [
+        'no logic yet: the analyzer read 1 Python file and found no function that does something']
+    assert plain_map.read_bytes() == before
+
+
+def test_the_reason_of_a_stop_is_the_last_line_of_a_traceback():
+    """A person reads the error itself, not the word Traceback."""
+    said = 'Traceback (most recent call last):\n  File "a.py", line 1\nValueError: a bad number\n'
+    assert _stopped('py', 'items', SimpleNamespace(stderr=said, stdout='')) == 'the py items stopped: ValueError: a bad number'
+    assert _stopped('go', 'reader', SimpleNamespace(stderr='go: no space left\nexit status 1', stdout='')) == 'the go reader stopped: go: no space left'
+    assert _stopped('py', 'logic', SimpleNamespace(stderr='', stdout='')) == 'the py logic stopped'
