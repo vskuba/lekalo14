@@ -267,6 +267,9 @@ func pageHandler(sg *signFinder, e ast.Expr, from *source, localTypes map[string
 					if fi := sg.funcsByDir[dir+"\x00"+x.Sel.Name]; fi != nil {
 						return fi.name
 					}
+				} else if localTypes[id.Name] == nil {
+					// a handler of a library (net/http/pprof) is no logic of this project
+					return ""
 				}
 			}
 			if t := localTypes[id.Name]; t != nil {

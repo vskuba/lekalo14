@@ -88,3 +88,19 @@ func routes() {
 ` + pageHandlers
 	noSign(t, map[string]string{"a.go": notMade}, "page_controller")
 }
+
+func TestTheHandlersOfALibraryAreNoPageControllers(t *testing.T) {
+	noSign(t, map[string]string{"a.go": `package a
+
+import (
+	"net/http"
+	"net/http/pprof"
+)
+
+func routes() {
+	http.HandleFunc("/index", pprof.Index)
+	http.HandleFunc("/profile", pprof.Profile)
+	http.HandleFunc("/trace", pprof.Trace)
+}
+`}, "page_controller")
+}

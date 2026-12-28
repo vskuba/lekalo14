@@ -39,7 +39,8 @@ def handler_name(signs, node, source):
         return ''
     word = text(node).replace('::', '.')
     full = signs.resolve_fn(word, source, source.space)
-    return full or word.split('.')[-1]
+    # an unknown name keeps its path: two handlers called delete are two handlers
+    return full or word
 
 
 def axum_router(signs, node, source, variables):
