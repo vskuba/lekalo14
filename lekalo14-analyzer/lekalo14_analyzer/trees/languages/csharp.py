@@ -1,4 +1,6 @@
 """C# and .NET."""
+import os
+
 import tree_sitter_c_sharp
 
 from ..classes import ClassLanguage
@@ -71,3 +73,36 @@ class CSharp(ClassLanguage):
 
     def grammar(self):
         return tree_sitter_c_sharp.language()
+
+    def folder(self, folder, files):
+        """Test projects and folders ending with Tests hold no logic of the project."""
+        rel = os.path.relpath(folder, self.root).replace(os.sep, '/')
+        if rel != '.' and (os.path.basename(folder).endswith('Tests') or os.path.basename(folder) == 'Migrations'):
+            self.test_folders.add(rel)
+        for name in files:
+            if name.endswith('.csproj'):
+                try:
+                    with open(os.path.join(folder, name), encoding='utf8') as f:
+                        if 'Microsoft.NET.Test.Sdk' in f.read():
+                            self.test_folders.add(rel)
+                except OSError:
+                    pass
+
+    def file(self, rel):
+        if not getattr(self, '_force', False):
+            parts = rel.split('/')[:-1]
+            if any('/'.join(parts[:i + 1]) in self.test_folders for i in range(len(parts))):
+                self.held.append(rel)
+                return
+        super().file(rel)
+
+    def read(self, dirs):
+        self.test_folders, self.held, self._force = set(), [], False
+        super().read(dirs)
+        if not self.sources and self.held:
+            # a project that holds nothing but tests is still read whole
+            self._force = True
+            for rel in self.held:
+                self.file(rel)
+            self._force = False
+        return self

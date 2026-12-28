@@ -281,3 +281,34 @@ def test_csharp_a_copy_method_asked_from_a_kept_object_is_prototype(tmp_path):
     assert not groups(tmp_path, 'cs', '''class Value : ICloneable { private int _x;
         public Value WithX(int x) { var copy = (Value)MemberwiseClone(); copy._x = x; return copy; } }
         class Registry { private readonly Value _kept; public Registry(Value kept) { _kept = kept; } public Value Make() { return _kept.WithX(2); } }''')
+
+
+def test_java_src_test_is_not_logic_but_a_project_of_only_tests_is_read(tmp_path):
+    at, bad = scanned(tmp_path, 'java', {
+        'src/main/java/Shop.java': 'public class Shop {}',
+        'src/test/java/ShopTest.java': 'public class ShopTest {}',
+    })
+    assert not bad and set(at) == {'Shop'}
+    only, bad = scanned(tmp_path / 'only', 'java', {'src/test/java/ShopTest.java': 'public class ShopTest {}'})
+    assert not bad and set(only) == {'ShopTest'}
+
+
+def test_csharp_tests_folders_and_test_sdk_projects_are_not_logic(tmp_path):
+    at, bad = scanned(tmp_path, 'cs', {
+        'Shop/Shop.cs': 'public class Shop {}',
+        'Shop.Tests/ShopTest.cs': 'public class ShopTest {}',
+        'Shop.UnitTests/ShopUnitTest.cs': 'public class ShopUnitTest {}',
+        'ShopTests/ShopTests.cs': 'public class ShopTests {}',
+        'Shop.Specs/Shop.specs.csproj': '<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>',
+        'Shop.Specs/ShopSpec.cs': 'public class ShopSpec {}',
+        'Shop.Specs/Nested/DeepSpec.cs': 'public class DeepSpec {}',
+    })
+    assert not bad and set(at) == {'Shop'}
+
+
+def test_csharp_a_project_of_only_tests_is_read_whole(tmp_path):
+    at, bad = scanned(tmp_path, 'cs', {
+        'Shop.Tests/ShopTest.cs': 'public class ShopTest {}',
+        'Shop.Tests/Shop.Tests.csproj': '<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>',
+    })
+    assert not bad and set(at) == {'ShopTest'}

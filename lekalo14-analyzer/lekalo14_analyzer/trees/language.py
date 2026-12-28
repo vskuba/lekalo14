@@ -33,6 +33,7 @@ class Language(abc.ABC):
         self.root = root
         self.parser = tree_sitter.Parser(tree_sitter.Language(self.grammar()))
         self.sources, self.records, self.bad, self.files = [], {}, [], 0
+        self.include_test_folders = False  # a project that holds nothing but tests is still read whole
         self.types = {}  # full name -> the record that declares it
         self.kinds = {}
         self.spaces = set()
@@ -64,7 +65,8 @@ class Language(abc.ABC):
         seen = set()
         for one in dirs:
             for folder, inner, files in os.walk(os.path.join(self.root, one)):
-                inner[:] = sorted(d for d in inner if not d.startswith('.') and (d.lower() not in SKIP or d in self.folders))
+                inner[:] = sorted(d for d in inner if not d.startswith('.') and (d.lower() not in SKIP or d in self.folders
+                                  or self.include_test_folders and d.lower() == 'test'))
                 self.folder(folder, files)
                 for name in sorted(files):
                     rel = os.path.relpath(os.path.join(folder, name), self.root).replace(os.sep, '/')

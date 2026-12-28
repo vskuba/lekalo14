@@ -65,3 +65,16 @@ class Java(ClassLanguage):
 
     def grammar(self):
         return tree_sitter_java.language()
+
+    def read(self, dirs):
+        super().read(dirs)
+        if not self.sources and not self.include_test_folders:
+            # a project that holds nothing but tests is still read whole
+            self.include_test_folders = True
+            super().read(dirs)
+        return self
+
+    def file(self, rel):
+        if '/db/migration/' in rel or rel.startswith('db/migration/'):
+            return  # the steps that once changed a database
+        super().file(rel)
