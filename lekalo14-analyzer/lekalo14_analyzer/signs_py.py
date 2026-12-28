@@ -468,6 +468,114 @@ def load_signs():
     return found
 
 
+def method_returns_stored_copy(method):
+    """Whether the method name says it hands out a stored copy rather than a prototype."""
+    return method.name == '__init__' or method.name in ('snapshot', 'save', 'memento')
+
+
+def signature_is_plain(method):
+    """Whether a method takes optional parameters only with defaults, none required after the first."""
+    positional = method.args.posonlyargs + method.args.args
+    first_default = len(positional) - len(method.args.defaults)
+    return not (any(index < first_default for index in range(1, len(positional)))
+                or any(one is None for one in method.args.kw_defaults))
+
+
+def own_attribute(node):
+    """Whether an expression reads or writes an own field of self."""
+    return any(isinstance(one, ast.Attribute) and own_property(one) is not None for one in ast.walk(node))
+
+
+def copy_target(func, class_name, resolved):
+    """The class a call copies from, when it is self, type(self), self.__class__ or the class name."""
+    if (isinstance(func, ast.Call) and isinstance(func.func, ast.Name) and func.func.id == 'type'
+            and func.args and isinstance(func.args[0], ast.Name) and func.args[0].id == 'self'):
+        return class_name
+    if (isinstance(func, ast.Attribute) and func.attr == '__class__'
+            and isinstance(func.value, ast.Name) and func.value.id == 'self'):
+        return class_name
+    if isinstance(func, (ast.Name, ast.Attribute)) and resolved == class_name:
+        return class_name
+    return None
+
+
+def uses_own_value(value):
+    """Whether an argument is self or reads an own field of self."""
+    return (isinstance(value, ast.Name) and value.id == 'self') or own_attribute(value)
+
+
+def copy_call_uses_own(node):
+    """Whether a copy call hands self or an own field to the constructor."""
+    return any(uses_own_value(arg) for arg in node.args) or any(own_attribute(kw.value) for kw in node.keywords)
+
+
+def is_copy_call(node, class_name, resolver):
+    """Whether a call makes a copy of self or of the class with an own field or self in its arguments."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    resolved = resolver.resolve_dotted(func) if isinstance(func, (ast.Name, ast.Attribute)) else None
+    if (resolved in ('copy.copy', 'copy.deepcopy') and node.args
+            and isinstance(node.args[0], ast.Name) and node.args[0].id == 'self'):
+        return True
+    if copy_target(func, class_name, resolved) is None:
+        return False
+    return copy_call_uses_own(node)
+
+
+def root_name(target):
+    """The root name a target reads or writes through attributes and subscripts."""
+    root = target
+    while isinstance(root, (ast.Attribute, ast.Subscript)):
+        root = root.value
+    return root.id if isinstance(root, ast.Name) else None
+
+
+def scan_copy_assign(one, copied, mutated, class_name, resolver):
+    """Scan assignments for copied locals and changes made through them."""
+    for target in one.targets:
+        if isinstance(target, ast.Name):
+            if is_copy_call(one.value, class_name, resolver):
+                copied.add(target.id)
+            else:
+                copied.discard(target.id)
+        else:
+            name = root_name(target)
+            if name in copied:
+                mutated.add(name)
+
+
+def scan_copy_mutation(one, copied, mutated):
+    """Scan an augmented or annotated assignment for a change made through a copied local."""
+    name = root_name(one.target)
+    if name in copied:
+        mutated.add(name)
+
+
+def copied_and_mutated(method, class_name, resolver):
+    """The locals holding a copy of self and the copied locals the method changes."""
+    copied = set()
+    mutated = set()
+    for node in ast.walk(method):
+        if isinstance(node, ast.Assign):
+            scan_copy_assign(node, copied, mutated, class_name, resolver)
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+            scan_copy_mutation(node, copied, mutated)
+    return copied, mutated
+
+
+def returns_copy(method, class_name, resolver, copied, mutated):
+    """Whether the method returns a copy of self or an unchanged copied local."""
+    for node in ast.walk(method):
+        if not (isinstance(node, ast.Return) and node.value is not None):
+            continue
+        if is_copy_call(node.value, class_name, resolver):
+            return True
+        if isinstance(node.value, ast.Name) and node.value.id in copied and node.value.id not in mutated:
+            return True
+    return False
+
+
 class PythonSigns:
     """Strategy: a table of functions or classes, one is taken by key and called.
 
@@ -809,72 +917,11 @@ class PythonSigns:
 
     def read_copy_method(self, method, class_name, rel, resolver, fields, params):
         """A method that returns a copy of self, unless it builds a new value by changing the copy."""
-        if method.name == '__init__' or method.name in ('snapshot', 'save', 'memento'):
-            return  # a copy handed out for later restoring is a memento, not a prototype
-        positional = method.args.posonlyargs + method.args.args
-        first_default = len(positional) - len(method.args.defaults)
-        if any(index < first_default for index in range(1, len(positional))) or any(one is None for one in method.args.kw_defaults):
+        if method_returns_stored_copy(method) or not signature_is_plain(method):
             return
-
-        def copy_call(node):
-            if not isinstance(node, ast.Call):
-                return False
-            func = node.func
-            resolved = resolver.resolve_dotted(func) if isinstance(func, (ast.Name, ast.Attribute)) else None
-            if resolved in ('copy.copy', 'copy.deepcopy') and node.args and isinstance(node.args[0], ast.Name) and node.args[0].id == 'self':
-                return True
-            target = None
-            if (isinstance(func, ast.Call) and isinstance(func.func, ast.Name) and func.func.id == 'type'
-                    and func.args and isinstance(func.args[0], ast.Name) and func.args[0].id == 'self'):
-                target = class_name
-            elif (isinstance(func, ast.Attribute) and func.attr == '__class__'
-                  and isinstance(func.value, ast.Name) and func.value.id == 'self'):
-                target = class_name
-            elif isinstance(func, (ast.Name, ast.Attribute)) and resolved == class_name:
-                target = class_name
-            if target is None:
-                return False
-            own = False
-            for arg in node.args:
-                if isinstance(arg, ast.Name) and arg.id == 'self':
-                    own = True
-                if any(isinstance(one, ast.Attribute) and own_property(one) is not None for one in ast.walk(arg)):
-                    own = True
-            for kw in node.keywords:
-                if any(isinstance(one, ast.Attribute) and own_property(one) is not None for one in ast.walk(kw.value)):
-                    own = True
-            return own
-
-        copied = set()
-        mutated = set()
-        for node in ast.walk(method):
-            if isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        if copy_call(node.value):
-                            copied.add(target.id)
-                        else:
-                            copied.discard(target.id)
-                    else:
-                        root = target
-                        while isinstance(root, (ast.Attribute, ast.Subscript)):
-                            root = root.value
-                        if isinstance(root, ast.Name) and root.id in copied:
-                            mutated.add(root.id)
-            elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
-                root = node.target
-                while isinstance(root, (ast.Attribute, ast.Subscript)):
-                    root = root.value
-                if isinstance(root, ast.Name) and root.id in copied:
-                    mutated.add(root.id)
-        for node in ast.walk(method):
-            if isinstance(node, ast.Return) and node.value is not None:
-                if copy_call(node.value):
-                    self.copies.append((class_name, method.name, rel, method.lineno))
-                    return
-                if isinstance(node.value, ast.Name) and node.value.id in copied and node.value.id not in mutated:
-                    self.copies.append((class_name, method.name, rel, method.lineno))
-                    return
+        copied, mutated = copied_and_mutated(method, class_name, resolver)
+        if returns_copy(method, class_name, resolver, copied, mutated):
+            self.copies.append((class_name, method.name, rel, method.lineno))
 
     def read_state_prototype(self, node, class_name, rel, resolver, registries):
         """State: calls on a state field, and the places that put another state into it."""
