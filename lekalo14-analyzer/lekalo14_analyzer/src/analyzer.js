@@ -2358,16 +2358,40 @@ function analyzer(root, DT, options) {
     if (!proposed) return head(analyzerText.filesTree, note, buttons) + now;
     return `<div class="trees"><div>${head(analyzerText.filesNow)}${now}</div><div class="next">${head(analyzerText.filesProposed, note, buttons)}${proposed}</div></div>`;
   }
-  // the trees stand side by side: beside the box of the pattern, else over the whole width above it;
-  // only on a narrow screen one stands under the other
+  // the trees stand side by side and take the room of the columns beside them, those stand as thin bars at the right;
+  // only on a narrow screen one tree stands under the other
   function layTrees() {
     const body = element("a").querySelector(".az-body");
     if (!body || !body.querySelector(".trees")) return;
-    const leaves = () => body.scrollWidth > body.clientWidth + 1;
-    body.classList.remove("wide");
-    body.classList.add("beside");
-    if (leaves()) body.classList.add("wide");
-    if (body.clientWidth < 900 || leaves()) body.classList.remove("beside", "wide");
+    body.classList.remove("tight");
+    body.classList.toggle("beside", body.clientWidth >= 900);
+    if (body.scrollWidth > body.clientWidth + 1) body.classList.add("tight");
+  }
+  // the columns travel to the right and become bars, the bars travel back and become columns
+  function slideColumns(change) {
+    const parts = () => {
+        const body = element("a").querySelector(".az-body");
+        return { body, bars: body.classList.contains("beside"), sections: [...body.children] };
+      },
+      before = parts(),
+      places = before.sections.map(section => section.getBoundingClientRect());
+    change();
+    const after = parts();
+    if (before.bars == after.bars || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    after.body.classList.add("sliding");
+    const timing = { duration: 420, easing: "cubic-bezier(.4, 0, .2, 1)" },
+      moves = after.sections.map((section, i) => {
+        const was = places[i],
+          is = section.getBoundingClientRect();
+        if (i == after.sections.length - 1)
+          return section.animate(after.bars ? { clipPath: [`inset(-10px -10px -10px ${Math.max(0, was.left - is.left)}px)`, "inset(-10px)"] } : { opacity: [0, 1] }, timing);
+        section.classList.add("bar");
+        return section.animate({ width: [`${was.width}px`, `${is.width}px`], transform: [`translateX(${was.left - is.left}px)`, "none"] }, timing);
+      });
+    Promise.allSettled(moves.map(move => move.finished)).then(() => {
+      after.body.classList.remove("sliding");
+      for (const section of after.sections) section.classList.remove("bar");
+    });
   }
   // a pattern whose only role is its own name, such as Page Controller
   function onePart(kind) {
@@ -2415,8 +2439,7 @@ function analyzer(root, DT, options) {
     const files = e.target.closest("[data-proposed]");
     if (files) {
       showProposed = !!files.dataset.proposed && !showProposed;
-      if (shownFind) showFind(shownFind);
-      else showPanel();
+      slideColumns(() => (shownFind ? showFind(shownFind) : showPanel()));
       element("a").querySelector(`[data-proposed="${files.dataset.proposed}"]`).focus({ preventScroll: true });
       return;
     }
