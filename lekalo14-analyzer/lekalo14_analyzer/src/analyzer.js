@@ -173,6 +173,21 @@ const analyzerText = {
     },
   },
   repeatedNoPattern: "Repeated, no pattern",
+  shareOf: (percent, part, whole, project) =>
+    `${percent} % of ${project ? "the project" : "this circle"}: ${part} of ${whole} actions. It is the size, not how sure the find is.`,
+  partsShare: (kind, here, all) =>
+    here ? `${here} of ${all} parts of the ${kind} pattern are here` : `Here is the place that uses the ${all} parts of the ${kind} pattern`,
+  pieceShare: kind => `A piece of one function of the ${kind} pattern is here`,
+  noneHere: "Nothing of this colour here.",
+  exactSign: "Exact sign: ",
+  byLikeness: "By likeness: ",
+  statusHints: {
+    3: "Code of the design patterns described in .lekalo14.",
+    4: "Code of the files your patterns describe, no design pattern holds it.",
+    0: "Functions of the patterns the analyzer found, none of them is described yet.",
+    1: "Alike logic in several places, without a common interface or base class.",
+    2: "Code that belongs to no pattern and repeats nowhere.",
+  },
   outsidePatterns: "Outside patterns",
   actionsInOrder: "Actions in their order",
   line: "line",
@@ -310,6 +325,8 @@ function analyzer(root, DT, options) {
 </canvas>
 <aside id="a">
 </aside>
+<div id="hint" role="tooltip" hidden>
+</div>
 <div id="wait" hidden role="status" aria-label="${analyzerText.counting}">
 <i>
 </i>
@@ -1322,8 +1339,9 @@ function analyzer(root, DT, options) {
     }
     return s.sort((a, b) => weight[b] - weight[a]);
   }
+  const hintLimit = 3; // finds told in one hint
   const statusBar = q =>
-      `<div class="zbar">${statusOrder.map(i => (statusCounts[i][q] ? `<i${i == 0 && isPart(q) ? ' class="part"' : ""} style="flex:${statusCounts[i][q]};--c:${statusCss[i]}"></i>` : "")).join("")}</div><div class="zkey">${legendHtml(q)}</div>`,
+      `<div class="zbar">${statusOrder.map(i => (statusCounts[i][q] ? `<i data-hint="${i}" data-of="${q}"${i == 0 && isPart(q) ? ' class="part"' : ""} style="flex:${statusCounts[i][q]};--c:${statusCss[i]}"></i>` : "")).join("")}</div><div class="zkey">${legendHtml(q)}</div>`,
     legendHtml = q =>
       [
         [3, analyzerText.described],
@@ -1333,7 +1351,7 @@ function analyzer(root, DT, options) {
         [2, analyzerText.outsidePatterns],
       ]
         .filter(([i]) => i < 3 || DT.lk)
-        .map(([i, t]) => `<span style="--c:${statusCss[i]}">${t} ${Math.round((100 * statusCounts[i][q]) / weight[q])} %</span>`)
+        .map(([i, t]) => `<span data-hint="${i}" data-of="${q}" style="--c:${statusCss[i]}">${t} ${Math.round((100 * statusCounts[i][q]) / weight[q])} %</span>`)
         .join("") +
       // the whole project and a circle in stripes tell what the stripes mean
       (statusCounts[0][q] && (q == nodeCount - 1 || isPart(q)) ? `<span class="part" style="--c:${statusCss[0]}">${analyzerText.partInStripes}</span>` : "");
@@ -1987,6 +2005,40 @@ function analyzer(root, DT, options) {
     pointed = circlesOfFinds(finds);
     requestDraw();
   }
+  // what one colour of a bar means here: its size, and for green every pattern with the sign that proved it
+  function hintHtml(status, node) {
+    const part = statusCounts[status][node];
+    if (!part) return `<p>${analyzerText.noneHere}</p>`;
+    const finds = status ? [] : findsOfCircle(node).map(i => foundFlat[i]),
+      proof = entry => {
+        const sign = entry.sign && DT.pj.signs.find(x => x.kind == entry.kind);
+        return sign ? analyzerText.exactSign + sign.say : analyzerText.byLikeness + entry.description;
+      },
+      title = entry => {
+        const kind = patternName(entry.kind);
+        if (!entry.partsAt?.size) return kind;
+        return isPiece(node) ? analyzerText.pieceShare(kind) : analyzerText.partsShare(kind, partsHere(entry, actionsIn(node)), entry.sign[4]);
+      };
+    return `${finds.length ? "" : `<p>${analyzerText.statusHints[status]}</p>`}${finds
+      .slice(0, hintLimit)
+      .map(x => `<p><b>${title(x)}: ${escapeHtml(x.name)}</b><br>${escapeHtml(proof(x))}.</p>`)
+      .join("")}${finds.length > hintLimit ? `<p>${formatNumber(finds.length - hintLimit)} ${analyzerText.more}</p>` : ""}<p class="mid">${analyzerText.shareOf(Math.round((100 * part) / weight[node]), formatNumber(part), formatNumber(weight[node]), node == nodeCount - 1)}</p>`;
+  }
+  function pointAtHint(target) {
+    const hint = element("hint"),
+      at = target && target.closest("[data-hint]");
+    hint.hidden = !at;
+    if (!at) return;
+    hint.innerHTML = hintHtml(+at.dataset.hint, +at.dataset.of);
+    const place = at.getBoundingClientRect(),
+      size = hint.getBoundingClientRect(),
+      below = place.bottom + 8;
+    hint.style.left = Math.max(8, Math.min(place.left, innerWidth - size.width - 8)) + "px";
+    hint.style.top = (below + size.height > innerHeight ? Math.max(8, place.top - size.height - 8) : below) + "px";
+  }
+  root.addEventListener("pointerover", e => pointAtHint(e.target));
+  root.addEventListener("pointerleave", () => pointAtHint(null));
+  root.addEventListener("scroll", () => pointAtHint(null), true);
   // the finds with a function in this circle, by their place in the list
   function findsOfCircle(node) {
     if (node < 0) return [];
@@ -2017,6 +2069,22 @@ function analyzer(root, DT, options) {
   element("found").addEventListener("focusout", () => pointAtFinds(null));
   // A circle without a name of its own that lies in the methods of one find: that find and
   // the number of different parts here. A method that carries all parts proves no choice.
+  // a circle smaller than one function holds no part of its own
+  function isPiece(n) {
+    return n < model.methodTreeEnd && weight[n] < model.methodWeights[model.actions[actionsIn(n)[0]][0]];
+  }
+  // how many parts of a find these actions hold; a function that holds them all is the place that uses them,
+  // unless no function of the find holds a part of its own
+  function partsHere(entry, actions) {
+    const isOwn = parts => parts.length < entry.sign[4] || parts.length == 1,
+      divided = [...entry.partsAt.values()].some(isOwn),
+      here = new Set();
+    for (const a of actions) {
+      const parts = entry.partsAt.get(model.actions[a][0]);
+      if (parts && (!divided || isOwn(parts))) for (const part of parts) here.add(part);
+    }
+    return here.size;
+  }
   function partOfFind(n) {
     const q = patternOfNode(n);
     if ((q && q[1]) || isDescribed(n)) return null;
@@ -2038,15 +2106,7 @@ function analyzer(root, DT, options) {
       answer = entry;
     }
     if (!answer) return null;
-    const parts = new Set();
-    for (const a of actions) {
-      const own = answer.partsAt?.get(model.actions[a][0]);
-      if (!own) continue;
-      if (own.length < answer.sign[4] || own.length == 1) for (const p of own) parts.add(p);
-    }
-    // a circle smaller than one function holds no part of its own
-    const piece = n < model.methodTreeEnd && total < model.methodWeights[model.actions[actions[0]][0]];
-    return { entry: answer, parts: parts.size, piece };
+    return { entry: answer, parts: partsHere(answer, actions), piece: isPiece(n) };
   }
   // the circle that carries the find's name with the most of its parts; among equal ones the smallest
   function namedCircle(entry) {

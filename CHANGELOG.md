@@ -6,6 +6,8 @@ A change that finds less is named first.
 
 - The analyzer reads every language of the project, not only the most common one. A language button opens the code of
   the project in that language, with its own circles and score; a language the project does not have is grey.
+- The mouse on a colour of a circle's bar, or on its name below, shows a hint: what the colour means, how large it is
+  here and, for green, how many parts of each found pattern stand here and the sign that proved it.
 - The list Found names only what is new: a find whose files a described design pattern of the same kind already holds
   is no longer in it. Another pattern inside a described one stays.
 - A project without a single function gets a plain sentence, on the page and in the terminal, instead of

@@ -674,9 +674,36 @@ main:has(> .az) {
   gap: 2px;
   margin: 4px 0 6px;
 }
+/* a thin bar: the pointer finds it a little above and below too */
 .az .zbar i {
+  position: relative;
   background: var(--c);
   border-radius: 2px;
+}
+.az .zbar i::after {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+.az #hint {
+  position: fixed;
+  z-index: 9;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 16px));
+  padding: 10px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.3);
+  font-size: 14px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.az #hint p {
+  margin: 0 0 6px;
+}
+.az #hint p:last-child {
+  margin: 0;
 }
 .az .zkey span.part::before,
 .az .zbar i.part {

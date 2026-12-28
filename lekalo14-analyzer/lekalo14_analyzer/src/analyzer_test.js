@@ -345,12 +345,12 @@ test("Made of does not draw a second line when it repeats the title", () => {
 });
 
 function partOfFindWith(context) {
-  const start = source.indexOf("function partOfFind(n)"),
+  const start = source.indexOf("function isPiece(n)"),
     end = source.indexOf("\n  // the circle that carries the find's name", start);
   assert.ok(start >= 0 && end > start, "partOfFind is in analyzer.js");
   const names = Object.keys(context),
     code = source.slice(start, end);
-  return new Function(...names, `return (${code})`)(...names.map(name => context[name]));
+  return new Function(...names, `${code}; return partOfFind;`)(...names.map(name => context[name]));
 }
 
 function partContext(overrides = {}) {
@@ -630,4 +630,61 @@ test("a language button opens its own page, a language the project lacks does no
   assert.match(go, /aria-disabled="true".*title="Go: The project has no Go files"/);
   assert.ok(source.includes(`closest('[data-l]:not([aria-disabled="true"])')`), "a grey button is not pressed");
   assert.ok(source.includes("return options.openLanguage(b.dataset.l)"), "another language is another page");
+});
+
+test("the hint of a green bar names every found pattern with its proof, and the size of the bar", () => {
+  const start = source.indexOf("function hintHtml("),
+    end = source.indexOf("\n  function pointAtHint", start);
+  assert.ok(start >= 0 && end > start, "hintHtml is in analyzer.js");
+  const words = source.slice(source.indexOf("  shareOf: ("), source.indexOf('  exactSign: "')),
+    analyzerText = {
+      ...eval(`({${words}})`),
+      exactSign: "Exact sign: ",
+      byLikeness: "By likeness: ",
+      more: "more",
+      noneHere: "Nothing of this colour here.",
+      statusHints: { 0: "Found", 4: "Yours" },
+    };
+  const partsAt = new Map([
+      [0, [0]],
+      [1, [1]],
+      [2, [0, 1]],
+    ]),
+    one = { kind: "specification", name: "detect_call", sign: ["specification", "", "", 1, 2], partsAt },
+    other = { kind: "gateway", name: "<Api>", description: "talks to a system" };
+  const partsStart = source.indexOf("  function partsHere("),
+    partsHere = source.slice(partsStart, source.indexOf("\n  function partOfFind", partsStart));
+  const make = (foundFlat, methods = [0, 1]) =>
+    new Function(
+      ...["statusCounts", "weight", "nodeCount", "foundFlat", "findsOfCircle", "DT", "analyzerText"],
+      ...["hintLimit", "patternName", "escapeHtml", "formatNumber", "isPiece", "actionsIn", "model"],
+      `${partsHere}; ${source.slice(start, end)}; return hintHtml;`,
+    )(
+      { 0: [7, 0], 4: [93, 200] },
+      [100, 200],
+      2,
+      foundFlat,
+      () => foundFlat.map((_, i) => i),
+      { pj: { signs: [{ kind: "specification", say: "collects the answers" }] } },
+      analyzerText,
+      3,
+      kind => kind,
+      text => text.replace(/</g, "&lt;"),
+      String,
+      () => false,
+      () => [...methods.keys()],
+      { actions: methods.map(method => [method]) },
+    );
+  const hint = make([one, other]);
+  assert.match(hint(0, 0), /2 of 2 parts of the specification pattern are here: detect_call<\/b><br>Exact sign: collects the answers\./);
+  assert.match(hint(0, 0), /gateway: &lt;Api><\/b><br>By likeness: talks to a system\./);
+  assert.match(hint(0, 0), /7 % of this circle: 7 of 100 actions/);
+  assert.match(hint(4, 1), /100 % of the project: 200 of 200 actions/);
+  assert.doesNotMatch(hint(4, 0), /detect_call/, "only green names the finds");
+  assert.equal(hint(0, 1), "<p>Nothing of this colour here.</p>");
+  assert.match(make([one], [1])(0, 0), /1 of 2 parts of the specification pattern/);
+  assert.match(make([one], [2])(0, 0), /the place that uses the 2 parts/);
+  const whole = { ...one, partsAt: new Map([[5, [0, 1]]]) };
+  assert.match(make([whole], [5])(0, 0), /2 of 2 parts/, "one function is the whole pattern");
+  assert.match(make([one, one, one, one, one])(0, 0), /<p>2 more<\/p>/);
 });
