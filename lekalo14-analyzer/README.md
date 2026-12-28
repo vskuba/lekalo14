@@ -73,9 +73,9 @@ Click the score: every lost point says what to do and names the worst places.
 | C# | nothing more | .NET |
 | Rust | nothing more | |
 
-The language with the most files in git is read. The frameworks come from the files of the project: `composer.json`, `pyproject.toml` or `requirements*.txt`, `package.json`, `pom.xml` or `build.gradle`, `*.csproj`. When something is missing on your machine, one line says what, and the map stays as it was.
+Every language of the project is read from the files in git. Each has its own button on the page, with its own circles and score; the one with the most files opens first, and a language the project does not have is grey. The frameworks come from the files of the project: `composer.json`, `pyproject.toml` or `requirements*.txt`, `package.json`, `pom.xml` or `build.gradle`, `*.csproj`. When something is missing on your machine, one line says what, and the other languages are read without it.
 
-To choose the language yourself, run the analyzer directly:
+To read only one language, run the analyzer directly:
 
 ```bash
 python -m lekalo14_analyzer . --language go

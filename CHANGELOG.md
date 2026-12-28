@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## Next
+## 1.5.1
 
 - The analyzer reads every language of the project, not only the most common one. A language button opens the code of
   the project in that language, with its own circles and score; a language the project does not have is grey.

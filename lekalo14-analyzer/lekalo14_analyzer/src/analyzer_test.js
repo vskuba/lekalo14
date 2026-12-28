@@ -683,7 +683,9 @@ test("the hint of a green bar names every found pattern with its proof, and the 
   assert.doesNotMatch(hint(4, 0), /detect_call/, "only green names the finds");
   assert.equal(hint(0, 1), "<p>Nothing of this colour here.</p>");
   assert.match(make([one], [1])(0, 0), /1 of 2 parts of the specification pattern/);
-  assert.match(make([one], [2])(0, 0), /the place that uses the 2 parts/);
+  assert.match(make([one], [2])(0, 0), /the place that uses the parts/);
+  const single = { ...one, sign: ["registry", "", "", 1, 1], partsAt: new Map([[5, [0]]]) };
+  assert.match(make([single], [5])(0, 0), /The whole specification pattern is here/);
   const whole = { ...one, partsAt: new Map([[5, [0, 1]]]) };
   assert.match(make([whole], [5])(0, 0), /2 of 2 parts/, "one function is the whole pattern");
   assert.match(make([one, one, one, one, one])(0, 0), /<p>2 more<\/p>/);

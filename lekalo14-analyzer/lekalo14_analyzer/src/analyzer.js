@@ -176,7 +176,11 @@ const analyzerText = {
   shareOf: (percent, part, whole, project) =>
     `${percent} % of ${project ? "the project" : "this circle"}: ${part} of ${whole} actions. It is the size, not how sure the find is.`,
   partsShare: (kind, here, all) =>
-    here ? `${here} of ${all} parts of the ${kind} pattern are here` : `Here is the place that uses the ${all} parts of the ${kind} pattern`,
+    !here
+      ? `Here is the place that uses the parts of the ${kind} pattern`
+      : all == 1
+        ? `The whole ${kind} pattern is here`
+        : `${here} of ${all} parts of the ${kind} pattern are here`,
   pieceShare: kind => `A piece of one function of the ${kind} pattern is here`,
   noneHere: "Nothing of this colour here.",
   exactSign: "Exact sign: ",

@@ -11,7 +11,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='lekalo14-analyzer', description=__doc__)
     parser.add_argument('root', help='folder of the project')
     parser.add_argument('--language', default=None,
-                        help='language to read: php, py, js, go, java, cs or rust; default: the most common code language')
+                        help='language to read: php, py, js, go, java, cs or rust; default: every language of the project')
     args = parser.parse_args(argv)
     page = Path(args.root) / '.lekalo14' / 'map.html'
     if not page.is_file():
