@@ -892,7 +892,7 @@ function analyzer(root, DT, options) {
       // rows from top to bottom: the name, the pattern, the description, the count
       const rows = [
         ...titleLines.map(t => [t, fs, 1.14, "650", inkColor]),
-        ...PL.map(t => [t, pf, 1.25, "700", statusColors[mb ? 1 : 0]]),
+        ...PL.map(t => [t, pf, 1.25, "700", statusColors[pn == "Custom" ? 3 : mb ? 1 : 0]]),
         ...D2.map(t => [t, fd, 1.32, "400", inkColor]),
       ];
       const inside = radius > 60 && !q ? nestedOf(node).count || 0 : 0;
@@ -1542,6 +1542,8 @@ function analyzer(root, DT, options) {
     const inside = q && q[5] ? patternsBelow(n) : [];
     return inside.length > 1 ? inside : splitParts(n, 12);
   };
+  // a design pattern of our own: the icon of a design pattern and no Google, no book knows it
+  const customMark = `<strong>${options.icons?.design || ""}<span class="known">Custom</span></strong>`;
   // the name asks Google about the pattern, as on the page of a design pattern of .lekalo14
   const googleLink = name =>
     `<a class="known" href="https://www.google.com/search?q=${encodeURIComponent("design pattern " + name.toLowerCase())}" target="_blank" rel="noopener noreferrer" title="${analyzerText.askGoogle}">${name} ${analyzerText.patternWord} ↗</a>`;
@@ -1588,7 +1590,7 @@ function analyzer(root, DT, options) {
     }
     const s = pattern[0],
       nm = patternName(pattern[1]);
-    return `<div class="pt${s == 2 || s == 3 ? " no" : ""}">${describedBox(pattern)}${pattern[5] || (s != 1 && s != 3) || mostlyDescribed(n) ? "" : `<p class="new">${analyzerText.notDescribed}</p>`}${nm ? `<strong>${icon}${s == 1 || s == 4 ? "" : analyzerText.canBecome}${s == 3 ? nm : googleLink(nm)}</strong><p class="mid">${escapeHtml(model.patternDescriptions[pattern[1]] || "")}</p>` : ""}${pattern[2] ? `<p>${escapeHtml(pattern[2][0].toUpperCase() + pattern[2].slice(1))}.</p>` : ""}${pattern[3] ? `<p>${s == 1 ? analyzerText.differs : analyzerText.missing}${escapeHtml(pattern[3])}.</p>` : ""}${
+    return `<div class="pt${s == 2 || s == 3 ? " no" : ""}">${describedBox(pattern)}${pattern[5] || (s != 1 && s != 3) || mostlyDescribed(n) ? "" : `<p class="new">${analyzerText.notDescribed}</p>`}${nm == "Custom" ? customMark : nm ? `<strong>${icon}${s == 1 || s == 4 ? "" : analyzerText.canBecome}${s == 3 ? nm : googleLink(nm)}</strong><p class="mid">${escapeHtml(model.patternDescriptions[pattern[1]] || "")}</p>` : ""}${pattern[2] ? `<p>${escapeHtml(pattern[2][0].toUpperCase() + pattern[2].slice(1))}.</p>` : ""}${pattern[3] ? `<p>${s == 1 ? analyzerText.differs : analyzerText.missing}${escapeHtml(pattern[3])}.</p>` : ""}${
       s == 4 && !pattern[5]
         ? `<h3>${analyzerText.patternsInside}</h3>${insideList(pattern[4])}`
         : ""
@@ -2058,7 +2060,7 @@ function analyzer(root, DT, options) {
       pattern = [];
     pattern[5] = name;
     pattern[6] = copies;
-    const known = kind == "Custom" ? "" : `<strong>${icon}${googleLink(kind)}</strong>`,
+    const known = kind == "Custom" ? customMark : `<strong>${icon}${googleLink(kind)}</strong>`,
       title = name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, " ");
     selected = pinned = -1;
     flightTarget = 1;
@@ -2213,7 +2215,7 @@ function analyzer(root, DT, options) {
     if (!pattern[5]) return "";
     const what = pattern[6] ? analyzerText.yourDesignPattern : analyzerText.yourPattern,
       copies = pattern[6] ? ", " + plural(pattern[6], ...analyzerText.copies.split("|")) : "";
-    return `<p class="own${pattern[6] ? "" : " files"}">${what} ${options.pattern ? options.pattern(pattern[5], !!pattern[6]) : `<b>${escapeHtml(pattern[5])}</b>`}${copies}</p>${pattern[1] ? `<p class="mid">${analyzerText.looksLike}</p>` : ""}`;
+    return `<p class="own${pattern[6] ? "" : " files"}">${what} ${options.pattern ? options.pattern(pattern[5], !!pattern[6]) : `<b>${escapeHtml(pattern[5])}</b>`}${copies}</p>${pattern[1] && patternName(pattern[1]) != "Custom" ? `<p class="mid">${analyzerText.looksLike}</p>` : ""}`;
   }
   // the lines of .lekalo14 that describe this pattern, the same block its own page opens with
   function yamlBox(n) {

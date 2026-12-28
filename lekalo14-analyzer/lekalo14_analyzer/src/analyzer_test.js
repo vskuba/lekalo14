@@ -567,7 +567,7 @@ test("a design pattern without code shows its files, one with code opens its cir
       };
     const shown = new Function(
       "DT", "panel", "name",
-      `let selected = 5, pinned = 5, flightTarget = 0; const icon = "", options = { iconOf: () => "" }, model = { methods: [] }, analyzerText = { file: "file" };
+      `const customMark = "Custom"; let selected = 5, pinned = 5, flightTarget = 0; const icon = "", options = { iconOf: () => "" }, model = { methods: [] }, analyzerText = { file: "file" };
       const element = () => panel, escapeHtml = x => x, googleLink = x => x, plural = (n, word) => n + " " + word, describedBox = p => p[5] + "," + p[6], requestDraw = () => {};
       const writtenRoles = () => new Map(), fileTree = found => [...found.keys()].join(" ");
       ${text}
