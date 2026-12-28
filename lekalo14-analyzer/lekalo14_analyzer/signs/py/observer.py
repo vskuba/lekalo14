@@ -1,5 +1,6 @@
 """Observer: a class keeps callables in its own list, set or map, a public method puts a handed one in, another method walks it and calls each one itself."""
 import ast
+from dataclasses import dataclass
 
 from ...sign_groups import add
 from ...signs_py import (annotation_info, function_type, last_name, method_parameters, nodes_of,
@@ -240,6 +241,374 @@ def add_loop_calls(found, full, rel, loop, slots, item_type, owner):
         found.append((full, rel, call.lineno, item_type, owner))
 
 
+@dataclass
+class ClassRead:
+    """One class being read: its name, file, methods, their nodes and the resolver."""
+    found: list
+    reader: object
+    node: ast.ClassDef
+    full: str
+    rel: str
+    methods: list
+    method_nodes: list
+    resolver: object
+
+
+@dataclass
+class KeptFields:
+    """The fields one class keeps callables in, with their kinds, item types and add methods."""
+    fields: set
+    put_fields: set
+    plain_fields: set
+    kinds: dict
+    item_types: dict
+    add_names: dict
+    self_added: set
+
+
+def method_args(method):
+    """The positional, bare and keyword-only parameters of a method."""
+    return method.args.posonlyargs + method.args.args + method.args.kwonlyargs
+
+
+def container_annotation(annotation):
+    """Whether an annotation names a list or a map of lists."""
+    return list_head(annotation) or map_of_lists_annotation(annotation)
+
+
+def container_value(value):
+    """Whether an assigned value is a list, dict, set, tuple or one of their constructors."""
+    return isinstance(value, (ast.List, ast.Dict, ast.Set, ast.Tuple)) or (
+        isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+        and value.func.id in ('list', 'dict', 'set', 'tuple'))
+
+
+def keeps_containers_in_fields(reader, full):
+    """Whether a recorded class field holds functions or is a collection of them."""
+    for info in reader.class_fields.get(full, {}).values():
+        if info[2] and info[1] and (function_type(info[1]) or not plain_data(info[1])):
+            return True
+    return False
+
+
+def class_body_keeps_containers(node):
+    """Whether a class-level annotation or assignment declares a list or map field."""
+    for child in node.body:
+        if isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name):
+            if container_annotation(child.annotation):
+                return True
+        elif isinstance(child, ast.Assign):
+            for target in child.targets:
+                if isinstance(target, ast.Name) and container_value(child.value):
+                    return True
+    return False
+
+
+def method_body_keeps_containers(body):
+    """Whether a method body annotates or assigns an own field with a list or map."""
+    for child in body:
+        if isinstance(child, ast.AnnAssign) and own_property(child.target):
+            if container_annotation(child.annotation):
+                return True
+        elif isinstance(child, ast.Assign):
+            for target in child.targets:
+                if own_property(target) and container_value(child.value):
+                    return True
+    return False
+
+
+def method_keeps_containers(method):
+    """Whether a method parameter or an own-field statement holds a list or map."""
+    return any(container_annotation(arg.annotation) for arg in method_args(method)) or method_body_keeps_containers(method.body)
+
+
+def class_has_potential(reading):
+    """Whether the class can keep callables in a list or a map of lists."""
+    if keeps_containers_in_fields(reading.reader, reading.full):
+        return True
+    if class_body_keeps_containers(reading.node):
+        return True
+    return any(method_keeps_containers(one) for one in reading.methods)
+
+
+def field_aliases(nodes, fields):
+    """Local aliases of kept fields, with whether they were read through a call or a subscript."""
+    aliases = {}
+    for one in nodes:
+        if not (isinstance(one, ast.Assign) and len(one.targets) == 1 and isinstance(one.targets[0], ast.Name)):
+            continue
+        value = one.value
+        own = None
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in ('get', 'setdefault'):
+            own = own_property(value.func.value)
+        elif isinstance(value, ast.Subscript):
+            own = own_property(value.value)
+        elif isinstance(value, ast.Attribute):
+            own = own_property(value)
+        if own in fields:
+            aliases[one.targets[0].id] = (own, isinstance(value, (ast.Call, ast.Subscript)))
+    return aliases
+
+
+def call_field_puts(one, method, params, fields):
+    """Puts a handed parameter into a field the call receives."""
+    given = list(one.args) + [kw.value for kw in one.keywords]
+    field_args = [own_property(arg) for arg in given
+                  if isinstance(arg, ast.Attribute) and own_property(arg) in fields]
+    param_args = [arg.id for arg in given if isinstance(arg, ast.Name) and arg.id in params]
+    found = []
+    for field in field_args:
+        if param_args:
+            found.append((field, param_args[0], 'list', None, one.lineno, method))
+    return found
+
+
+def alias_target(receiver, aliases, fields):
+    """The field and container a call adds to, directly or through an alias."""
+    if isinstance(receiver, ast.Name) and receiver.id in aliases:
+        field, is_map = aliases[receiver.id]
+        return field, ('map_list' if is_map else 'list')
+    return put_target(receiver, fields)
+
+
+def call_append_puts(one, method, params, aliases, fields):
+    """Puts a value added by append, add or insert into a kept field."""
+    if not (isinstance(one.func, ast.Attribute) and one.args and one.func.attr in ('append', 'add', 'insert')):
+        return []
+    value = one.args[-1] if one.func.attr == 'insert' else one.args[0]
+    field, container = alias_target(one.func.value, aliases, fields)
+    if not field:
+        return []
+    return [(field, param, container, slot, one.lineno, method)
+            for param, slot in value_elements(value, params)]
+
+
+def assign_puts(one, method, params):
+    """Puts assigned to a field subscript: a parameter or a list of handed parameters."""
+    found = []
+    for target in one.targets:
+        if not (isinstance(target, ast.Subscript) and own_property(target.value)):
+            continue
+        prop = own_property(target.value)
+        if isinstance(one.value, ast.Name) and one.value.id in params:
+            found.append((prop, one.value.id, 'map_value', None, one.lineno, method))
+        elif isinstance(one.value, (ast.List, ast.Set, ast.Tuple)):
+            for value in one.value.elts:
+                for param, slot in value_elements(value, params):
+                    found.append((prop, param, 'map_list', slot, one.lineno, method))
+    return found
+
+
+def augassign_puts(one, method, params):
+    """Puts a handed parameter added to a kept field by an augmented assignment."""
+    if not isinstance(one.op, ast.Add):
+        return []
+    if not (isinstance(one.target, ast.Attribute) and own_property(one.target)):
+        return []
+    if not isinstance(one.value, (ast.List, ast.Set, ast.Tuple)):
+        return []
+    prop = own_property(one.target)
+    return [(prop, param, 'list', slot, one.lineno, method)
+            for value in one.value.elts for param, slot in value_elements(value, params)]
+
+
+def collect_puts(reading, fields):
+    """The places where public methods put handed callables into kept fields."""
+    puts = []
+    for method, nodes in zip(reading.methods, reading.method_nodes):
+        if method.name.startswith('_'):
+            continue
+        params = set(method_parameters(method))
+        aliases = field_aliases(nodes, fields)
+        for one in nodes:
+            if isinstance(one, ast.Call):
+                puts += call_field_puts(one, method, params, fields)
+                puts += call_append_puts(one, method, params, aliases, fields)
+            elif isinstance(one, ast.Assign):
+                puts += assign_puts(one, method, params)
+            elif isinstance(one, ast.AugAssign):
+                puts += augassign_puts(one, method, params)
+    return puts
+
+
+def put_kinds(puts):
+    """The container form and tuple position of every put, by field."""
+    kinds = {}
+    for field, param, container, slot, line, method in puts:
+        kinds.setdefault(field, set()).add((container, slot))
+    return kinds
+
+
+def put_add_names(puts):
+    """The add methods that put into each field."""
+    names = {}
+    for field, param, container, slot, line, method in puts:
+        names.setdefault(field, set()).add(method.name)
+    return names
+
+
+def self_called_adds(reading, puts):
+    """Add methods of the puts that any method calls on self."""
+    wanted = {method.name for _, _, _, _, _, method in puts}
+    found = set()
+    for nodes in reading.method_nodes:
+        for one in nodes:
+            if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
+                if isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' and one.func.attr in wanted:
+                    found.add(one.func.attr)
+    return found
+
+
+def annotation_entries(statements, fields):
+    """Field notes from annotated names or assignments to kept fields."""
+    notes = {}
+    for child in statements:
+        if isinstance(child, ast.AnnAssign):
+            prop = child.target.id if isinstance(child.target, ast.Name) else own_property(child.target)
+            if prop in fields:
+                notes.setdefault(prop, []).append(child.annotation)
+        elif isinstance(child, ast.Assign):
+            for target in child.targets:
+                if isinstance(target, ast.Attribute) and own_property(target) in fields:
+                    notes.setdefault(own_property(target), []).append(child.value)
+    return notes
+
+
+def class_annotations(reading, fields):
+    """Field notes from the class body and every method, in source order."""
+    notes = annotation_entries(reading.node.body, fields)
+    for nodes in reading.method_nodes:
+        for prop, rows in annotation_entries(nodes, fields).items():
+            notes.setdefault(prop, []).extend(rows)
+    return notes
+
+
+def item_type_candidates(reading, field, param, method, annotations):
+    """The types that may describe the callables a put hands to a field."""
+    candidates = []
+    info = reading.reader.class_fields.get(reading.full, {}).get(field)
+    if info and info[2] and info[1]:
+        candidates.append(info[1])
+    for note in annotations.get(field, []):
+        found = annotation_item(note, reading.resolver)
+        if found:
+            candidates.append(found)
+    for arg in method_args(method):
+        if arg.arg == param:
+            found = annotation_item(arg.annotation, reading.resolver)
+            if found:
+                candidates.append(found)
+    return candidates
+
+
+def put_item_types(reading, puts, annotations):
+    """The type of the callables kept in each field, and the fields that keep plain data."""
+    item_types = {}
+    plain_fields = set()
+    for field, param, container, slot, line, method in puts:
+        candidates = item_type_candidates(reading, field, param, method, annotations)
+        kept = None
+        for candidate in candidates:
+            if candidate and not plain_data(candidate) or function_type(candidate):
+                kept = candidate
+                break
+        if kept:
+            item_types.setdefault(field, kept)
+        elif candidates:
+            plain_fields.add(field)
+    return item_types, plain_fields
+
+
+def slots_of(kinds, field, container):
+    """Tuple positions kept under one container form of a field."""
+    return {slot for kind, slot in kinds.get(field, set()) if kind == container}
+
+
+def loop_skipped(nodes, loop, field, kept):
+    """Whether a loop over a kept field cannot be an observer walk."""
+    if field is None or field not in kept.put_fields or field in kept.plain_fields:
+        return True
+    if field_cleared_before(nodes, field, loop.lineno) and kept.add_names.get(field, set()) & kept.self_added:
+        return True
+    item_type = kept.item_types.get(field)
+    return item_type is not None and not function_type(item_type) and plain_data(item_type)
+
+
+def value_loop_target(loop, form):
+    """The loop target that takes one map value, and the list name it may hold."""
+    if form == 'values':
+        return loop.target, loop.target.id if isinstance(loop.target, ast.Name) else None
+    target = loop.target
+    value_target = target.elts[1] if isinstance(target, ast.Tuple) and len(target.elts) == 2 else None
+    listvar = value_target.id if isinstance(value_target, ast.Name) else None
+    return value_target, listvar
+
+
+def record_value_walk(reading, kept, loop, field, form, method):
+    """Record calls of callables kept as map values, or inside lists under map keys."""
+    if stops_early(loop.body):
+        return
+    field_kinds = kept.kinds.get(field, set())
+    list_slots = {slot for container, slot in field_kinds if container == 'map_list'}
+    value_slots = {slot for container, slot in field_kinds if container == 'map_value'}
+    value_target, listvar = value_loop_target(loop, form)
+    if list_slots and listvar is not None:
+        for inner in inner_list_loops(loop.body, listvar):
+            add_loop_calls(reading.found, reading.full, reading.rel, inner, list_slots,
+                           kept.item_types.get(field), method.name)
+    if value_slots:
+        direct_names = target_names(value_target, value_slots) if value_target is not None else set()
+        if direct_names:
+            for call in element_calls(loop.body, direct_names):
+                reading.found.append((reading.full, reading.rel, call.lineno,
+                                      kept.item_types.get(field), method.name))
+
+
+def record_loop(reading, kept, loop, field, form, method):
+    """Record the calls of the callables one loop walks out of a kept field."""
+    item_type = kept.item_types.get(field)
+    if form == 'list':
+        add_loop_calls(reading.found, reading.full, reading.rel, loop,
+                       slots_of(kept.kinds, field, 'list'), item_type, method.name)
+    elif form == 'map':
+        add_loop_calls(reading.found, reading.full, reading.rel, loop,
+                       slots_of(kept.kinds, field, 'map_list'), item_type, method.name)
+    elif form in ('values', 'items'):
+        record_value_walk(reading, kept, loop, field, form, method)
+
+
+def record_class_loops(reading, kept):
+    """Walk every method loop and record calls of the callables it takes from kept fields."""
+    for method, nodes in zip(reading.methods, reading.method_nodes):
+        for loop in (one for one in nodes if isinstance(one, (ast.For, ast.AsyncFor))):
+            field, form = loop_field(loop.iter, kept.fields)
+            if loop_skipped(nodes, loop, field, kept):
+                continue
+            record_loop(reading, kept, loop, field, form, method)
+
+
+def read_class_loops(reading, fields, puts):
+    """Read the kept fields of one class and the loops that call what they keep."""
+    for field, *_ in puts:
+        fields.add(field)
+    kept = KeptFields(
+        fields=fields,
+        put_fields={field for field, *_ in puts},
+        plain_fields=set(),
+        kinds=put_kinds(puts),
+        item_types={},
+        add_names=put_add_names(puts),
+        self_added=self_called_adds(reading, puts),
+    )
+    annotations = class_annotations(reading, fields)
+    for field, notes in annotations.items():
+        if any(map_of_lists_annotation(one) for one in notes) and field in kept.kinds:
+            kept.kinds[field] = {('map_list', slot) if container == 'list' else (container, slot)
+                                 for container, slot in kept.kinds[field]}
+    kept.item_types, kept.plain_fields = put_item_types(reading, puts, annotations)
+    record_class_loops(reading, kept)
+
+
 class Sign:
     """The Observer sign of Python."""
 
@@ -247,207 +616,18 @@ class Sign:
         self.found = []  # (class, file, line, item type, enclosing method)
 
     def read(self, reader, tree, module, rel, resolver):
+        """Read each class for a kept list or map of callables filled by one public method and walked by another."""
         for node, full in reader.classes:
-            fields = set(reader.class_fields.get(full, {}))
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
-            potential = False
-            for info in reader.class_fields.get(full, {}).values():
-                if info[2] and info[1] and (function_type(info[1]) or not plain_data(info[1])):
-                    potential = True
-            for child in node.body:
-                if isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name):
-                    if list_head(child.annotation) or map_of_lists_annotation(child.annotation):
-                        potential = True
-                elif isinstance(child, ast.Assign):
-                    for target in child.targets:
-                        if isinstance(target, ast.Name) and isinstance(child.value, (ast.List, ast.Dict, ast.Set, ast.Tuple)):
-                            potential = True
-                        elif isinstance(target, ast.Name) and isinstance(child.value, ast.Call) \
-                                and isinstance(child.value.func, ast.Name) \
-                                and child.value.func.id in ('list', 'dict', 'set', 'tuple'):
-                            potential = True
-            for method in methods:
-                for arg in method.args.posonlyargs + method.args.args + method.args.kwonlyargs:
-                    if list_head(arg.annotation) or map_of_lists_annotation(arg.annotation):
-                        potential = True
-                for child in method.body:
-                    if isinstance(child, ast.AnnAssign) and own_property(child.target):
-                        if list_head(child.annotation) or map_of_lists_annotation(child.annotation):
-                            potential = True
-                    elif isinstance(child, ast.Assign):
-                        for target in child.targets:
-                            if own_property(target) and isinstance(child.value, (ast.List, ast.Dict, ast.Set, ast.Tuple)):
-                                potential = True
-                            elif own_property(target) and isinstance(child.value, ast.Call) \
-                                    and isinstance(child.value.func, ast.Name) \
-                                    and child.value.func.id in ('list', 'dict', 'set', 'tuple'):
-                                potential = True
-            if not potential:
-                continue
             method_nodes = [list(own_nodes(method)) for method in methods]
-            puts = []  # (field, parameter, container, tuple position, line, method)
-            for method, nodes in zip(methods, method_nodes):
-                if method.name.startswith('_'):
-                    continue  # only a public method hands a value to the kept field
-                params = set(method_parameters(method))
-                aliases = {}
-                for one in nodes:
-                    if isinstance(one, ast.Assign) and len(one.targets) == 1 and isinstance(one.targets[0], ast.Name):
-                        value = one.value
-                        own = None
-                        if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) \
-                                and value.func.attr in ('get', 'setdefault'):
-                            own = own_property(value.func.value)
-                        elif isinstance(value, ast.Subscript):
-                            own = own_property(value.value)
-                        elif isinstance(value, ast.Attribute):
-                            own = own_property(value)
-                        if own in fields:
-                            aliases[one.targets[0].id] = (own, isinstance(value, (ast.Call, ast.Subscript)))
-                for one in nodes:
-                    if isinstance(one, ast.Call):
-                        given = list(one.args) + [kw.value for kw in one.keywords]
-                        field_args = [own_property(arg) for arg in given
-                                      if isinstance(arg, ast.Attribute) and own_property(arg) in fields]
-                        param_args = [arg.id for arg in given if isinstance(arg, ast.Name) and arg.id in params]
-                        for field in field_args:
-                            if param_args:
-                                puts.append((field, param_args[0], 'list', None, one.lineno, method))
-                    if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute) and one.args:
-                        if one.func.attr in ('append', 'add', 'insert'):
-                            value = one.args[-1] if one.func.attr == 'insert' else one.args[0]
-                            if isinstance(one.func.value, ast.Name) and one.func.value.id in aliases:
-                                field, is_map = aliases[one.func.value.id]
-                                container = 'map_list' if is_map else 'list'
-                            else:
-                                field, container = put_target(one.func.value, fields)
-                            if field:
-                                for param, slot in value_elements(value, params):
-                                    puts.append((field, param, container, slot, one.lineno, method))
-                    elif isinstance(one, ast.Assign):
-                        for target in one.targets:
-                            if isinstance(target, ast.Subscript) and own_property(target.value):
-                                prop = own_property(target.value)
-                                if isinstance(one.value, ast.Name) and one.value.id in params:
-                                    puts.append((prop, one.value.id, 'map_value', None, one.lineno, method))
-                                elif isinstance(one.value, (ast.List, ast.Set, ast.Tuple)):
-                                    for value in one.value.elts:
-                                        for param, slot in value_elements(value, params):
-                                            puts.append((prop, param, 'map_list', slot, one.lineno, method))
-                    elif isinstance(one, ast.AugAssign) and isinstance(one.op, ast.Add):
-                        if isinstance(one.target, ast.Attribute) and own_property(one.target):
-                            prop = own_property(one.target)
-                            if isinstance(one.value, (ast.List, ast.Set, ast.Tuple)):
-                                for value in one.value.elts:
-                                    for param, slot in value_elements(value, params):
-                                        puts.append((prop, param, 'list', slot, one.lineno, method))
+            reading = ClassRead(self.found, reader, node, full, rel, methods, method_nodes, resolver)
+            if not class_has_potential(reading):
+                continue
+            fields = set(reader.class_fields.get(full, {}))
+            puts = collect_puts(reading, fields)
             if not puts:
                 continue
-            put_fields = {field for field, *_ in puts}
-            for field in put_fields:
-                fields.add(field)
-            kinds = {}
-            for field, param, container, slot, line, method in puts:
-                kinds.setdefault(field, set()).add((container, slot))
-            annotations = {}
-            for child in node.body:
-                if isinstance(child, ast.AnnAssign):
-                    prop = child.target.id if isinstance(child.target, ast.Name) else own_property(child.target)
-                    if prop in fields:
-                        annotations.setdefault(prop, []).append(child.annotation)
-                elif isinstance(child, ast.Assign):
-                    for target in child.targets:
-                        if isinstance(target, ast.Attribute) and own_property(target) in fields:
-                            annotations.setdefault(own_property(target), []).append(child.value)
-            for nodes in method_nodes:
-                for child in nodes:
-                    if isinstance(child, ast.AnnAssign):
-                        prop = child.target.id if isinstance(child.target, ast.Name) else own_property(child.target)
-                        if prop in fields:
-                            annotations.setdefault(prop, []).append(child.annotation)
-                    elif isinstance(child, ast.Assign):
-                        for target in child.targets:
-                            if isinstance(target, ast.Attribute) and own_property(target) in fields:
-                                annotations.setdefault(own_property(target), []).append(child.value)
-            for field, notes in annotations.items():
-                if any(map_of_lists_annotation(one) for one in notes) and field in kinds:
-                    kinds[field] = {('map_list', slot) if container == 'list' else (container, slot)
-                                    for container, slot in kinds[field]}
-            item_types = {}
-            plain_fields = set()
-            for field, param, container, slot, line, method in puts:
-                candidates = []
-                info = reader.class_fields.get(full, {}).get(field)
-                if info and info[2] and info[1]:
-                    candidates.append(info[1])
-                for note in annotations.get(field, []):
-                    found = annotation_item(note, resolver)
-                    if found:
-                        candidates.append(found)
-                for arg in method.args.posonlyargs + method.args.args + method.args.kwonlyargs:
-                    if arg.arg == param:
-                        found = annotation_item(arg.annotation, resolver)
-                        if found:
-                            candidates.append(found)
-                kept = None
-                for candidate in candidates:
-                    if candidate and not plain_data(candidate) or function_type(candidate):
-                        kept = candidate
-                        break
-                if kept:
-                    item_types.setdefault(field, kept)
-                elif candidates:
-                    plain_fields.add(field)
-            self_called_adds = set()
-            for method, nodes in zip(methods, method_nodes):
-                for one in nodes:
-                    if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
-                        if isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' and one.func.attr in {
-                                add_method.name for _, _, _, _, _, add_method in puts}:
-                            self_called_adds.add(one.func.attr)
-            for method, nodes in zip(methods, method_nodes):
-                for loop in (one for one in nodes if isinstance(one, (ast.For, ast.AsyncFor))):
-                    field, form = loop_field(loop.iter, fields)
-                    if field is None or field not in put_fields:
-                        continue
-                    if field_cleared_before(nodes, field, loop.lineno) and any(
-                            add_method.name in self_called_adds for f, _, _, _, _, add_method in puts if f == field):
-                        continue
-                    if field in plain_fields:
-                        continue
-                    item_type = item_types.get(field)
-                    if item_type is not None and not function_type(item_type) and plain_data(item_type):
-                        continue
-                    field_kinds = kinds.get(field, set())
-                    if form == 'list':
-                        slots = {slot for container, slot in field_kinds if container == 'list'}
-                        add_loop_calls(self.found, full, rel, loop, slots, item_type, method.name)
-                    elif form == 'map':
-                        slots = {slot for container, slot in field_kinds if container == 'map_list'}
-                        add_loop_calls(self.found, full, rel, loop, slots, item_type, method.name)
-                    elif form in ('values', 'items'):
-                        if stops_early(loop.body):
-                            continue
-                        list_slots = {slot for container, slot in field_kinds if container == 'map_list'}
-                        value_slots = {slot for container, slot in field_kinds if container == 'map_value'}
-                        if form == 'values':
-                            value_target = loop.target
-                            listvar = loop.target.id if isinstance(loop.target, ast.Name) else None
-                        else:
-                            value_target = (loop.target.elts[1] if isinstance(loop.target, ast.Tuple)
-                                            and len(loop.target.elts) == 2 else None)
-                            listvar = value_target.id if isinstance(value_target, ast.Name) else None
-                        if list_slots and listvar is not None:
-                            for inner in inner_list_loops(loop.body, listvar):
-                                add_loop_calls(self.found, full, rel, inner, list_slots, item_type, method.name)
-                        if value_slots:
-                            if form == 'values':
-                                direct_names = target_names(value_target, value_slots)
-                            else:
-                                direct_names = target_names(value_target, value_slots) if value_target is not None else set()
-                            if direct_names and not stops_early(loop.body):
-                                for call in element_calls(loop.body, direct_names):
-                                    self.found.append((full, rel, call.lineno, item_type, method.name))
+            read_class_loops(reading, fields, puts)
 
     def join(self, records, types):
         for full, rel, line, item_type, owner in self.found:
