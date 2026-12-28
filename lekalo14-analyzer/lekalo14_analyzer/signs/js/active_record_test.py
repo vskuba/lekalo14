@@ -43,6 +43,12 @@ def test_an_entity_without_a_base_needs_its_own_write(tmp_path):
     assert found(tmp_path, {'src/models.ts': quiet}) == []
 
 
+def test_an_entity_that_hands_itself_to_the_store_writes_itself(tmp_path):
+    text = "import { Entity } from 'typeorm';\n" + ''.join(
+        f"@Entity()\nexport class {name} {{ close(store) {{ store.save(this); }} }}\n" for name in NAMES)
+    assert found(tmp_path, {'src/models.ts': text}) == [('Entity', list(NAMES), 2)]
+
+
 def test_a_project_base_carries_the_library_save(tmp_path):
     text = ("import { Table, Model } from 'sequelize-typescript';\n"
             "abstract class Owned extends Model {}\n"
@@ -55,3 +61,11 @@ def test_an_active_record_is_no_domain_model(tmp_path):
         f"@Entity()\nexport class {name} {{ close() {{ this.save(); }} }}\n" for name in NAMES)
     assert found(tmp_path, {'src/models.ts': text}, 'active_record') == [('Entity', list(NAMES), 2)]
     assert found(tmp_path, {'src/models.ts': text}, 'domain_model') == []
+
+
+def test_a_project_base_of_another_file_carries_the_library_save(tmp_path):
+    files = {'src/shared/owned.ts': "import { Model } from 'sequelize-typescript';\nexport abstract class Owned extends Model {}\n",
+             'src/shared/index.ts': "export * from './owned.js';\n",
+             'src/models.ts': "import { Table } from 'sequelize-typescript';\nimport { Owned } from './shared/index.js';\n" + ''.join(
+                 f"@Table({{ tableName: '{name}' }})\nexport class {name} extends Owned {{}}\n" for name in NAMES)}
+    assert found(tmp_path, files) == [('sequelize-typescript.Model', list(NAMES), 3)]

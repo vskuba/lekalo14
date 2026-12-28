@@ -66,3 +66,12 @@ def test_an_active_record_is_no_repository(tmp_path):
     assert groups_of(tmp_path, text, 'active_record') == [('django.db.models.Model',
                                                            ['BillRepository', 'MailRepository', 'ShopRepository'])]
     assert groups_of(tmp_path, text, 'repository') == []
+
+
+def test_a_base_imported_from_below_the_source_root_carries_the_library_save(tmp_path):
+    (tmp_path / 'pkg' / 'shared').mkdir(parents=True)
+    (tmp_path / 'pkg' / 'shared' / 'owned.py').write_text(
+        'from django.db import models\n\n\nclass Owned(models.Model):\n    class Meta:\n        abstract = True\n')
+    text = 'from shared.owned import Owned\n\n\n' + '\n\n'.join(
+        f'class {name}(Owned):\n    pass\n' for name in ('Bill', 'Mail', 'Shop')) + '\n'
+    assert groups_of(tmp_path, text) == [('django.db.models.Model', ['Bill', 'Mail', 'Shop'])]

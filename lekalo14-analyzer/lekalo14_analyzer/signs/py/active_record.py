@@ -11,10 +11,6 @@ SAVE_BASES = {'django.db.models.Model', 'django.contrib.gis.db.models.Model', 'p
 ROW_BASES = {'sqlalchemy.orm.DeclarativeBase'}
 
 
-def short(name):
-    return name.rpartition('.')[2]
-
-
 class Sign:
     """The Active Record sign of Python."""
 
@@ -24,8 +20,8 @@ class Sign:
     def read(self, reader, tree, module, rel, resolver):
         self.lines.update((full, node.lineno) for node, full in reader.classes)
 
-    def chain(self, record, by_name, by_short):
-        """The ancestors of a class, by full name, falling back to the short name once."""
+    def chain(self, record, by_name):
+        """The ancestors of a class. A project read above its source root names a base by the end of its full name."""
         out, seen, queue = [], set(), list(record.get('ext', []))
         while queue:
             one = queue.pop()
@@ -35,23 +31,20 @@ class Sign:
             out.append(one)
             base = by_name.get(one)
             if base is None:
-                matches = by_short.get(short(one), [])
-                base = matches[0] if len(matches) == 1 else None
+                ends = [name for name in by_name if name.endswith('.' + one)]
+                base = by_name[ends[0]] if len(ends) == 1 else None
             if base:
                 queue.extend(base.get('ext', []))
         return out
 
     def join(self, records, types):
         by_name = {one['name']: one for one in records if one['kind'] != 'module'}
-        by_short = {}
-        for name in by_name:
-            by_short.setdefault(short(name), []).append(name)
         groups = {}
         for record in records:
             if record['kind'] != 'class' or record.get('ar', {}).get('abstract_meta'):
                 continue
             base = None
-            for one in self.chain(record, by_name, by_short):
+            for one in self.chain(record, by_name):
                 if one in SAVE_BASES:
                     base = one
                     break

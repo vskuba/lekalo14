@@ -1,7 +1,7 @@
 <?php
 // Active Record: an object is a row of a table and saves itself.
-// A class of Eloquent (the base carries the save) is a row when no other class extends it; a
-// #[ORM\Entity] of Doctrine is a row on its own mark. A project base carries the library base.
+// A class of Eloquent (the base carries the save) is a row when no other class extends it. A project
+// base carries the library base. An entity of Doctrine is saved from outside: it is a Domain Model.
 
 class ActiveRecordSign
 {
@@ -34,10 +34,6 @@ class ActiveRecordSign
                 continue; // extended by another class of the project: a base, not a row
             }
             $name = $one['name'];
-            if (!empty($one['ar']['entity_mark'])) {
-                $groups['Entity'][] = $name;
-                continue;
-            }
             $queue = [...($one['ext'] ?? [])];
             $seen = [];
             while ($queue) {

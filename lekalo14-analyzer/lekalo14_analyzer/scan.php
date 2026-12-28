@@ -8,16 +8,12 @@ $pf=new ParserFactory; $parser=method_exists($pf,'createForNewestSupportedVersio
 $CR=[];foreach(json_decode(file_get_contents(__DIR__.'/catalog.json'),true)['list'] as $r)$CR[$r['id']]=$r['find'];
 class V extends NodeVisitorAbstract{ public $out=[]; public $file; private $st=[]; private $m=null;
  function n($x){return $x? $x->toString():null;}
- function entityMark(Node $n){ if($n instanceof Node\Stmt\ClassLike){ foreach($n->attrGroups as $g) foreach($g->attrs as $a){ $last=explode('\\',$a->name->toString()); if(end($last)==='Entity') return true; } if($n->getDocComment()&&preg_match('~@ORM\\\\Entity(?![\\w\\\\])~',$n->getDocComment()->getText())) return true; } return false; } function enterNode(Node $n){
+ function enterNode(Node $n){
   if($n instanceof Node\Stmt\ClassLike && isset($n->name)){ $k=$n instanceof Node\Stmt\Interface_?'interface':($n instanceof Node\Stmt\Trait_?'trait':(($n instanceof Node\Stmt\Class_&&$n->isAbstract())?'abstract':'class'));
    $ext=[];if($n instanceof Node\Stmt\Class_&&$n->extends)$ext[]=$this->n($n->extends); if($n instanceof Node\Stmt\Interface_)foreach($n->extends as $e)$ext[]=$this->n($e);
    $imp=[];if(isset($n->implements))foreach($n->implements as $e)$imp[]=$this->n($e);
-   $this->st[]=['name'=>$n->namespacedName?$n->namespacedName->toString():$n->name->toString(),'kind'=>$k,'file'=>$this->file,'ext'=>$ext,'impl'=>$imp,'lines'=>$n->getEndLine()-$n->getStartLine()+1,'dec'=>0,'uses'=>[],'ctor'=>[],'new'=>[],'methods'=>[],'crit'=>[],'span'=>[],'hits'=>[],'ar'=>['self_write'=>false,'entity_mark'=>$this->entityMark($n)]];return; }
+   $this->st[]=['name'=>$n->namespacedName?$n->namespacedName->toString():$n->name->toString(),'kind'=>$k,'file'=>$this->file,'ext'=>$ext,'impl'=>$imp,'lines'=>$n->getEndLine()-$n->getStartLine()+1,'dec'=>0,'uses'=>[],'ctor'=>[],'new'=>[],'methods'=>[],'crit'=>[],'span'=>[],'hits'=>[]];return; }
   $i=count($this->st)-1; if($i<0)return; $c=&$this->st[$i];
-  if($n instanceof Node\Expr\MethodCall&&$n->name instanceof Node\Identifier){$nm=strtolower($n->name->toString());
-   if(($n->var instanceof Node\Expr\Variable&&$n->var->name==='this'&&in_array($nm,['save','delete','update','forcedelete'],true))
-    ||(($n->args[0]??null) instanceof Node\Arg&&$n->args[0]->value instanceof Node\Expr\Variable&&$n->args[0]->value->name==='this'&&in_array($nm,['persist','merge'],true)))
-    $c['ar']['self_write']=true;}
   if($n instanceof Node\Stmt\ClassMethod){$this->m=$n->name->toString();$c['methods'][$this->m]=0;$c['span'][$this->m]=[$n->getStartLine(),$n->getEndLine()]; if($this->m==='__construct')foreach($n->params as $p){$t=$p->type;if($t instanceof Node\NullableType)$t=$t->type;if($t instanceof Node\Name)$c['ctor'][]=$t->toString();}}
   if($n instanceof Node\Expr\New_&&$n->class instanceof Node\Name)$c['new'][]=$n->class->toString();
   if($n instanceof Node\Name\FullyQualified||($n instanceof Node\Name&&$n->isFullyQualified()))$c['uses'][$n->toString()]=($c['uses'][$n->toString()]??0)+1;

@@ -5,7 +5,7 @@
 // or an @Entity of its own that writes itself. A project base carries the library base.
 const { lineOf, isCall, isMember, walk, keyName } = require("../../js/signs_js.js");
 
-const SAVE_BASES = ["sequelize.Model", "sequelize-typescript.Model", "sequelize-typescript.SequelizeModel",
+const SAVE_BASES = ["sequelize.Model", "sequelize-typescript.Model",
   "typeorm.BaseEntity", "objection.Model"];
 const SELF_WRITES = ["save", "delete", "update", "remove", "insert"];
 const HAND_WRITES = ["save", "insert", "update", "delete", "remove"];
@@ -65,7 +65,7 @@ class ActiveRecordSign {
         if (isMember(node.callee) && !node.callee.computed && node.callee.object.type === "ThisExpression" && SELF_WRITES.includes(keyName(node.callee.property)))
           found = true;
         if (isMember(node.callee) && !node.callee.computed && node.arguments.length &&
-            node.arguments[0].type === "Identifier" && node.arguments[0].name === "this" &&
+            node.arguments[0].type === "ThisExpression" &&
             HAND_WRITES.includes(keyName(node.callee.property)))
           found = true;
       });

@@ -39,7 +39,7 @@ Go `ext` is empty for structs: embedding shows only in `uses`. Rust struct decla
 have no span of their own (the span is per method). PHP `ext` is resolved through the
 imports, so Eloquent chains are visible in the facts. Python `ext` is resolved through
 the imports, so Django chains are visible too. JavaScript `ext` is resolved through the
-imports, so Sequelize chains (project base to `sequelize-typescript.SequelizeModel`)
+imports, so Sequelize chains (project base to `sequelize-typescript.Model`)
 are visible. Java and C# `ext` is resolved through the imports as well.
 
 ## Step 2. The marks, per language
@@ -96,7 +96,7 @@ list of the found types, each with the conditions it passed.
 ### JavaScript
 
 1. **Row by base**: the `ext` chain reaches `sequelize.Model`,
-   `sequelize-typescript.SequelizeModel`, `typeorm.BaseEntity` or `objection.Model`
+   `sequelize-typescript.Model`, `typeorm.BaseEntity` or `objection.Model`
    (all carry `save()` on the base: fact 1 alone) **and** the class is a table, not a
    base: `@Table` / `@Entity` above the class, a `static tableName` at its head, or a
    `<Class>.init(...)` call in the file.

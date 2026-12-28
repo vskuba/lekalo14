@@ -50,19 +50,18 @@ def test_a_base_extended_by_the_project_is_not_a_row(tmp_path):
         ('Eloquent', list(NAMES), 'src/Bill.php', 3)]
 
 
-def test_doctrine_entities_are_an_active_record(tmp_path):
+def test_doctrine_entities_are_a_domain_model_and_no_active_record(tmp_path):
     files = {f'src/{name}.php': f'<?php\nnamespace App;\nuse Doctrine\\ORM\\Mapping as ORM;\n#[ORM\\Entity]\nclass {name} {{ function sum($x) {{ return $x + 1; }} }}\n'
             for name in NAMES}
-    assert found(tmp_path, files, 'active_record') == [('Entity', list(NAMES), 'src/Bill.php', 4)]
-
-
-def test_embeddables_and_plain_classes_are_no_active_record(tmp_path):
-    files = {f'src/{name}.php': f'<?php\nnamespace App;\nuse Doctrine\\ORM\\Mapping as ORM;\n#[ORM\\Embeddable]\nclass {name} {{ function sum($x) {{ return $x + 1; }} }}\n'
-            for name in NAMES}
     assert found(tmp_path, files, 'active_record') == []
+    assert found(tmp_path, files, 'domain_model') == [('Entity', list(NAMES), 'src/Bill.php', 4)]
 
 
 def test_an_active_record_is_no_domain_model(tmp_path):
-    files = {f'src/{name}.php': f'<?php\nnamespace App;\nuse Doctrine\\ORM\\Mapping as ORM;\n#[ORM\\Entity]\nclass {name} {{ function sum($x) {{ return $x + 1; }} }}\n'
+    assert found(tmp_path, eloquent(), 'domain_model') == []
+
+
+def test_embeddables_are_no_active_record(tmp_path):
+    files = {f'src/{name}.php': f'<?php\nnamespace App;\nuse Doctrine\\ORM\\Mapping as ORM;\n#[ORM\\Embeddable]\nclass {name} {{ function sum($x) {{ return $x + 1; }} }}\n'
             for name in NAMES}
-    assert found(tmp_path, files, 'domain_model') == []
+    assert found(tmp_path, files, 'active_record') == []
