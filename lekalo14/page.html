@@ -12,13 +12,13 @@
   --must:#14693F;--must-bg:#D9EFE2;--never:#AE2433;--never-bg:#FBE1E2;--thread:#B93D08;--thread-bg:#FBE8DA;
   --sans:"Segoe UI","Noto Sans",Ubuntu,"Helvetica Neue",Arial,sans-serif;
   --mono:"SF Mono",Consolas,"Ubuntu Mono","DejaVu Sans Mono",Menlo,monospace;
-  --k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;
+  --k-design:#C2410C;--k-pattern:#1D63C4;--k-draft:#5B6472;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;
   color-scheme:light;
 }
 :root[data-theme=dark]{
   --bg:#141A29;--paper:#1D2538;--ink:#EDF1F9;--muted:#B0BBD1;--line:#7484A5;--soft:#2A3450;--hair:#354162;
   --must:#6FD39F;--must-bg:#173A30;--never:#FF9094;--never-bg:#43222E;--thread:#FF9F1C;--thread-bg:#3D3120;
-  --k-design:#FF9F43;--k-pattern:#5CB8FF;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-analyzer:#A3ABFF;--k-errors:#FF8F8F;
+  --k-design:#FF9F43;--k-pattern:#5CB8FF;--k-draft:#A9B4C4;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-analyzer:#A3ABFF;--k-errors:#FF8F8F;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -73,13 +73,13 @@ main:focus{outline:none}
 
 /* the icon of a kind: one shape and one colour everywhere */
 .kind{width:17px;height:17px;flex:none;vertical-align:-3px}
-.kind.errors{color:var(--k-errors)}.kind.analyzer{color:var(--k-analyzer)}.kind.design{color:var(--k-design)}.kind.table{color:var(--k-overview)}.kind.standard{color:var(--k-analyzer)}.kind.tree{color:var(--k-validator)}.kind.pattern{color:var(--k-pattern)}.kind.system{color:var(--k-system)}.kind.validator{color:var(--k-validator)}.kind.helper{color:var(--k-helper)}.kind.files{color:var(--k-files)}.kind.exceptions{color:var(--k-exceptions)}.kind.overview{color:var(--k-overview)}
+.kind.errors{color:var(--k-errors)}.kind.analyzer{color:var(--k-analyzer)}.kind.design{color:var(--k-design)}.kind.table{color:var(--k-overview)}.kind.standard{color:var(--k-analyzer)}.kind.tree{color:var(--k-validator)}.kind.pattern{color:var(--k-pattern)}.kind.draft{color:var(--k-draft)}.kind.system{color:var(--k-system)}.kind.validator{color:var(--k-validator)}.kind.helper{color:var(--k-helper)}.kind.files{color:var(--k-files)}.kind.exceptions{color:var(--k-exceptions)}.kind.overview{color:var(--k-overview)}
 .menu a .kind{margin-right:5px}
 .menu h2{display:flex;align-items:center;gap:9px;position:sticky;top:0;z-index:1;margin:14px -8px 6px;padding:8px 18px;font-size:14px;background:color-mix(in srgb,var(--c) 17%,var(--paper));border-top:1.5px solid color-mix(in srgb,var(--c) 55%,var(--paper))}
 .menu h2 .n{margin-left:auto;font-weight:400;color:var(--ink)}.menu h2 .kind{width:20px;height:20px}
-.menu a[aria-current],.views .btn[aria-pressed=true]{--k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;}
-:root[data-theme=dark] :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#C2410C;--k-pattern:#1D63C4;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;}
-:root:not([data-theme=dark]) :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#FF9F43;--k-pattern:#5CB8FF;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-analyzer:#A3ABFF;--k-errors:#FF8F8F;}
+.menu a[aria-current],.views .btn[aria-pressed=true]{--k-design:#C2410C;--k-pattern:#1D63C4;--k-draft:#5B6472;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;}
+:root[data-theme=dark] :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#C2410C;--k-pattern:#1D63C4;--k-draft:#5B6472;--k-system:#7A3FC0;--k-validator:#0E7A5A;--k-helper:#5F6B00;--k-files:#9A6700;--k-exceptions:#C0265E;--k-overview:#0B7285;--k-analyzer:#4650C8;--k-errors:#B3261E;}
+:root:not([data-theme=dark]) :is(.menu a[aria-current],.views .btn[aria-pressed=true]){--k-design:#FF9F43;--k-pattern:#5CB8FF;--k-draft:#A9B4C4;--k-system:#C29BFF;--k-validator:#4FD6A5;--k-helper:#C9DA5C;--k-files:#FFD15C;--k-exceptions:#FF82A9;--k-overview:#5FD9E8;--k-analyzer:#A3ABFF;--k-errors:#FF8F8F;}
 .head h1 .kind{width:32px;height:32px;margin-right:12px;vertical-align:-4px}.head h1 .known .kind{width:20px;height:20px;margin-right:7px;vertical-align:-3px}
 .yoke .kind{margin-right:7px}
 
@@ -293,8 +293,8 @@ details.src summary{cursor:pointer;margin-bottom:8px;overflow-wrap:anywhere}
 .row:hover{background:var(--soft)}
 .row .p{font:14px/1.6 var(--mono);overflow-wrap:anywhere;padding-left:calc(var(--d,0)*18px)}.ftree .row .p{display:flex}.ftree .row .p i{flex:none}
 .row .p i{font-style:normal;display:inline-block;width:16px;color:var(--muted)}
-.brick .kind{color:inherit;width:15px;height:15px;display:block}.brick{display:inline-block}.brick.design{color:var(--k-design)}.brick.pattern{color:var(--k-pattern)}.brick.none{color:var(--muted)}.brick.system{color:var(--k-system)}.brick.errors{color:var(--k-errors)}.brick.cut{color:var(--k-overview)}.brick.excused{color:var(--k-exceptions)}
-.num.design{background:var(--k-design)}.num.pattern{background:var(--k-pattern)}.num.none{background:color-mix(in srgb,var(--muted) 30%,var(--paper));color:var(--ink)}.num.system{background:var(--k-system)}.num.cut{background:var(--k-overview)}.ghost .nm{opacity:.75;text-decoration:line-through dashed 1px}.num.excused{background:var(--k-exceptions)}
+.brick .kind{color:inherit;width:15px;height:15px;display:block}.brick{display:inline-block}.brick.design{color:var(--k-design)}.brick.pattern{color:var(--k-pattern)}.brick.draft{color:var(--k-draft)}.brick.none{color:var(--muted)}.brick.system{color:var(--k-system)}.brick.errors{color:var(--k-errors)}.brick.cut{color:var(--k-overview)}.brick.excused{color:var(--k-exceptions)}
+.num.design{background:var(--k-design)}.num.pattern{background:var(--k-pattern)}.num.draft{background:var(--k-draft)}.num.none{background:color-mix(in srgb,var(--muted) 30%,var(--paper));color:var(--ink)}.num.system{background:var(--k-system)}.num.cut{background:var(--k-overview)}.ghost .nm{opacity:.75;text-decoration:line-through dashed 1px}.num.excused{background:var(--k-exceptions)}
 .cover{display:grid;grid-template-columns:repeat(var(--kinds),62px) 56px 48px;gap:4px;align-items:center;text-align:right;font-variant-numeric:tabular-nums}.cover small{font-size:13px;color:var(--muted)}.cover b{font-weight:600;font-size:14px}
 .num{height:21px;border-radius:4px;font:700 13px/21px var(--sans);display:flex;align-items:center;justify-content:center;gap:5px;color:var(--bg)}.num.errors{background:var(--k-errors)}.num .kind{color:inherit;width:14px;height:14px}.num.whole{color:var(--k-validator);font-size:17px}
 .keys{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}.keys .btn{display:inline-flex;align-items:center;gap:9px}.keys .btn[aria-pressed=true]{border-color:var(--thread);background:var(--thread-bg)}.keys small{font-size:13px;opacity:.8}
@@ -421,14 +421,18 @@ const KIND = {
   helper: [["M13.500 1.500a5 5 0 0 0-4.700 6.700L1.800 15.200a2.100 2.100 0 0 0 3 3l7-7A5 5 0 0 0 18.300 5l-3 3-2.600-.700-.700-2.600 3-3a5 5 0 0 0-1.500-.200z", 1]],
   validator: [["M10 1l7.500 2.800v5.700c0 4.600-3.200 7.900-7.500 9.500-4.300-1.600-7.500-4.900-7.500-9.500V3.800z", .3], ["M10 1l7.500 2.800v5.700c0 4.600-3.200 7.900-7.500 9.500-4.300-1.600-7.500-4.900-7.500-9.500V3.800z", 0], ["M6.200 9.800l2.800 2.900 5-5.400", 0]],
 };
+KIND.draft = KIND.pattern;
 /* the icon of a kind of thing: a design pattern, a pattern, a validator and so on */
 const kind = k => s("svg", { viewBox: "0 0 20 20", class: "kind " + k, "aria-hidden": "true" }, ...KIND[k].map(([d, fill]) =>
   s("path", { d, "fill-rule": "evenodd", fill: fill ? "currentColor" : "none", "fill-opacity": fill || 1, stroke: fill ? "none" : "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" })));
-const kindOf = name => DS[name] ? "design" : byName[name]?.system ? "system" : "pattern";
+/* `lekalo14 init` guesses patterns by the names of the files and leaves TODO for a person: drafts until then */
+const isDraft = p => !p.system && p.description.trim() === "TODO";
+const aboutOf = p => isDraft(p) ? "A draft, not described yet" : p.description;
+const kindOf = name => DS[name] ? "design" : byName[name]?.system ? "system" : byName[name] && isDraft(byName[name]) ? "draft" : "pattern";
 /* the icon of a name: a design pattern that follows a known one has the dots, one of our own (custom) the two orange patterns */
 const iconOf = name => DS[name]?.purpose ? "standard" : kindOf(name);
 /* the name of a pattern, a design pattern, a validator or a helper: a link with its icon, the same everywhere */
-const named = (name, k = kindOf(name), arg) => h("a.lnk.named", { href: link(k === "system" ? "pattern" : k, name, arg) }, kind(k === "design" ? iconOf(name) : k), name);
+const named = (name, k = kindOf(name), arg) => h("a.lnk.named", { href: link(k === "system" || k === "draft" ? "pattern" : k, name, arg) }, kind(k === "design" ? iconOf(name) : k), name);
 /* a long name may break after an underscore */
 const nm = t => t.split(/(?<=[_/])/).flatMap((x, i) => i ? [h("wbr"), x] : [x]);
 const GAP = /\{([^{}]*)\}|\*\*|\*/g;
@@ -489,27 +493,29 @@ const groupBy = (list, of) => { const by = new Map(); list.forEach(x => by.has(o
 const folder = at => ({ dirs: new Map(), own: [], at });
 const dig = (root, parts) => parts.reduce((n, k) => { if (!n.dirs.has(k)) n.dirs.set(k, folder(n.at + k + "/")); return n.dirs.get(k); }, root);
 const dirsOf = path => path.split("/").slice(0, -1);
-const system = P.filter(p => p.system), ours = P.filter(p => !p.system);
-const groups = () => groupBy(ours, p => p.source.replace(".lekalo14/", ""));
+const system = P.filter(p => p.system), ours = P.filter(p => !p.system && !isDraft(p)), drafts = P.filter(isDraft);
+const groups = list => groupBy(list, p => p.source.replace(".lekalo14/", ""));
 /* ---------- views ---------- */
 function viewOverview(_, arg) {
   const turn = id => { seen.over = id; if (location.hash.startsWith("#/files")) history.replaceState(null, "", "#/"); };
-  const box = h("div"), tab = D.designs.length || seen.over !== "design" ? seen.over : "pattern";
+  const box = h("div"), tab = D.designs.length || seen.over !== "design" ? seen.over : ours.length || !drafts.length ? "pattern" : "draft";
   /* a card opens a tab of this page or another address */
   const open = to => { keep = scrollY; if (to[0] !== "#") turn(to); if (to[0] !== "#" || to === location.hash) return route(); if (!to.startsWith("#/files")) keep = null; location.hash = to; };
   const fact = (icon, n, text, to, cls = "") => h("button.fact" + cls, { type: "button", onclick: () => open(to) }, h("b", {}, kind(icon), num(n)), h("span", {}, n === 1 ? text.replace(/^files/, "file").replace(/s$/, "") : text));
   const files = what => "#/files?" + encodeURIComponent(what), bare = total.none || 0, designs = D.designs.length;
-  const pane = { project: () => projectView(arg), design: mapView, pattern: () => tilesView(groups()),
+  const pane = { project: () => projectView(arg), design: mapView, pattern: () => tilesView(groups(ours)),
+    draft: () => [h("p.muted", { style: "margin-bottom:16px" }, "lekalo14 guessed these patterns from the names of the files. Write a description to make one yours."), tilesView(groups(drafts))],
     system: () => [h("p.muted", { style: "margin-bottom:16px" }, "lekalo14 brings these patterns itself, they are the same in every project."), tilesView([["", system]])] };
   box.append(h("div.head", {}, h("h1", {}, kind("overview"), "Overview"), h("p", {}, "What the project is made of and where it lies")),
     h("div.facts", {}, fact("files", D.files.length - bare, "files covered", files(COVERED)),
       designs ? fact("design", designs, "design patterns", "design") : "",
-      fact("pattern", ours.length, "patterns", "pattern"),
+      ours.length || !drafts.length ? fact("pattern", ours.length, "patterns", "pattern") : "",
+      drafts.length ? fact("draft", drafts.length, "drafts", "draft") : "",
       fact("errors", D.errors.length, "errors", "#/errors", D.errors.length ? ".bad.errors" : ""),
       fact("exceptions", D.exceptions.length, "exceptions", "#/exceptions"),
       bare ? fact("files", bare, "files not covered", files(BARE), ".bare") : ""),
     tabBar([["project", "files", "Project", D.files.length], designs && ["design", "design", "Design patterns", designs],
-      ["pattern", "pattern", "Patterns", ours.length], system.length && ["system", "system", "System patterns", system.length]].filter(Boolean), tab, turn),
+      (ours.length || !drafts.length) && ["pattern", "pattern", "Patterns", ours.length], drafts.length && ["draft", "draft", "Drafts", drafts.length], system.length && ["system", "system", "System patterns", system.length]].filter(Boolean), tab, turn),
     h("div.pane", { role: "tabpanel" }, pane[tab]()));
   return box;
 }
@@ -523,7 +529,7 @@ const designTree = () => treeOf(designOrder().filter(d => !partOf(d).length).map
 /* every pattern as a piece of one size, the largest first, by the file that describes it */
 function tilesView(all) {
   return h("div", {}, all.map(([k, list]) => h("section.cloth", {}, all.length > 1 && h("h2.mono", {}, k), h("div.tiles", {}, largest(list).map(p => piece("a.tile" + (p.at.length ? "" : ".none"), { arm: 15, deep: 42, neck: 13, stitch: 0 }, { href: link("pattern", p.name) },
-    h("span.sum", {}, num(p.at.length), h("small", {}, p.at.length === 1 ? " file" : " files")), h("span.nm", {}, kind(iconOf(p.name)), nm(p.name)), h("span.about", {}, p.description)))))));
+    h("span.sum", {}, num(p.at.length), h("small", {}, p.at.length === 1 ? " file" : " files")), h("span.nm", {}, kind(iconOf(p.name)), nm(p.name)), h("span.about", {}, aboutOf(p))))))));
 }
 /* the tree of design patterns and the pattern under the mouse in full */
 function mapView() {
@@ -658,9 +664,9 @@ function viewPattern(name, arg) {
   if (arg !== seen.arg) { seen.arg = arg; if (at >= 0) { inTree = true; Object.assign(seen, { file: arg, reveal: true }); } }
   const gone = at < 0 && FILE.get(arg)?.cut.find(([i]) => P[i] === p)?.[1];
   const box = h("div"), tab = n && inTree && !gone ? "tree" : "pattern";
-  box.append(h("div.head", {}, h("h1", {}, kind(iconOf(p.name)), nm(p.name)), h("p", {}, p.description, p.system ? " (a system pattern: lekalo14 brings it)" : "")), source(p, gone));
+  box.append(h("div.head", {}, h("h1", {}, kind(iconOf(p.name)), nm(p.name)), h("p", {}, isDraft(p) ? "Draft: lekalo14 guessed it from the names of the files. Write a description to make it yours." : p.description, p.system ? " (a system pattern: lekalo14 brings it)" : "")), source(p, gone));
   if (gone) box.append(h("p.gone", {}, kind("cut"), h("span.mono", {}, arg), " is let go here by ", h("span.mono", {}, "except: ", gaps(gone))));
-  if (n) box.append(tabBar([["pattern", "pattern", "Pattern"], ["tree", "tree", "Tree", many(n, "file")]], tab, id => { inTree = id === "tree"; if (gone) history.replaceState(null, "", link("pattern", name)); }));
+  if (n) box.append(tabBar([["pattern", isDraft(p) ? "draft" : "pattern", "Pattern"], ["tree", "tree", "Tree", many(n, "file")]], tab, id => { inTree = id === "tree"; if (gone) history.replaceState(null, "", link("pattern", name)); }));
   if (tab === "tree") { box.append(h("div.pane", { role: "tabpanel" }, filesView(p, pins, debt))); return box; }
   box.append(
     h("div.three.pane", {},
@@ -682,7 +688,7 @@ function rolePiece(name, mark, values, says = COUNT[mark]) {
   const p = byName[name], raw = p.files[0], parts = raw.split("/");
   return h("div.role", {}, piece("div", { deep: 74, arm: 26, neck: 20, stitch: 9, many: "+*".includes(mark) && mark, maybe: "?*".includes(mark) && mark }, { "data-piece": name },
     h("div.yoke", {}, h("a", { href: link("pattern", name) }, kind(iconOf(name)), h("span.nm", {}, nm(name))), h("small", {}, says)),
-    h("p.about", {}, p.description),
+    h("p.about", {}, aboutOf(p)),
     h("ul.path", {}, parts.map((seg, d) => h("li", { style: `--d:${d}` }, gaps(seg, values), d < parts.length - 1 ? h("span.muted", {}, "/") : null))),
     p.files.length > 1 ? h("p.or", {}, "or ", p.files.slice(1).map((f, i) => [i ? ", " : "", gaps(f, values)])) : null,
     h("div.in", {}, h("ul", {}, p.lines.map(l => h("li", {}, icon(l.never ? "x" : "m"), h("span", {}, gaps(l.raw, values)))), p.validators.map(v => h("li", {}, icon("v"), h("span", {}, v.name)))),
@@ -985,7 +991,7 @@ function viewDesign(name, arg) {
 
 /* what a file has; one file can have several. Not covered: no pattern, or only one that any file of the folder fits */
 const excused = new Map(D.exceptions.map(e => [e[0], e[2]])), faulty = new Map(D.errors.filter(e => e[0] !== "none").map(e => [e[1], e]));
-const COVER = { design: ["In a design pattern", "design"], pattern: ["In a pattern", "pattern"], system: ["In a system pattern", "system"], none: ["Not covered", "files"], errors: ["With an error", "errors"], excused: ["With an exception", "exceptions"], cut: ["Let go by except", "cut"] };
+const COVER = { design: ["In a design pattern", "design"], pattern: ["In a pattern", "pattern"], draft: ["In a draft", "draft"], system: ["In a system pattern", "system"], none: ["Not covered", "files"], errors: ["With an error", "errors"], excused: ["With an exception", "exceptions"], cut: ["Let go by except", "cut"] };
 const BARE = "not covered", COVERED = "covered";
 /* files that are not there and are spoken of: missing ones and those allowed to be missing */
 const GHOSTS = [...new Set([...faulty.values()].filter(e => e[0] === "missing").map(e => e[1]).concat([...excused.keys()]))].filter(x => !FILE.has(x)).map(path => ({ path, judged: [], cut: [], ghost: excused.has(path) ? "allowed to be missing" : "missing" }));
@@ -1003,7 +1009,7 @@ const takesAny = ([i, at]) => !P[i].system && !P[i].lines.length && !P[i].valida
 const inDesign = new Set(D.designs.flatMap(d => d.roles.flatMap(deepNames)));
 const coverOf = f => f.cover ??= (() => {
   const mine = f.judged.filter(j => inDesign.has(P[j[0]].name) || !takesAny(j)).map(j => P[j[0]]);
-  const yes = { design: mine.some(p => inDesign.has(p.name)), pattern: mine.some(p => !p.system), system: mine.some(p => p.system), none: !f.ghost && !mine.length, errors: faulty.has(f.path), excused: excused.has(f.path), cut: f.cut.length > 0 && !f.judged.some(j => inDesign.has(P[j[0]].name) || P[j[0]].lines.length || P[j[0]].validators.length) };
+  const yes = { design: mine.some(p => inDesign.has(p.name)), pattern: mine.some(p => !p.system && !isDraft(p)), draft: mine.some(isDraft), system: mine.some(p => p.system), none: !f.ghost && !mine.length, errors: faulty.has(f.path), excused: excused.has(f.path), cut: f.cut.length > 0 && !f.judged.some(j => inDesign.has(P[j[0]].name) || P[j[0]].lines.length || P[j[0]].validators.length) };
   return Object.keys(COVER).filter(k => yes[k]);
 })();
 /* the design patterns a file is a part of, the outer ones too */
@@ -1020,9 +1026,9 @@ const lacking = new Set(ALL.filter(f => has(f, "none") || has(f, "errors")).flat
 const bricks = (c, at) => KINDS.map(k => k === "none" && !lacking.has(at) ? h("span.num.whole", { role: "img", "aria-label": "Every file is covered, no error", title: "Every file is covered, no error" }, "✓")
   : h("span.num" + (c[k] ? "." + k : ""), { title: c[k] ? `${COVER[k][0]}: ${num(c[k])}` : "" }, c[k] ? [kind(COVER[k][1]), num(c[k])] : ""));
 /* what the row of a file says by the names of its patterns, so it has no mark of its own */
-const NAMED = ["design", "pattern", "system"];
+const NAMED = ["design", "pattern", "draft", "system"];
 /* the names of the columns above the bricks */
-const HEADS = { design: "Design", pattern: "Pattern", system: "System", none: "Not covered", errors: "Error", excused: "Exception", cut: "Let go" };
+const HEADS = { design: "Design", pattern: "Pattern", draft: "Draft", system: "System", none: "Not covered", errors: "Error", excused: "Exception", cut: "Let go" };
 const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Design Patterns and Patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
 /* a folder tree of files; folders with one child are joined */
 function fileTree(files, open) {
@@ -1055,7 +1061,7 @@ function projectView(arg = "") {
   const box = h("div"), out = h("div"), note = h("p.muted", { style: "margin-bottom:8px;font-size:14px", "aria-live": "polite" });
   const text = h("input", { type: "search", placeholder: "Part of a path", "aria-label": "Part of a path", value: arg || "" });
   const pick = h("select", { "aria-label": "Pattern" }, h("option", { value: "" }, "Every pattern"), h("option", { value: "+", selected: dressed }, "Covered"), KINDS.map(k => total[k] ? h("option", { value: "/" + k, selected: k === "none" && bare }, COVER[k][0]) : ""), P.filter(p => p.at.length).map(p => h("option", { value: p.name }, `${p.name} (${num(p.at.length)})`)));
-  const shown = KINDS.filter(k => total[k]), keys = shown.map(k => h("button.btn", { type: "button", "aria-pressed": "false", onclick: () => { pick.value = pick.value === "/" + k ? "" : "/" + k; run(); } }, h("span.brick." + k, {}, kind(COVER[k][1])), COVER[k][0], h("b", {}, num(total[k])), ["design", "pattern", "system", "none"].includes(k) && h("small", {}, share(total[k], D.files.length))));
+  const shown = KINDS.filter(k => total[k]), keys = shown.map(k => h("button.btn", { type: "button", "aria-pressed": "false", onclick: () => { pick.value = pick.value === "/" + k ? "" : "/" + k; run(); } }, h("span.brick." + k, {}, kind(COVER[k][1])), COVER[k][0], h("b", {}, num(total[k])), ["design", "pattern", "draft", "system", "none"].includes(k) && h("small", {}, share(total[k], D.files.length))));
   /* shows everything again; it stands here only while something is chosen */
   const reset = h("button.btn.reset", { type: "button", title: "Show every file again", hidden: true, onclick: () => {
     text.value = pick.value = ""; if (location.hash.startsWith("#/files")) history.replaceState(null, "", "#/"); run(); text.focus({ preventScroll: true }); } }, kind("reset"), "Reset");
@@ -1166,7 +1172,8 @@ function menu() {
   if (!q) out.push(item("#/", "Overview", null, "overview"), analyzerItem(item), item("#/errors", "Errors", D.errors.length, "errors"), item("#/exceptions", "Exceptions", D.exceptions.length + D.debt.length, "exceptions"));
   else { const n = D.files.filter(f => f.path.toLowerCase().includes(q)).length; if (n) out.push(item("#/files?" + encodeURIComponent($("q").value.trim()), `Files with “${$("q").value.trim()}”`, n, "files")); }
   add("Design patterns", designOrder().filter(d => has(d.name, d.description, ...d.roles.flatMap(r => r.names))).map(d => item(link("design", d.name), d.name, d.copies.length, iconOf(d.name))), "design");
-  add("Patterns", groups().map(([file, list]) => { const l = largest(list.filter(pat)); return l.length ? [h("h3", {}, file), ...l.map(p => item(link("pattern", p.name), p.name, p.at.length, "pattern"))] : []; }), "pattern");
+  for (const [title, all, k] of [["Patterns", ours, "pattern"], ["Drafts", drafts, "draft"]])
+    add(title, groups(all).map(([file, list]) => { const l = largest(list.filter(pat)); return l.length ? [h("h3", {}, file), ...l.map(p => item(link("pattern", p.name), p.name, p.at.length, k))] : []; }), k);
   add("System patterns", largest(system.filter(pat)).map(p => item(link("pattern", p.name), p.name, p.at.length, "system")), "system");
   const vs = D.validators.filter(v => has(v.name, v.about)); if (vs.length) add("Validators", [q ? [] : [item("#/validators", "All validators", vs.length, "validator")], vs.map(v => item(link("validator", v.name), v.name, null, "validator"))], "validator");
   const hs = D.helpers.filter(x => has(x.name, x.about)); if (hs.length) add("Helpers", [q ? [] : [item("#/helpers", "All helpers", hs.length, "helper")], hs.map(x => item(link("helper", x.name), x.name, x.users.length, "helper"))], "helper");

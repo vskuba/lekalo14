@@ -200,3 +200,17 @@ def test_the_analyzer_keeps_its_place_when_it_is_not_installed():
     assert text.count("analyzerItem(item), ") == 1
     assert "analyzer: viewAnalyzer" in text
     assert """command('pip install "lekalo14[analyzer]"')""" in text
+
+
+def test_what_init_guessed_is_a_draft_on_the_page(tmp_path):
+    """`init` leaves TODO in every description, and by this word the page puts a pattern into Drafts."""
+    for name in ("a", "b", "c", "d"):
+        (tmp_path / "shop" / name).mkdir(parents=True)
+        (tmp_path / "shop" / name / "screen.py").write_text("x = 1\n")
+    for words in (["init", "-q", "-b", "master"], ["add", "-A"], ["commit", "-qm", "base"]):
+        subprocess.run(["git", *words], cwd=tmp_path, check=True)
+    main(["init", str(tmp_path)])
+    text, data = page(tmp_path)
+    guessed = [one for one in data["patterns"] if not one["system"]]
+    assert guessed and {one["description"] for one in guessed} == {"TODO"}
+    assert 'const isDraft = p => !p.system && p.description.trim() === "TODO";' in text

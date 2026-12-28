@@ -2,6 +2,11 @@
 
 A change that finds less is named first.
 
+## Next
+
+- The map keeps the patterns `lekalo14 init` guessed apart from the patterns of the project: they stand in a section
+  of their own, Drafts, with a grey icon. A draft becomes a pattern when its `TODO` gives way to a description.
+
 ## 1.5.2
 
 - The rule "A long file does one job" sees JavaScript, Go and Rust files with code outside the functions: before, that
