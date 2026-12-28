@@ -70,7 +70,18 @@ def test_a_guess_leaves_where_the_language_has_an_exact_sign():
         rules = export.rules_without_guesses(data['single'], signs)
         guessed = {one['kind'] for one in rules if one.get('contract') != 'external' and not one.get('whole')}
         assert not guessed & exact, language
-        assert {'page_controller', 'data_transfer_object'} <= guessed, language
-        assert [one['kind'] for one in rules if one.get('whole')] == ['strategy'], language
+        assert [one['kind'] for one in rules if one.get('whole')] == ['strategy', 'page_controller', 'data_transfer_object'], language
         assert [one for one in rules if one.get('contract') == 'external'] == [
             one for one in data['single'] if one.get('contract') == 'external'], language
+
+
+def test_a_class_without_logic_keeps_its_file_as_a_part(monkeypatch):
+    """A repository that only names its table has no circle, yet the list of files names it."""
+    from lekalo14_analyzer.steps import model
+    monkeypatch.setattr(model, 'D', [
+        {'name': 'shop.UserRepository', 'kind': 'class', 'file': 'shop/user.py', 'methods': ['table']},
+        {'name': 'shop', 'kind': 'module', 'file': 'shop/__init__.py', 'methods': ['run']}], raising=False)
+    monkeypatch.setattr(model, 'A', {}, raising=False)
+    home = export.part_home()
+    assert export.resolve_group_part('shop.UserRepository', {}, home, {}) == ([], ['UserRepository', 'shop/user.py'])
+    assert export.resolve_group_part('shop.run', {}, home, {})[1] == ['run', 'shop/__init__.py']

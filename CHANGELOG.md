@@ -9,6 +9,9 @@ A change that finds less is named first.
 - The analyzer finds more in Python. Strategy: also when the table goes to a helper that takes one by key, and the class
   taken when the key is unknown counts too. Template Method: also without classes, when one function gets its steps from
   three or more files.
+- Three new signs of Python. Repository: three or more classes named so extend one base class, also when a library
+  brings it. Page Controller: functions that answer the requests of a web framework, such as FastAPI or Flask. Data
+  Transfer Object: classes of pydantic that only carry data.
 - Python files with a method called on an object kept in a list or a dict, or with `tuple[()]`, are not left out any more.
 
 ## 1.5.2

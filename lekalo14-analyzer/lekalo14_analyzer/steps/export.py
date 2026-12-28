@@ -488,10 +488,11 @@ def build_output(run):
     return d
 
 
-def method_home():
-    """The file of every method, by its class and method name."""
+def part_home():
+    """The file of every class and of every method, by its full name: a part of a pattern may hold no logic at all."""
     from . import model
-    return {one['name'] + '.' + fn if one['name'] else fn: one['file'] for one in model.D for fn in one['methods']}
+    homes = {one['name']: one['file'] for one in model.D if one['kind'] != 'module'}
+    return homes | {one['name'] + '.' + fn if one['name'] else fn: one['file'] for one in model.D for fn in one['methods']}
 
 
 def item_places(run):
@@ -525,7 +526,7 @@ def add_found_groups(d, run, type_index):
     found = [g for one in model.D for g in one.get('groups', ())]
     if not found:
         return
-    home = method_home()
+    home = part_home()
     places = item_places(run)
     d['fg'] = []
     for g in found:

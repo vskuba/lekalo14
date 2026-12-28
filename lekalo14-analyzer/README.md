@@ -85,7 +85,7 @@ python -m lekalo14_analyzer . --language go
 
 ## Design patterns it knows by the code
 
-Twenty-four design patterns, each language by its own signs:
+Twenty-seven design patterns, each language by its own signs:
 
 | Design pattern | Languages |
 |---|---|
@@ -96,7 +96,7 @@ Twenty-four design patterns, each language by its own signs:
 | Abstract Factory | all but Java and Go |
 | Command | PHP, Java, C#, JavaScript |
 | Prototype | Python, PHP, Java, C# |
-| Specification | Python |
+| Specification, Repository, Page Controller, Data Transfer Object | Python |
 | Provider, Module | JavaScript |
 
 No AI model takes part and nothing is guessed: the criteria are exact, and the same code always gives the same picture. What you find here is a good start for `design_patterns.yaml`; from then on the [check of lekalo14](https://github.com/vskuba/lekalo14#design-patterns) keeps it.
