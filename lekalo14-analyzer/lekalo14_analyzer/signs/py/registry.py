@@ -451,6 +451,270 @@ def put_candidates(field, reader, full, field_notes, bad_fields, resolver):
     return candidates, declared
 
 
+@dataclass
+class ModuleState:
+    """What the functions of a module put into and give from its maps."""
+    dicts: set
+    dict_notes: dict
+    puts: list
+    gives: list
+    touched: set
+    local_gives: list
+
+
+@dataclass
+class ModuleFunction:
+    """One function being read: its annotations, parameters, locals, outer function and decorator flag."""
+    function: object
+    outer: object
+    annotations: dict
+    params: set
+    own_params: set
+    locals_map: dict
+    dicts: set
+    resolver: object
+    decorator: bool
+
+
+@dataclass
+class ModuleRead:
+    """One module being read: its name, file, resolver, decorator names and found list."""
+    found: list
+    module: str
+    rel: str
+    resolver: object
+    decorator_names: set
+
+
+@dataclass
+class ModulePut:
+    """A put into a module map by one function with its context."""
+    dict_name: str
+    key: object
+    value: object
+    outer: object
+    line: int
+    annotations: dict
+    decorator: bool
+    function: object
+    locals_map: dict
+
+
+def module_dicts(tree):
+    """Module-level maps, with notes of their declared value types."""
+    dicts = set()
+    dict_notes = {}
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if map_annotation(node.annotation):
+                dicts.add(node.target.id)
+                dict_notes.setdefault(node.target.id, []).append(node.annotation)
+            if isinstance(node.value, ast.Dict):
+                dicts.add(node.target.id)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and dict_value(node.value):
+                    dicts.add(target.id)
+                    dict_notes.setdefault(target.id, []).append(node.value)
+    return dicts, dict_notes
+
+
+def module_functions(body):
+    """Functions of a module, including nested ones, with their enclosing functions."""
+    functions = []
+
+    def collect(nodes, ancestors):
+        for node in nodes:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                functions.append((node, ancestors))
+                collect(node.body, ancestors + [node])
+            elif isinstance(node, ast.ClassDef):
+                continue
+            else:
+                for field, value in ast.iter_fields(node):
+                    if isinstance(value, list):
+                        collect([one for one in value if isinstance(one, ast.stmt)], ancestors)
+                    elif isinstance(value, ast.stmt):
+                        collect([value], ancestors)
+
+    collect(body, [])
+    return functions
+
+
+def module_decorator_names(tree):
+    """Names used as decorators on functions and classes of a module."""
+    names = set()
+    for node in module_nodes(tree.body):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for decorator in node.decorator_list:
+            target = decorator.func if isinstance(decorator, ast.Call) else decorator
+            name = last_name(target)
+            if name:
+                names.add(name)
+    return names
+
+
+def function_context(function, ancestors, dicts, resolver, nodes):
+    """Annotations, parameters, locals and decorator flag of a module function."""
+    scope = ancestors + [function]
+    annotations = {}
+    for one in scope:
+        annotations.update(param_annotations(one))
+    outer = scope[0]
+    nested = len(scope) > 1
+    return ModuleFunction(
+        function=function,
+        outer=outer,
+        annotations=annotations,
+        params=set(annotations),
+        own_params=set(param_annotations(function)),
+        locals_map=local_assignments_in(nodes),
+        dicts=dicts,
+        resolver=resolver,
+        decorator=nested and returns_named_function(outer, function.name),
+    )
+
+
+def module_put(dict_name, key, value, ctx, line):
+    """A put into a module map by a function with its context."""
+    return ModulePut(dict_name, key, value, ctx.outer, line, ctx.annotations,
+                     ctx.decorator, ctx.function, ctx.locals_map)
+
+
+def touch_named_map(node, ctx, state):
+    """Touch a module map named by a target or receiver expression."""
+    name = target_name(node)
+    if name in ctx.dicts:
+        state.touched.add(name)
+
+
+def module_assign_put(target, value, ctx, state, line):
+    """Record a module map subscript assignment as a put when its key fits."""
+    if not (isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name)
+            and target.value.id in ctx.dicts):
+        return
+    if key_ok(target.slice, ctx.params, ctx.locals_map, ctx.resolver):
+        state.puts.append(module_put(target.value.id, target.slice, value, ctx, line))
+
+
+def scan_module_assign(one, ctx, state):
+    """Scan a module function assignment for map puts and touches."""
+    for target in one.targets:
+        module_assign_put(target, one.value, ctx, state, one.lineno)
+        touch_named_map(target, ctx, state)
+
+
+def module_setdefault_put(one, ctx, state):
+    """Record a module map setdefault put when its key fits."""
+    if key_ok(one.args[0], ctx.params, ctx.locals_map, ctx.resolver):
+        state.puts.append(module_put(one.func.value.id, one.args[0], one.args[1], ctx, one.lineno))
+
+
+def scan_module_call(one, ctx, state):
+    """Scan a call for module map setdefault puts and touches."""
+    if (one.func.attr == 'setdefault' and isinstance(one.func.value, ast.Name)
+            and one.func.value.id in ctx.dicts and len(one.args) >= 2):
+        module_setdefault_put(one, ctx, state)
+    if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
+        touch_named_map(one.func.value, ctx, state)
+
+
+def module_return_subscript(value, ctx, line, local_gives):
+    """Record a module map subscript return when its key is an own parameter or local."""
+    if not (isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name)
+            and value.value.id in ctx.dicts):
+        return False
+    if key_ok(value.slice, ctx.own_params, ctx.locals_map, ctx.resolver):
+        local_gives.append((value.value.id, value.slice, ctx.function, line))
+    return True
+
+
+def module_return_get(value, ctx, line, local_gives):
+    """Record a module map get return when its key is an own parameter or local."""
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
+            and value.func.attr == 'get' and isinstance(value.func.value, ast.Name)
+            and value.func.value.id in ctx.dicts and value.args):
+        return
+    if not (len(value.args) == 1 or (len(value.args) == 2 and isinstance(value.args[1], ast.Constant)
+                                     and value.args[1].value is None)):
+        return
+    if key_ok(value.args[0], ctx.own_params, ctx.locals_map, ctx.resolver):
+        local_gives.append((value.func.value.id, value.args[0], ctx.function, line))
+
+
+def scan_module_return(one, ctx, state):
+    """Record module map subscript and get returns when their keys fit."""
+    if module_return_subscript(one.value, ctx, one.lineno, state.local_gives):
+        return
+    module_return_get(one.value, ctx, one.lineno, state.local_gives)
+
+
+def touch_deleted_maps(targets, ctx, state):
+    """Touch the module maps a delete statement removes from."""
+    for target in targets:
+        touch_named_map(target, ctx, state)
+
+
+def scan_module_function(function, ancestors, state, resolver):
+    """Scan one module function and keep its gives only when it does not touch the maps."""
+    nodes = list(nodes_of(function.body))
+    ctx = function_context(function, ancestors, state.dicts, resolver, nodes)
+    state.touched = set()
+    state.local_gives = []
+    for one in nodes:
+        if isinstance(one, ast.Assign):
+            scan_module_assign(one, ctx, state)
+        elif isinstance(one, (ast.AnnAssign, ast.AugAssign)):
+            touch_named_map(one.target, ctx, state)
+        elif isinstance(one, ast.Delete):
+            touch_deleted_maps(one.targets, ctx, state)
+        elif isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
+            scan_module_call(one, ctx, state)
+        elif isinstance(one, ast.Return) and one.value is not None:
+            scan_module_return(one, ctx, state)
+    if not (state.touched & ctx.dicts):
+        state.gives.extend(state.local_gives)
+
+
+def module_dict_candidates(dict_name, dict_notes, resolver):
+    """The value types declared by the notes of a module map."""
+    candidates = []
+    for note in dict_notes.get(dict_name, []):
+        found = map_value_annotation(note, resolver)
+        if found:
+            candidates.append(found)
+    return candidates
+
+
+def module_put_names(sign, put, candidates, reading):
+    """The type names of a module put value, and whether a hand or decorator vouches for it."""
+    params = set(param_annotations(put.function))
+    method_nodes = list(nodes_of(put.function.body))
+    structural, names = sign.value_ok(put.value, params, put.locals_map, method_nodes, put.annotations,
+                                      candidates, reading.resolver, set(), declared=candidates)
+    named = put.decorator or put.outer.name in reading.decorator_names
+    if not (structural or names):
+        if named:
+            names = {'types.FunctionType'}
+        else:
+            return None, False
+    if not any(sign.type_candidates([one]) for one in sorted(names)):
+        return None, False
+    return names, structural or named
+
+
+def record_module_matches(reading, put, names, handed, gives):
+    """Append a record for every function that gives the same module map."""
+    for give_dict, give_key, give_func, line in gives:
+        if give_dict != put.dict_name or give_func is put.outer:
+            continue
+        parts = {reading.module + '.' + put.outer.name if reading.module else put.outer.name,
+                 reading.module + '.' + give_func.name if reading.module else give_func.name}
+        name = reading.module + '.' + put.dict_name if reading.module else put.dict_name
+        reading.found.append((name, reading.rel, line, parts, handed, names))
+
+
 class Sign:
     """The Registry sign of Python."""
 
@@ -605,135 +869,19 @@ class Sign:
                     self.found.append((full, rel, line, {full}, structural, names))
 
     def read_module(self, tree, module, rel, resolver):
-        dicts = set()
-        dict_notes = {}
-        for node in tree.body:
-            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                if map_annotation(node.annotation):
-                    dicts.add(node.target.id)
-                    dict_notes.setdefault(node.target.id, []).append(node.annotation)
-                if isinstance(node.value, ast.Dict):
-                    dicts.add(node.target.id)
-            elif isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name) and (
-                            isinstance(node.value, ast.Dict)
-                            or (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
-                                and node.value.func.id == 'dict')):
-                        dicts.add(target.id)
-                        dict_notes.setdefault(target.id, []).append(node.value)
+        dicts, dict_notes = module_dicts(tree)
         if not dicts:
             return
-        functions = []
-
-        def collect(body, ancestors):
-            for node in body:
-                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    functions.append((node, ancestors))
-                    collect(node.body, ancestors + [node])
-                elif isinstance(node, ast.ClassDef):
-                    continue
-                else:
-                    for field, value in ast.iter_fields(node):
-                        if isinstance(value, list):
-                            collect([one for one in value if isinstance(one, ast.stmt)], ancestors)
-                        elif isinstance(value, ast.stmt):
-                            collect([value], ancestors)
-
-        collect(tree.body, [])
-        decorator_names = set()
-        for node in module_nodes(tree.body):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                for decorator in node.decorator_list:
-                    target = decorator.func if isinstance(decorator, ast.Call) else decorator
-                    name = last_name(target)
-                    if name:
-                        decorator_names.add(name)
-        puts = []
-        gives = []
-        for function, ancestors in functions:
-            scope = ancestors + [function]
-            annotations = {}
-            for one in scope:
-                annotations.update(param_annotations(one))
-            params = set(annotations)
-            own_params = set(param_annotations(function))
-            nodes = list(nodes_of(function.body))
-            locals_map = local_assignments_in(nodes)
-            touched = set()
-            local_gives = []
-            for one in nodes:
-                if isinstance(one, ast.Assign):
-                    for target in one.targets:
-                        if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) \
-                                and target.value.id in dicts:
-                            key, value = target.slice, one.value
-                            if key_ok(key, params, locals_map, resolver):
-                                outer = scope[0]
-                                decorator = len(scope) > 1 and returns_named_function(outer, function.name)
-                                puts.append((target.value.id, key, value, outer, one.lineno,
-                                             annotations, decorator, function, locals_map))
-                        if target_name(target) in dicts:
-                            touched.add(target_name(target))
-                elif isinstance(one, (ast.AnnAssign, ast.AugAssign)):
-                    if target_name(one.target) in dicts:
-                        touched.add(target_name(one.target))
-                elif isinstance(one, ast.Delete):
-                    for target in one.targets:
-                        if target_name(target) in dicts:
-                            touched.add(target_name(target))
-                elif isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
-                    if one.func.attr == 'setdefault' and isinstance(one.func.value, ast.Name) \
-                            and one.func.value.id in dicts and len(one.args) >= 2:
-                        if key_ok(one.args[0], params, locals_map, resolver):
-                            outer = scope[0]
-                            decorator = len(scope) > 1 and returns_named_function(outer, function.name)
-                            puts.append((one.func.value.id, one.args[0], one.args[1], outer, one.lineno,
-                                         annotations, decorator, function, locals_map))
-                    if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
-                        if target_name(one.func.value) in dicts:
-                            touched.add(target_name(one.func.value))
-                elif isinstance(one, ast.Return) and one.value is not None:
-                    # module-level maps are written through their own names, not self
-                    value = one.value
-                    if isinstance(value, ast.Subscript) and isinstance(value.value, ast.Name) \
-                            and value.value.id in dicts:
-                        if key_ok(value.slice, own_params, locals_map, resolver):
-                            local_gives.append((value.value.id, value.slice, function, one.lineno))
-                    elif (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
-                          and value.func.attr == 'get' and isinstance(value.func.value, ast.Name)
-                          and value.func.value.id in dicts and value.args):
-                        if len(value.args) == 1 or (len(value.args) == 2 and isinstance(value.args[1], ast.Constant)
-                                                    and value.args[1].value is None):
-                            if key_ok(value.args[0], own_params, locals_map, resolver):
-                                local_gives.append((value.func.value.id, value.args[0], function, one.lineno))
-            if not (touched & dicts):
-                gives.extend(local_gives)
-        for dict_name, key, value, put_func, _, annotations, decorator, function, locals_map in puts:
-            candidates = []
-            for note in dict_notes.get(dict_name, []):
-                found = map_value_annotation(note, resolver)
-                if found:
-                    candidates.append(found)
-            params = set(param_annotations(function))
-            method_nodes = list(nodes_of(function.body))
-            structural, names = self.value_ok(value, params, locals_map, method_nodes, annotations, candidates,
-                                              resolver, set(), declared=candidates)
-            if not (structural or names):
-                if decorator or put_func.name in decorator_names:
-                    names = {'types.FunctionType'}
-                else:
-                    continue
-            if not any(self.type_candidates([one]) for one in sorted(names)):
+        reading = ModuleRead(self.found, module, rel, resolver, module_decorator_names(tree))
+        state = ModuleState(dicts, dict_notes, [], [], set(), [])
+        for function, ancestors in module_functions(tree.body):
+            scan_module_function(function, ancestors, state, resolver)
+        for put in state.puts:
+            candidates = module_dict_candidates(put.dict_name, dict_notes, reading.resolver)
+            names, handed = module_put_names(self, put, candidates, reading)
+            if names is None:
                 continue
-            for give_dict, give_key, give_func, line in gives:
-                if give_dict != dict_name or give_func is put_func:
-                    continue
-                parts = {module + '.' + put_func.name if module else put_func.name,
-                         module + '.' + give_func.name if module else give_func.name}
-                name = module + '.' + dict_name if module else dict_name
-                handed = structural or decorator or put_func.name in decorator_names
-                self.found.append((name, rel, line, parts, handed, names))
+            record_module_matches(reading, put, names, handed, state.gives)
 
     def join(self, records, types):
         self.modules_all.update(one['name'] for one in records if one['kind'] == 'module')
