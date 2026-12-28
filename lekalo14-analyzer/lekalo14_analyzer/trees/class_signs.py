@@ -495,6 +495,21 @@ def steps_of(function):
     return list(body.named_children) if body is not None else []
 
 
+def root_name(node):
+    """The first name of a chain: this.owner.find() -> this."""
+    node = bare(node)
+    while node is not None and node.type != 'identifier':
+        if node.type in ('field_access', 'member_access_expression'):
+            node = bare(node.child_by_field_name('object') or node.child_by_field_name('expression'))
+        elif node.type in ('element_access_expression', 'array_access'):
+            node = bare(node.child_by_field_name('expression') or node.child_by_field_name('array'))
+        elif node.type in CALLS:
+            node = Call(node).object
+        else:
+            return None
+    return text(node) if node is not None else None
+
+
 @dataclass
 class FunctionRun:
     """One method being read: its class, its steps and the signs reader."""
@@ -676,20 +691,6 @@ class ClassSigns:
         return None
 
     @staticmethod
-    def root_name(node):
-        node = bare(node)
-        while node is not None and node.type != 'identifier':
-            if node.type in ('field_access', 'member_access_expression'):
-                node = bare(node.child_by_field_name('object') or node.child_by_field_name('expression'))
-            elif node.type in ('element_access_expression', 'array_access'):
-                node = bare(node.child_by_field_name('expression') or node.child_by_field_name('array'))
-            elif node.type in CALLS:
-                node = Call(node).object
-            else:
-                return None
-        return text(node) if node is not None else None
-
-    @staticmethod
     def uncast(node):
         node = bare(node)
         while node is not None and node.type in ('cast_expression', 'parenthesized_expression'):
@@ -806,7 +807,7 @@ class ClassSigns:
                         else:
                             copied.discard(name)
                     else:
-                        root = self.root_name(left)
+                        root = root_name(left)
                         if root in copied:
                             mutated.add(root)
         for step in steps_of(function):

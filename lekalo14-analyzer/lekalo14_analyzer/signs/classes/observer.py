@@ -3,10 +3,24 @@ method with its parameter, walked by a method that calls each kept one and uses 
 
 A C# event counts when the class declares it, raises it, and some class of the project subscribes.
 """
+from dataclasses import dataclass
+
 from ...sign_groups import add
 from ...trees.class_signs import (FUNCTION_SHORTS, LIST_TYPES, MAP_TYPES, Call, LOOPS, bare, field_type_node,
-                                  generic_arguments, is_plain_type, resolve, short_of, walk)
+                                  generic_arguments, is_plain_type, resolve, root_name, short_of, walk)
 from ...trees.nodes import base, given, text
+
+
+@dataclass
+class ObserverRun:
+    """One class being reported: its kept fields, written fields and local copies."""
+    one: object
+    owner: str
+    rel: str
+    candidates: dict
+    puts: dict
+    locals_cache: dict
+    read_fields: set
 
 
 class ObserverSign:
@@ -18,28 +32,52 @@ class ObserverSign:
         self.subscribed = set()  # event names some class subscribes with +=
 
     def read(self, signs, one, source, space):
+        """Find the kept fields this class fills and walks to call each kept object."""
         if signs.language.types_of.get(one.node.type) != 'class':
             return
         owner = one.name
-        # event declarations and subscriptions, for any class
+        self.scan_events(one, owner)
+        candidates = self.candidates(one, signs, source, space)
+        if not candidates:
+            self.check_events(one)
+            return
+        locals_cache = {}
+        puts = self.put_fields(one, candidates, locals_cache)
+        if not puts:
+            self.check_events(one)
+            return
+        scanned = self.scan_functions(one)
+        read_fields = self.read_fields(scanned, one, puts, locals_cache)
+        run = ObserverRun(one, owner, source.rel, candidates, puts, locals_cache, read_fields)
+        self.report(run, scanned)
+        self.check_events(one)
+
+    def scan_events(self, one, owner):
+        """Event declarations of the class and the subscriptions methods wire up."""
+        self.declare_events(one, owner)
+        self.wire_subscriptions(one)
+
+    def declare_events(self, one, owner):
+        """owner -> event name -> declaration line for every event field of the class."""
         for member in one.members:
             if member.type == 'event_field_declaration':
                 holder = next((c for c in member.named_children if c.type == 'variable_declaration'), member)
                 for c in holder.named_children:
                     if c.type == 'variable_declarator':
                         self.events.setdefault(owner, {})[text(c.child_by_field_name('name'))] = member.start_point.row + 1
+
+    def wire_subscriptions(self, one):
+        """Remember every event name some method subscribes to with +=."""
         for function in one.functions:
             for node in walk(function):
                 if node.type == 'assignment_expression' and len(node.children) > 1 and text(node.children[1]) == '+=':
                     name = self.last_name(node.child_by_field_name('left'))
                     if name:
                         self.subscribed.add(name)
-        candidates = self.candidates(one, signs, source, space)
-        if not candidates:
-            self.check_events(one)
-            return
-        puts = {}  # field -> [param type words]
-        locals_cache = {}
+
+    def put_fields(self, one, candidates, locals_cache):
+        """field -> parameter type words for every add call of a method into a candidate field."""
+        puts = {}
         for function in one.functions:
             if function in one.creates:
                 continue
@@ -47,19 +85,26 @@ class ObserverSign:
             locals_ = locals_cache.setdefault(id(function), self.locals_from_fields(one, function))
             hidden = set(params) | {text(c.child_by_field_name('name')) for c in walk(function) if c.type == 'variable_declarator'}
             for node in walk(function):
-                if node.type not in ('method_invocation', 'invocation_expression'):
+                hit = self.put_at(one, node, params, hidden, locals_)
+                if hit is None or hit[0] not in candidates:
                     continue
-                call = Call(node)
-                if call.name not in ('add', 'Add'):
-                    continue
-                field = self.put_field(one, call.object, hidden, locals_)
-                if field in candidates and call.args and call.args[0].type == 'identifier' and text(call.args[0]) in params:
-                    puts.setdefault(field, []).append(params[text(call.args[0])])
-        if not puts:
-            self.check_events(one)
-            return
-        # one walk per function: loops over a kept field that are not pure notify loops
-        # read the kept objects; pure ones notify; field.forEach is the same walk
+                puts.setdefault(hit[0], []).append(hit[1])
+        return puts
+
+    def put_at(self, one, node, params, hidden, locals_):
+        """(field, parameter type word) when a call adds a parameter to a kept field, or None."""
+        if node.type not in ('method_invocation', 'invocation_expression'):
+            return None
+        call = Call(node)
+        if call.name not in ('add', 'Add'):
+            return None
+        field = self.put_field(one, call.object, hidden, locals_)
+        if not (call.args and call.args[0].type == 'identifier' and text(call.args[0]) in params):
+            return None
+        return field, params[text(call.args[0])]
+
+    def scan_functions(self, one):
+        """Every method with its loops and forEach calls, in method order."""
         scanned = []
         for function in one.functions:
             if function in one.creates:
@@ -73,37 +118,45 @@ class ObserverSign:
                     if call.name in ('forEach', 'ForEach') and call.args:
                         for_each.append((node, call))
             scanned.append((function, loops, for_each))
+        return scanned
+
+    def read_fields(self, scanned, one, puts, locals_cache):
+        """The kept fields whose loops are read, not pure notify loops."""
         read_fields = set()
         for function, loops, _ in scanned:
             for loop in loops:
                 field = self.loop_field(one, loop, function, locals_cache)
                 if field in puts and not self.pure_notify(loop):
                     read_fields.add(field)
+        return read_fields
+
+    def report(self, run, scanned):
+        """Record the observer finds for each method's loops and forEach calls."""
         for function, loops, for_each in scanned:
             enclosing = text(function.child_by_field_name('name'))
-            for loop in loops:
-                field = self.loop_field(one, loop, function, locals_cache)
-                if field not in puts or field in read_fields:
-                    continue
-                hit = self.notify_call(loop)
-                if hit:
-                    self.found.append((owner, source.rel, hit[0].start_point.row + 1, candidates[field], hit[1], enclosing))
-                    break
-            for node, call in for_each:
-                field = one.held(call.object, set()) if call.object is not None else None
-                if field in puts and field not in read_fields:
-                    hit = self.foreaach_call(call.args[0])
-                    if hit:
-                        self.found.append((owner, source.rel, node.start_point.row + 1, candidates[field], hit, enclosing))
-                        break
-        self.check_events(one)
+            self.report_loops(run, function, loops, enclosing)
+            self.report_for_each(run, for_each, enclosing)
 
-    @staticmethod
-    def steps(function):
-        body = function.child_by_field_name('body')
-        if body is None:
-            body = next((one for one in function.named_children if one.type == 'arrow_expression_clause'), None)
-        return list(body.named_children) if body is not None else []
+    def report_loops(self, run, function, loops, enclosing):
+        """The first pure notify loop over a written field, if any, as one find."""
+        for loop in loops:
+            field = self.loop_field(run.one, loop, function, run.locals_cache)
+            if field not in run.puts or field in run.read_fields:
+                continue
+            hit = self.notify_call(loop)
+            if hit:
+                self.found.append((run.owner, run.rel, hit[0].start_point.row + 1, run.candidates[field], hit[1], enclosing))
+                break
+
+    def report_for_each(self, run, for_each, enclosing):
+        """The first forEach lambda that only calls the part, if any, as one find."""
+        for node, call in for_each:
+            field = run.one.held(call.object, set()) if call.object is not None else None
+            if field in run.puts and field not in run.read_fields:
+                hit = self.foreaach_call(call.args[0])
+                if hit:
+                    self.found.append((run.owner, run.rel, node.start_point.row + 1, run.candidates[field], hit, enclosing))
+                    break
 
     def check_events(self, one):
         declared = self.events.get(one.name, {})
@@ -133,20 +186,6 @@ class ObserverSign:
         if node.type == 'identifier':
             return text(node)
         return None
-
-    @staticmethod
-    def root_name(node):
-        node = bare(node)
-        while node is not None and node.type != 'identifier':
-            if node.type in ('field_access', 'member_access_expression'):
-                node = bare(node.child_by_field_name('object') or node.child_by_field_name('expression'))
-            elif node.type in ('element_access_expression', 'array_access'):
-                node = bare(node.child_by_field_name('expression') or node.child_by_field_name('array'))
-            elif node.type in ('method_invocation', 'invocation_expression'):
-                node = Call(node).object
-            else:
-                return None
-        return text(node) if node is not None else None
 
     def candidates(self, one, signs, source, space):
         """field -> resolved item type (or None) for list / map-of-lists fields of objects or functions."""
@@ -205,7 +244,7 @@ class ObserverSign:
         if object_node.type == 'identifier' and text(object_node) in locals_:
             return locals_[text(object_node)]
         # field[key].add(...), field.get(key).add(...)
-        root = self.root_name(object_node)
+        root = root_name(object_node)
         if root and root in one.fields and root not in hidden:
             return root
         return None
@@ -221,7 +260,7 @@ class ObserverSign:
         held = one.held(source, set())
         if held:
             return held
-        root = self.root_name(source)
+        root = root_name(source)
         if root and root in one.fields:
             return root
         return None
