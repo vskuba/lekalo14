@@ -9,25 +9,11 @@ from pathlib import Path
 from ..read import Error
 from ..view import Cache
 from . import designs, keyed, patterns, project, proof
-from .bad import _bad_from_tree, _bad_node, _literal_value, bad_literal, bad_rest
-from .base import (BAD_EMPTY, BAD_LITERAL, BAD_PATHS, CONTRACT_FILES, NEWEST_FORMAT,
-                   OLD_GONE, PLACE_FIELDS, REMOVED_FILES, Config, FIELDS, Field,
-                   Reading, SYSTEM_DIR, _as_list, _check_fields, _key_line, _kind,
-                   _line_of, _link_on_way, _old_field, _one_letter, _paths,
-                   _place_lines, _rel, _rel_raw, _show, _suggest)
-from .keyed import _read_keyed
-from .patterns import (_convert_pattern, _pattern_paths, _pattern_places,
-                       _read_patterns, _setting_values, _validator_asks)
-from .project import _read_project
-from .proof import _prove, _step2
-from .sources import (_check_entries, _check_pattern_entries, _check_unread,
-                      _import_path_errors, _pattern_entries, _read_folder,
-                      _read_import_list, _read_pattern_map, _read_pattern_yaml,
-                      _read_sources, _shadow_error, _symlink_errors, resolve_imports)
-from .validators import (_check_code_file, _check_code_files, _check_settings,
-                         _check_validators, _code_hash, _files_gap_names,
-                         _function_params, _nested_code, _validator_name_error,
-                         _validator_name_ok, validator_text)
+from .bad import bad_literal, bad_rest
+from .base import Config, FIELDS, Field, Reading, SYSTEM_DIR
+from .proof import _prove
+from .sources import _read_folder, _shadow_error, resolve_imports
+from .validators import _check_code_files, _check_validators, _code_hash, validator_text
 
 STEPS = (project.step, patterns.step, designs.step, keyed.step, proof.step)
 
