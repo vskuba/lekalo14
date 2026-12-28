@@ -561,10 +561,10 @@ test("a pattern with one participant gives its name to every file", () => {
   assert.equal(fillRoles()(new Map(), ["a.php"], undefined, []).size, 0);
 });
 
-test("a design pattern without code shows its files, one with code opens its circle", () => {
-  const start = source.indexOf("  function showFilesOnly(name)"),
+test("a design pattern without a circle of its own shows its files, one with a circle opens it", () => {
+  const start = source.indexOf("  function showFilesOnly(name, noCircle"),
     text = source.slice(start, source.indexOf("  // open the circle of a design pattern", start));
-  const run = name => {
+  const run = (name, noCircle) => {
     const panel = { dataset: { n: "3" }, classList: { add: word => (panel.opened = word) }, innerHTML: "" },
       DT = {
         files: ["a.py"],
@@ -577,21 +577,28 @@ test("a design pattern without code shows its files, one with code opens its cir
         },
       };
     const shown = new Function(
-      "DT", "panel", "name",
-      `const customMark = "Custom"; let selected = 5, pinned = 5, flightTarget = 0; const icon = "", options = { iconOf: () => "" }, model = { methods: [] }, analyzerText = { file: "file" };
+      "DT", "panel", "name", "noCircle",
+      `const customMark = "Custom"; let selected = 5, pinned = 5, flightTarget = 0; const icon = "", options = { iconOf: () => "" }, model = { methods: [["A", "m", "a.py"]], actions: [[0], [0]] };
+      const analyzerText = { file: "file", action: "action", noCode: "no code", noCircle: (actions, files) => "only " + actions + " in " + files };
       const element = () => panel, escapeHtml = x => x, googleLink = x => x, plural = (n, word) => n + " " + word, describedBox = p => p[5] + "," + p[6], requestDraw = () => {};
       const writtenRoles = () => new Map(), fileTree = found => [...found.keys()].join(" ");
       ${text}
-      return showFilesOnly(name);`,
-    )(DT, panel, name);
+      return showFilesOnly(name, noCircle);`,
+    )(DT, panel, name, noCircle);
     return [shown, panel];
   };
   const [shown, panel] = run("pictures");
   assert.equal(shown, true);
   assert.equal(panel.opened, "open");
   assert.ok(panel.innerHTML.includes("img/one.svg img/two.svg") && panel.innerHTML.includes("pictures,2"));
+  assert.ok(panel.innerHTML.includes("no code"));
   assert.equal(run("code")[0], false, "its circle is opened");
   assert.equal(run("unknown")[0], false);
+  // its logic lies in the circle of another pattern: the page of its own, never the other one
+  const [own, page] = run("code", true);
+  assert.equal(own, true);
+  assert.ok(page.innerHTML.includes("code,1") && page.innerHTML.includes("only 2 action in 1 file") && !page.innerHTML.includes("no code"));
+  assert.ok(source.includes("if (target < 0) return void showFilesOnly(name, true);"));
 });
 
 test("a circle inside a described pattern is a part of the nearest design pattern, one around it is not", () => {

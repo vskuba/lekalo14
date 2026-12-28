@@ -199,6 +199,7 @@ const analyzerText = {
   madeOf: "Made of",
   filesTree: "Files",
   noCode: "No code inside, so there is no logic to draw.",
+  noCircle: (actions, files) => `Mostly lists and settings: only ${actions} in ${files}, too little for a circle of its own.`,
   action: "action",
   method: "method",
   file: "file",
@@ -2212,12 +2213,13 @@ function analyzer(root, DT, options) {
     shownFind = entry;
     requestDraw();
   }
-  // a design pattern of pictures or tables of words has no logic, so no circle: its page shows what it is and its files
-  function showFilesOnly(name) {
+  // a design pattern without a circle of its own, pictures, lists or tables of words: its page shows what it is and its files
+  function showFilesOnly(name, noCircle = false) {
     const design = DT.lk.g.findIndex(one => one[0] == name),
       withLogic = new Set(DT.m.map(m => DT.files[DT.cls[m[0]][1]])),
       found = new Map((DT.lk.fd[design] || []).flatMap(([copy, files]) => files.map(i => [DT.lk.fs[i], copy])));
-    if (design < 0 || [...found.keys()].some(path => withLogic.has(path))) return false;
+    if (design < 0 || (!noCircle && [...found.keys()].some(path => withLogic.has(path)))) return false;
+    const own = model.actions.map(a => model.methods[a[0]][2]).filter(path => found.has(path));
     const [, description, , kind, copies] = DT.lk.g[design],
       pattern = [];
     pattern[5] = name;
@@ -2230,7 +2232,7 @@ function analyzer(root, DT, options) {
     delete panel.dataset.n;
     panel.innerHTML =
       `<div class="az-top"><button class="az-back plain" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}">${options.iconOf(name)}</button><div><h2>${escapeHtml(title)}</h2><p>${escapeHtml(description)}${/[.!?]$/.test(description) ? "" : "."}</p><p class="mid">${plural(found.size, analyzerText.file)}</p></div></div>` +
-      `<div class="az-body"><section><div class="pt">${describedBox(pattern)}${known}<p>${analyzerText.noCode}</p></div>${options.yaml ? options.yaml(name, true) : ""}</section>` +
+      `<div class="az-body"><section><div class="pt">${describedBox(pattern)}${known}<p>${own.length ? analyzerText.noCircle(plural(own.length, analyzerText.action), plural(new Set(own).size, analyzerText.file)) : analyzerText.noCode}</p></div>${options.yaml ? options.yaml(name, true) : ""}</section>` +
       `<section><h3>${analyzerText.filesTree}</h3>${fileTree(found, writtenRoles(pattern))}</section></div>`;
     panel.classList.add("open");
     if (model.methods.length) requestDraw();
@@ -2246,16 +2248,9 @@ function analyzer(root, DT, options) {
     }
     if (!model.methods.length) return;
     waitingDesign = null;
-    let target = describedCircle(name);
-    if (target < 0) {
-      // no circle bears the name: the smallest one that holds all its logic
-      const design = DT.lk.g.findIndex(one => one[0] == name),
-        files = new Set((DT.lk.fd[design] || []).flatMap(([, list]) => list.map(i => DT.lk.fs[i]))),
-        ours = i => files.has(model.methods[model.actions[i][0]][2]),
-        own = model.actions.map((_, i) => i).filter(ours);
-      if (!own.length) return;
-      for (target = parentOf[own[0]]; parentOf[target] >= 0 && actionsIn(target).filter(ours).length < own.length;) target = parentOf[target];
-    }
+    const target = describedCircle(name);
+    // the circle that holds its little logic bears the name of another pattern: the page of its own is shown instead
+    if (target < 0) return void showFilesOnly(name, true);
     if (previousLevel == null) previousLevel = +element("z").value;
     standAlone(target);
     revealBox();
