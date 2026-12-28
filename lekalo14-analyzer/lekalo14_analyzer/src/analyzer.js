@@ -210,12 +210,14 @@ const analyzerText = {
   furtherOnSlider: " Further on the slider this logic joins ",
   now: "Now",
   proposed: "Proposed",
+  filesNow: "Files now",
+  filesProposed: "Files proposed",
   proposedHint: "An approximate layout",
   standWell: "The files already stand well",
   nextOne: "the next one",
   nextSubject: "one for each subject",
   isNew: "new",
-  movedFrom: "from",
+  moved: "moved",
   notDescribed: "Found by the analyzer, not in your .lekalo14 yet",
   partOf: "Part of ",
   partOfDesign: "Part of your design pattern",
@@ -1127,7 +1129,10 @@ function analyzer(root, DT, options) {
     }
     drawScene();
   }
-  const resizeObserver = new ResizeObserver(fitToBox);
+  const resizeObserver = new ResizeObserver(() => {
+    fitToBox();
+    layTrees();
+  });
   let lastWidth = 0,
     lastHeight = 0;
   function fitCanvas() {
@@ -1384,7 +1389,8 @@ function analyzer(root, DT, options) {
   // the role as the catalogue of the pattern names it: Context, Strategy, ConcreteStrategy
   const roleName = text => (text ? ` <span class="is">- <em>${escapeHtml(text)}</em></span>` : "");
   // roles: { path: role }, read from the code; a file the catalogue has no name for stands without one
-  function fileTree(found, roles = new Map()) {
+  // proposed: { path: row } of files that are not there yet, so the tree of today and the proposed one look the same
+  function fileTree(found, roles = new Map(), proposed = new Map()) {
     const roleMark = paths => {
       const names = [...new Set(paths.map(path => roles.get(path)))];
       return names.length == 1 ? roleName(names[0]) : "";
@@ -1397,19 +1403,29 @@ function analyzer(root, DT, options) {
         at = provider ? parts.indexOf(provider) : -1,
         name = parts.pop();
       if (at >= 0 && at < parts.length) parts[at] = one;
+      const row = proposed.get(path),
+        real = row?.role == "next" ? [] : row?.files || [path];
       let folder = top;
-      folder.all.add(path);
       for (const part of parts) {
         if (!folder.folders.has(part)) folder.folders.set(part, newFolder());
         folder = folder.folders.get(part);
-        folder.all.add(path);
+        for (const one of real) folder.all.add(one);
       }
       if (!folder.files.has(name)) folder.files.set(name, new Map());
       folder.files.get(name).set(path, provider);
     }
     const byName = (a, b) => a[0].localeCompare(b[0]),
       count = n => `<span class="mid">${plural(n, analyzerText.file)}</span>`,
+      nextLast = (a, b) => isNext(a) - isNext(b) || byName(a, b),
+      isNext = ([, places]) => +(proposed.get([...places.keys()][0])?.role == "next"),
       fileRow = ([name, places]) => {
+        const row = proposed.get([...places.keys()][0]);
+        if (row?.files)
+          return `<li><details><summary><span>${escapeHtml(name)}</span>${roleMark([row.path])} ${count(row.files.length)}</summary><p>${row.files.map(path => fileLink(path, copyOf(path, row.path))).join(", ")}</p></details></li>`;
+        if (row?.state) {
+          const tail = row.role == "next" ? (row.subject ? analyzerText.nextSubject : analyzerText.nextOne) : row.state == "moved" ? fileLink(row.from, analyzerText.moved) : analyzerText.isNew;
+          return `<li><span class="${row.state}">${escapeHtml(name)}</span>${roleMark([row.path])} <span class="mid">${tail}</span></li>`;
+        }
         if (places.size == 1) return `<li>${fileLink([...places.keys()][0], name)}${roleMark([...places.keys()])}</li>`;
         const list = [...places].map(([path, provider]) => [provider || path, path]).sort(byName);
         return `<li><details><summary><span>${escapeHtml(name)}</span>${roleMark([...places.keys()])} ${count(places.size)}</summary><p>${list.map(([label, path]) => fileLink(path, label)).join(", ")}</p></details></li>`;
@@ -1436,7 +1452,7 @@ function analyzer(root, DT, options) {
       return `<li><details${shown.has(folder) ? " open" : ""}><summary><b>${escapeHtml(name).replace(one, `<i>${one}</i>`)}/</b> ${count(folder.all.size)}</summary>${rowsOf(folder)}</details></li>`;
     }
     const rowsOf = folder =>
-      `<ul>${[...folder.folders].sort(byName).map(folderRow).join("")}${[...folder.files].sort(byName).map(fileRow).join("")}</ul>`;
+      `<ul>${[...folder.folders].sort(byName).map(folderRow).join("")}${[...folder.files].sort(nextLast).map(fileRow).join("")}</ul>`;
     return `<div class="az-files">${rowsOf(top)}</div>`;
   }
   const icon = options.icon || "";
@@ -1566,6 +1582,7 @@ function analyzer(root, DT, options) {
     element("a").dataset.n = node;
     element("a").innerHTML =
       `<div class="az-top"><button class="az-back" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}"></button><div>${head}</div></div><div class="az-body">${body}</div>`;
+    layTrees();
     if (top) element("a").querySelector(".az-body").scrollTop = top;
   }
   // a described design pattern is made of its own parts, any other group of the parts that joined last
@@ -1648,6 +1665,10 @@ function analyzer(root, DT, options) {
       if (inside.length) return insideBox(n, inside);
       let u = parentOf[n];
       while (u >= 0 && !hasPattern(u)) u = parentOf[u];
+      const joined = u >= 0 && !isDescribed(u) && patternOfNode(u);
+      // a green circle never says that it has no pattern: it is a piece of the one it joins
+      if (joined && joined[1] && [1, 4].includes(joined[0]) && isGreen(n))
+        return `<div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${analyzerText.partOf}${googleLink(patternName(joined[1]))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[joined[1]] || "")}</p><p>${analyzerText.furtherOnSlider.trim()} ${patternTitle(u)}.</p><button data-n="${u}">${analyzerText.showWholePattern}</button></div>`;
       return `<div class="pt no"><strong>${analyzerText.noPatternYet}</strong><p>${analyzerText.noSharedContract}${u >= 0 && (isDescribed(u) || patternOfNode(u)[0] == 1) ? `${analyzerText.furtherOnSlider}${patternTitle(u)}.` : ""}</p></div>`;
     }
     const s = pattern[0],
@@ -2094,25 +2115,26 @@ function analyzer(root, DT, options) {
     }
     return here.size;
   }
+  // the circle is green only when that colour wins over the others
+  const isGreen = n => [3, 4, 0, 1, 2].reduce((best, i) => (statusCounts[i][n] > statusCounts[best][n] ? i : best)) == 0;
   function partOfFind(n) {
     const q = patternOfNode(n);
-    if ((q && q[1]) || isDescribed(n)) return null;
-    // the circle is green only when that colour wins over the others
-    const top = [3, 4, 0, 1, 2].reduce((best, i) => (statusCounts[i][n] > statusCounts[best][n] ? i : best));
-    if (top != 0) return null;
+    if ((q && q[1]) || isDescribed(n) || !isGreen(n)) return null;
     let u = parentOf[n];
     while (u >= 0 && !hasPattern(u)) u = parentOf[u];
     if (u >= 0 && describedStatus(u) == 3) return null;
     const actions = actionsIn(n),
       total = weight[n];
-    let answer = null;
+    let answer = null,
+      most = 0;
+    // one function may belong to two finds: the one this circle joins further on the slider wins, then the bigger share
     for (const entry of foundFlat) {
       if (!entry.sign) continue;
       let count = 0;
       for (const a of actions) if (entry.methodPositions.has(model.actions[a][0])) count++;
       if (count < DT.pj.share * total) continue;
-      if (answer) return null;
-      answer = entry;
+      if (u >= 0 && patternOfNode(u)?.[1] == entry.kind) count += total;
+      if (count > most) [answer, most] = [entry, count];
     }
     if (!answer) return null;
     return { entry: answer, parts: partsHere(answer, actions), piece: isPiece(n) };
@@ -2184,8 +2206,9 @@ function analyzer(root, DT, options) {
     panel.innerHTML =
       `<div class="az-top"><button class="az-back plain" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}">${icon}</button><div><h2>${escapeHtml(entry.name)}</h2><p class="mid">${plural(sign[4], "part")}, ${plural(found.size, analyzerText.file)}</p></div></div>` +
       `<div class="az-body"><section><div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${googleLink(patternName(kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[kind] || "")}</p>${text ? `<p>${escapeHtml(text.place.replace("{place}", sign[2] + ":" + sign[3]))}.</p>` : ""}</div></section>` +
-      `<section>${switchBox(showProposed && rows ? proposedTree(rows) : fileTree(found, roles), rows ? analyzerText.proposedHint : analyzerText.standWell)}</section></div>`;
+      `<section>${switchBox(treeNow(found, roles, rows || []), rows ? proposedTree(rows) : "", rows ? analyzerText.proposedHint : analyzerText.standWell)}</section></div>`;
     panel.classList.add("open");
+    layTrees();
     shownFind = entry;
     requestDraw();
   }
@@ -2300,77 +2323,64 @@ function analyzer(root, DT, options) {
     for (const row of rows) row.word = words.variant;
     return rows.some(row => row.state) ? rows : [];
   }
+  // the tree of today shows every file the proposed one speaks of, also one whose code lies in another circle
+  function treeNow(found, roles, rows) {
+    const files = new Map(found),
+      names = new Map(roles);
+    for (const row of rows) {
+      if (row.role == "next" || row.state == "new") continue;
+      for (const path of row.files || [row.from || row.path]) {
+        if (files.has(path)) continue;
+        files.set(path, model.methods.find(method => method[2] == path)?.[3] || "");
+        if (row.word && !names.has(path)) names.set(path, row.word);
+      }
+    }
+    return fileTree(files, names);
+  }
   function filesBox(n, found) {
     const gathered = gatheredRows(n, found),
       single = gathered && onePart(partOfFind(n)?.entry.sign[0] || patternOfNode(n)?.[1]),
       better = single ? null : proposedFiles(n),
       rows = better || (gathered?.length ? gathered : null),
       blocks = rows || single ? null : proposedBlocks(n);
-    if (!rows && !blocks && gathered) return switchBox(fileTree(found, rolesToday(n, found)), analyzerText.standWell);
-    if (!rows && !blocks) return `<h3>${analyzerText.filesTree}</h3>${fileTree(found, rolesToday(n, found))}`;
-    return switchBox(`${showProposed ? `${rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join("")}` : fileTree(found, rolesToday(n, found))}`, analyzerText.proposedHint);
+    const now = treeNow(found, rolesToday(n, found), rows || (blocks || []).flatMap(b => b.rows));
+    if (!rows && !blocks) return gathered ? switchBox(now, "", analyzerText.standWell) : `<h3>${analyzerText.filesTree}</h3>${now}`;
+    return switchBox(now, rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join(""), analyzerText.proposedHint);
   }
-  // the hint stands beside the heading, so the tree keeps its place when the button is pressed
-  function switchBox(tree, hint) {
-    const button = (on, text) => `<button data-proposed="${on ? 1 : ""}" aria-pressed="${showProposed == on}">${text}</button>`;
-    return `<div class="switch"><h3>${analyzerText.filesTree}</h3><p class="mid">${showProposed ? hint : ""}</p><div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div></div>${tree}`;
+  // The files of today; the button Proposed stays pressed and puts the proposed tree beside them, pressed again it
+  // takes it away. Files that stand well have one tree and a line that says so: the proposed one would be the same
+  function switchBox(now, proposed, hint) {
+    const button = (on, text) => `<button data-proposed="${on ? 1 : ""}" aria-pressed="${showProposed == on}">${text}</button>`,
+      buttons = `<div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div>`,
+      head = (text, ...more) => `<div class="switch"><h3>${text}</h3>${more.join("")}</div>`,
+      note = `<p class="mid">${hint}</p>`;
+    if (!showProposed) return head(analyzerText.filesTree, buttons) + now;
+    if (!proposed) return head(analyzerText.filesTree, note, buttons) + now;
+    return `<div class="trees"><div>${head(analyzerText.filesNow)}${now}</div><div class="next">${head(analyzerText.filesProposed, note, buttons)}${proposed}</div></div>`;
+  }
+  // the trees stand side by side: beside the box of the pattern, else over the whole width above it;
+  // only on a narrow screen one stands under the other
+  function layTrees() {
+    const body = element("a").querySelector(".az-body");
+    if (!body || !body.querySelector(".trees")) return;
+    const leaves = () => body.scrollWidth > body.clientWidth + 1;
+    body.classList.remove("wide");
+    body.classList.add("beside");
+    if (leaves()) body.classList.add("wide");
+    if (body.clientWidth < 900 || leaves()) body.classList.remove("beside", "wide");
   }
   // a pattern whose only role is its own name, such as Page Controller
   function onePart(kind) {
     return Object.keys(DT.pw?.[kind] || {}).join() == "variant";
   }
+  // where the path has {provider}, the name of the provider stands for the whole file
+  const copyOf = (path, place) => path.split("/")[place.split("/").findIndex(part => part.startsWith("{"))] || path;
   function proposedTree(rows) {
-    const newFolder = () => ({ folders: new Map(), files: new Map() }),
-      top = newFolder();
-    for (const row of rows) {
-      const parts = row.path.split("/"),
-        name = parts.pop();
-      let folder = top;
-      for (const part of parts) {
-        if (!folder.folders.has(part)) folder.folders.set(part, newFolder());
-        folder = folder.folders.get(part);
-      }
-      // one file may play several roles
-      if (!folder.files.has(name)) folder.files.set(name, []);
-      folder.files.get(name).push(row);
-    }
-    const plain = text => text.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
-    const fileRow = ([name, all]) => {
-      const row = all[0],
-        roles = all.map(r => `${roleName(r.word)}${r.role == "next" ? ` <span class="mid">${r.subject ? analyzerText.nextSubject : analyzerText.nextOne}</span>` : ""}${r.note && plain(r.note) != plain(name.replace(/\.\w+$/, "")) ? ` <span class="mid">${escapeHtml(r.note)}</span>` : ""}`).join(" "),
-        exists = !row.state && !row.files,
-        shown = exists ? fileLink(row.path, name) : `<span class="${row.state || ""}">${escapeHtml(name)}</span>`,
-        tail = row.files
-          ? `<details><summary><span class="mid">${plural(row.files.length, analyzerText.file)}</span></summary><p>${row.files.map(p => fileLink(p, copyOf(p, row.path))).join(", ")}</p></details>`
-          : row.state == "moved"
-            ? ` <span class="mid">${analyzerText.movedFrom} ${fileLink(row.from)}</span>`
-            : row.state == "new" && row.role != "next"
-              ? ` <span class="mid">${analyzerText.isNew}</span>`
-              : "";
-      return `<li>${shown}${roles}${tail}</li>`;
-    };
-    // where the path has {provider}, the name of the provider stands for the whole file
-    const copyOf = (path, place) => {
-      const at = place.split("/").findIndex(part => part.startsWith("{"));
-      return path.split("/")[at] || path;
-    };
-    const order = ["choice", "chain", "caller", "contract", "shared", "other", "variant", "next"];
-    function rowsOf(folder) {
-      const files = [...folder.files].sort((a, b) => order.indexOf(a[1][0].role) - order.indexOf(b[1][0].role)),
-        shown = files.length > 14 ? [...files.slice(0, 12), ...files.slice(-1)] : files,
-        folders = [...folder.folders].map(([name, inner]) => {
-          while (inner.folders.size == 1 && !inner.files.size) {
-            const [[next, deeper]] = inner.folders;
-            name += "/" + next;
-            inner = deeper;
-          }
-          return `<li><b>${escapeHtml(name)}/</b>${rowsOf(inner)}</li>`;
-        });
-      const list = shown.map(fileRow);
-      if (shown.length < files.length) list.splice(-1, 0, `<li class="mid">+ ${files.length - shown.length}</li>`);
-      return `<ul>${list.join("")}${folders.join("")}</ul>`;
-    }
-    return `<div class="az-files proposed">${rowsOf(top)}</div>`;
+    const words = new Map();
+    // one file may play several roles
+    for (const row of rows) words.set(row.path, [...new Set([...(words.get(row.path) || []), row.word].filter(Boolean))]);
+    const roles = new Map([...words].map(([path, names]) => [path, names.join(", ")]));
+    return fileTree(new Map(rows.map(row => [row.path, ""])), roles, new Map(rows.map(row => [row.path, row])));
   }
   // what .lekalo14 says stands first, what the analyzer sees in the same place follows
   function describedBox(pattern) {
@@ -2404,7 +2414,7 @@ function analyzer(root, DT, options) {
     }
     const files = e.target.closest("[data-proposed]");
     if (files) {
-      showProposed = !!files.dataset.proposed;
+      showProposed = !!files.dataset.proposed && !showProposed;
       if (shownFind) showFind(shownFind);
       else showPanel();
       element("a").querySelector(`[data-proposed="${files.dataset.proposed}"]`).focus({ preventScroll: true });

@@ -12,8 +12,11 @@ A change that finds less is named first.
 - Three new signs of PHP. Strategy: Symfony gives one tag to a family of classes and the code picks one of them, also
   when their common class lives in a library. Page Controller: a class with a route of Symfony, FOSRest or Laravel.
   Domain Model: the classes Doctrine keeps.
-- Every found pattern shows Now and Proposed. When the files are where they belong, Proposed says so. A find without a
-  circle of its own opens a page with its files.
+- Every found pattern shows Now and Proposed. Proposed stays pressed and puts the proposed files beside the files of
+  today, on a light green field; pressed again it takes them away. Both trees are drawn the same way. When the files
+  are where they belong, Proposed says so. A find without a circle of its own opens a page with its files.
+- A circle in green stripes always names the pattern it is a part of. When two finds held its functions, its box said
+  "No pattern yet".
 - The map keeps the patterns `lekalo14 init` guessed apart from the patterns of the project: they stand in a section
   of their own, Drafts, with a grey icon. A draft becomes a pattern when its `TODO` gives way to a description.
 - The analyzer finds more in Python. Strategy: also when the table goes to a helper that takes one by key, and the class

@@ -404,12 +404,13 @@ test("a red circle of one find keeps its old box", () => {
   assert.equal(partOfFind(12), null, "only a green circle gets the part box");
 });
 
-test("logic of two finds stays without a pattern", () => {
+test("logic of two finds is a part of one of them", () => {
   const one = { sign: ["provider", "A", "a.jsx", 1, 1, [], []], methodPositions: new Set([0, 1, 2]), partsAt: new Map() },
     two = { sign: ["provider", "B", "b.jsx", 1, 1, [], []], methodPositions: new Set([0, 1, 2]), partsAt: new Map() };
+  one.methodPositions.delete(0);
   const partOfFind = partOfFindWith(partContext({ foundFlat: [one, two] })),
     result = partOfFind(12);
-  assert.equal(result, null, "two finds give no answer");
+  assert.equal(result?.entry, two, "the find that holds more of the circle is named");
   const box = source.indexOf("function patternBox");
   assert.ok(source.indexOf("if (part) return partBox(part);", box) > box, "the old box follows when there is no part");
   assert.ok(source.indexOf("analyzerText.noPatternYet", box) > box, "No pattern yet stays");
@@ -516,7 +517,7 @@ test("roles stand beside the files of a part", () => {
     foundFiles = source.indexOf("function foundFiles", 0),
     roles = source.indexOf("function rolesToday", 0),
     tree = source.indexOf("function fileTree", 0);
-  assert.ok(source.indexOf("fileTree(found, rolesToday(n, found))", files) > files, "the files tree asks for the roles");
+  assert.ok(source.indexOf("treeNow(found, rolesToday(n, found), ", files) > files, "the files tree asks for the roles");
   assert.ok(source.indexOf("roleMark([...places.keys()])", tree) > tree, "the role stands beside the file");
   assert.ok(source.indexOf("sign[6]", foundFiles) > foundFiles, "the parts of the find are read");
   assert.ok(source.indexOf("roleMap.set(path, words[row.role])", foundFiles) > foundFiles, "the role dictionary gives the word");
@@ -691,4 +692,18 @@ test("the hint of a green bar names every found pattern with its proof, and the 
   const whole = { ...one, partsAt: new Map([[5, [0, 1]]]) };
   assert.match(make([whole], [5])(0, 0), /2 of 2 parts/, "one function is the whole pattern");
   assert.match(make([one, one, one, one, one])(0, 0), /<p>2 more<\/p>/);
+});
+
+test("the button Proposed adds the second tree and takes it away again", () => {
+  const box = source.slice(source.indexOf("function switchBox("), source.indexOf("function layTrees("));
+  assert.ok(source.includes("showProposed = !!files.dataset.proposed && !showProposed;"), "pressed again it lets go");
+  assert.ok(box.includes("if (!showProposed) return") && box.includes("${now}</div><div class=\"next\">"), "both trees stand together");
+  assert.ok(source.includes("return fileTree(new Map(rows.map("), "the proposed tree is drawn by the code of the tree of today");
+});
+
+test("a green circle never says No pattern yet", () => {
+  const box = source.slice(source.indexOf("function patternBox("), source.indexOf("analyzerText.noPatternYet", source.indexOf("function patternBox("))),
+    part = source.slice(source.indexOf("function partOfFind("), source.indexOf("parts: partsHere(answer"));
+  assert.ok(box.includes("isGreen(n)"), "a piece without a find of its own names the pattern it joins");
+  assert.ok(part.includes("== entry.kind) count += total") && !part.includes("if (answer) return null"), "of two finds one is chosen");
 });

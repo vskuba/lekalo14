@@ -810,6 +810,64 @@ main:has(> .az) {
   font-size: 15px;
   margin: 14px 0 5px;
 }
+/* the files take the width of their longest row, the columns beside them give it away */
+@media (min-width: 1200px) {
+  .az .az-body:not(.beside):has(> section:nth-child(3):last-child .az-files) {
+    grid-template-columns: minmax(250px, 1fr) minmax(200px, 1fr) fit-content(60%);
+  }
+  .az .az-body > section:nth-child(3):last-child {
+    min-width: 400px;
+  }
+}
+/* both trees of a pattern side by side: what the circle is made of goes under its box */
+.az .az-body.beside {
+  grid-template-columns: minmax(300px, 1fr) max-content;
+  grid-template-rows: auto 1fr;
+  gap: 0 28px;
+}
+.az .beside > section {
+  grid-column: 1;
+}
+.az .beside > section:last-child {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.az .beside .trees {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 28px;
+}
+.az .az-body.beside.wide {
+  grid-template-columns: 1fr 1fr;
+}
+.az .beside.wide > section {
+  grid-column: auto;
+  grid-row: 2;
+}
+.az .beside.wide > section:last-child {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin-bottom: 20px;
+}
+.az .beside.wide .trees {
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  justify-content: space-between;
+}
+/* the proposed tree lies on a light green field; the field is a shadow, so no row moves */
+.az .trees > .next {
+  --field: color-mix(in srgb, var(--az-p) 10%, var(--paper));
+  border-radius: 4px;
+  background: var(--field);
+  box-shadow: 0 0 0 6px var(--field);
+}
+.az .az-body:not(.beside) .trees > .next {
+  margin-top: 20px;
+}
+/* a list that opens takes the width of the tree, it does not widen it */
+.az .beside .trees details p {
+  width: 0;
+  min-width: calc(100% - 18px);
+}
 .az .az-body section > h3:first-child {
   margin-top: 4px;
 }
@@ -1029,7 +1087,7 @@ main:has(> .az) {
   padding: 0;
   line-height: 1.75;
 }
-.az .az-files li > a {
+.az .az-files li > :is(a, .new, .moved) {
   margin-left: 18px;
 }
 .az .az-files summary {
@@ -1226,6 +1284,7 @@ main:has(> .az) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 35px;
   margin: 0 0 8px;
 }
 .az #a .switch p {
@@ -1254,13 +1313,7 @@ main:has(> .az) {
   background: var(--ink);
   color: var(--paper);
 }
-.az .proposed li {
-  padding: 2px 0;
-}
-.az .proposed li > a {
-  margin-left: 0;
-}
-.az :is(.az-files em, .proposed .mid) {
+.az .az-files :is(em, li > .mid) {
   font-family: var(--sans);
   font-size: 13px;
 }
@@ -1271,7 +1324,7 @@ main:has(> .az) {
   font-style: normal;
   white-space: nowrap;
 }
-.az .proposed :is(.new, .moved) {
+.az .az-files :is(.new, .moved) {
   color: var(--az-p);
 }
 .az .col h4 {
