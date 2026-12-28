@@ -29,7 +29,7 @@ The data block DT is written by export.py; its field names are part of that cont
 */
 const analyzerText = {
   pluralSuffix: "s",
-  readySets: "Ready sets of the languages",
+  readySets: "Languages of the project",
   addonsGroup: "Add-ons of the language",
   criteriaLogic: "Criteria of logic",
   criteriaPatterns: "Criteria of patterns",
@@ -218,7 +218,7 @@ const analyzerText = {
   noAddonsFor: "No add-ons for ",
   yet: " yet",
   backToReadySet: "back to the ready set",
-  theReadySet: "the ready set",
+  noFilesOf: "The project has no {language} files",
   patternShareStart: "A circle takes the name of a pattern when ",
   patternShareMiddle: " % of its classes meet the criterion. From ",
   patternShareEnd: " % the name has a question mark.",
@@ -340,11 +340,14 @@ function analyzer(root, DT, options) {
     criterionIndex = Object.fromEntries(criteria.map((c, i) => [c[0], i])),
     hitCounts = new Array(criteria.length).fill(0);
   for (const x of DT.h) hitCounts[x[1]]++;
-  const foundAdds = l => (l == DT.own ? DT.found.slice() : []),
-    fullSet = (l, a) => [...new Set([...DT.sets[l], ...a.flatMap(i => DT.adds[i].set)])];
-  let language = DT.own,
-    addons = foundAdds(language),
-    criterionSet = fullSet(language, addons),
+  // this page is the code of one language; the other languages of the project have pages of their own
+  const language = DT.own,
+    languages = options.languages || { [language]: { files: DT.files.length } },
+    fullSet = a => [...new Set([...DT.sets[language], ...a.flatMap(i => DT.adds[i].set)])],
+    chosenAt = "lekalo14-map-logic-" + language,
+    sliderAt = "lekalo14-map-slider-" + language;
+  let addons = DT.found.slice(),
+    criterionSet = fullSet(addons),
     previousSummary = null,
     jobId = 0,
     foundGroups = [],
@@ -358,24 +361,23 @@ function analyzer(root, DT, options) {
     methodActionsByPosition = new Map(),
     wholeFinds = new Map();
   try {
-    const s = JSON.parse(localStorage.getItem("lekalo14-map-logic"));
-    if (s && Array.isArray(s.set) && DT.sets[s.lang]) {
+    const s = JSON.parse(localStorage.getItem(chosenAt));
+    if (s && Array.isArray(s.set)) {
       const q = s.set.filter(i => i in criterionIndex);
       if (q.length) {
         criterionSet = q;
-        language = s.lang;
         addons = (s.adds || []).filter(i => DT.adds[i] && DT.adds[i].lang == language);
       }
     }
   } catch {}
   try {
     // the slider keeps its place when the page is loaded again after a build
-    const place = sessionStorage.getItem("lekalo14-map-slider");
+    const place = sessionStorage.getItem(sliderAt);
     if (place) element("z").value = place;
-    addEventListener("pagehide", () => sessionStorage.setItem("lekalo14-map-slider", element("z").value));
+    addEventListener("pagehide", () => sessionStorage.setItem(sliderAt, element("z").value));
   } catch {}
   const isReadySet = () => {
-    const d = fullSet(language, addons);
+    const d = fullSet(addons);
     return d.length == criterionSet.length && d.every(i => criterionSet.includes(i));
   };
 
@@ -2467,15 +2469,18 @@ function analyzer(root, DT, options) {
       ? al
           .map(
             ([k, a]) =>
-              `<button id="add-${k}" data-a="${k}" aria-pressed="${addons.includes(k)}" title="${language == DT.own && DT.found.includes(k) ? analyzerText.foundInProject : analyzerText.addCriteriaOf + escapeHtml(a.title)}"><span class="g g-${k}"></span>${escapeHtml(a.title)}</button>`,
+              `<button id="add-${k}" data-a="${k}" aria-pressed="${addons.includes(k)}" title="${DT.found.includes(k) ? analyzerText.foundInProject : analyzerText.addCriteriaOf + escapeHtml(a.title)}"><span class="g g-${k}"></span>${escapeHtml(a.title)}</button>`,
           )
           .join("")
       : `${analyzerText.noAddonsFor}${escapeHtml(DT.langs[language])}${analyzerText.yet}`;
     element("langs").innerHTML = Object.entries(DT.langs)
-      .map(
-        ([k, v]) =>
-          `<button id="lang-${k}" data-l="${k}" aria-pressed="${k == language && isReadySet()}" class="${k == language && !isReadySet() ? "was" : ""}" title="${escapeHtml(v)}: ${k == language && !isReadySet() ? analyzerText.backToReadySet : analyzerText.theReadySet}" aria-label="${escapeHtml(v)}"><span class="g g-${k}"></span></button>`,
-      )
+      .map(([k, v]) => {
+        const { files, missing } = languages[k] || {},
+          mine = k == language,
+          own = mine && !isReadySet(),
+          count = files ? plural(files, analyzerText.file) : missing || analyzerText.noFilesOf.replace("{language}", v);
+        return `<button id="lang-${k}" data-l="${k}"${files ? "" : ' aria-disabled="true"'} aria-pressed="${mine && !own}" class="${own ? "was" : ""}" title="${escapeHtml(`${v}: ${own ? analyzerText.backToReadySet : count}`)}" aria-label="${escapeHtml(v)}"><span class="g g-${k}"></span></button>`;
+      })
       .join("");
   }
   element("adds").onclick = e => {
@@ -2484,7 +2489,7 @@ function analyzer(root, DT, options) {
     const a = b.dataset.a;
     if (addons.includes(a)) {
       addons = addons.filter(x => x != a);
-      const keep = new Set(fullSet(language, addons));
+      const keep = new Set(fullSet(addons));
       changeSet(criterionSet.filter(i => keep.has(i) || !DT.adds[a].set.includes(i)));
     } else {
       addons = [...addons, a];
@@ -2496,15 +2501,15 @@ function analyzer(root, DT, options) {
     const b = e.target.closest(".k");
     if (b) {
       const i = b.dataset.c;
-      changeSet(criterionSet.includes(i) ? criterionSet.filter(x => x != i) : [...criterionSet, i], null, i);
+      changeSet(criterionSet.includes(i) ? criterionSet.filter(x => x != i) : [...criterionSet, i], i);
     }
   };
   element("langs").onclick = e => {
-    const b = e.target.closest("[data-l]");
+    const b = e.target.closest('[data-l]:not([aria-disabled="true"])');
     if (b) {
-      const l = b.dataset.l;
-      addons = foundAdds(l);
-      changeSet(fullSet(l, addons), l);
+      if (b.dataset.l != language) return options.openLanguage(b.dataset.l);
+      addons = DT.found.slice();
+      changeSet(fullSet(addons));
     }
   };
   element("tabs").onclick = e => {
@@ -2594,11 +2599,10 @@ function analyzer(root, DT, options) {
       `${analyzerText.noteActions}${ar(b && b.h, s.h)}${analyzerText.noteInPatterns}${ar(b && b.a, s.a, " %")}`;
     previousSummary = s;
   }
-  function changeSet(s, l, hit) {
+  function changeSet(s, hit) {
     criterionSet = s;
-    if (l) language = l;
     try {
-      localStorage.setItem("lekalo14-map-logic", JSON.stringify({ set: criterionSet, lang: language, adds: addons }));
+      localStorage.setItem(chosenAt, JSON.stringify({ set: criterionSet, adds: addons }));
     } catch {}
     renderCriteria(hit);
     if (criterionSet.length) requestAnalysis();

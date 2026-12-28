@@ -1,20 +1,22 @@
 """Tests for page.py: the language, the folders, the add-ons and the finished page."""
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from lekalo14_analyzer.page import _add_ons, _detect_language, _folders, _full_command, _stopped, page_add
+from lekalo14_analyzer.page import _add_ons, _detect_languages, _folders, _full_command, _stopped, page_add
 
 
-def test_detect_language_takes_the_most_common_code_language():
-    """Python wins over one Go file, nothing wins over no code files."""
-    assert _detect_language(['a.py', 'b.py', 'c.go', 'README.md']) == 'py'
-    assert _detect_language(['a.go', 'b.go', 'c.py']) == 'go'
-    assert _detect_language(['README.md', 'notes.txt']) is None
+def test_detect_languages_puts_the_most_common_code_language_first():
+    """Python goes before one Go file, equal ones keep the order of the page, no code files give nothing."""
+    assert _detect_languages(['a.py', 'b.py', 'c.go', 'README.md']) == ['py', 'go']
+    assert _detect_languages(['a.go', 'b.go', 'c.py']) == ['go', 'py']
+    assert _detect_languages(['a.go', 'b.js', 'c.py']) == ['py', 'js', 'go']
+    assert _detect_languages(['README.md', 'notes.txt']) == []
 
 
 def test_folders_are_the_top_folders_holding_the_code():
@@ -81,9 +83,10 @@ def test_a_module_of_the_user_does_not_stand_in_for_one_of_python(tmp_path, plai
 def test_php_without_its_parser_leaves_the_plain_map_and_says_what_to_install(tmp_path, plain_map, monkeypatch):
     """No nikic/php-parser in the project and no LEKALO14_PHP_VENDOR: one line, the map stays."""
     monkeypatch.delenv('LEKALO14_PHP_VENDOR', raising=False)
-    (tmp_path / 'shop.php').write_text('<?php class Shop {}')
+    (tmp_path / 'proj').mkdir()
+    (tmp_path / 'proj/shop.php').write_text('<?php class Shop {}')
     before = plain_map.read_bytes()
-    lines = page_add(plain_map, tmp_path)
+    lines = page_add(plain_map, tmp_path / 'proj')
     assert len(lines) == 1 and 'nikic/php-parser' in lines[0]
     assert plain_map.read_bytes() == before
 
@@ -105,3 +108,35 @@ def test_the_reason_of_a_stop_is_the_last_line_of_a_traceback():
     assert _stopped('py', 'items', SimpleNamespace(stderr=said, stdout='')) == 'the py items stopped: ValueError: a bad number'
     assert _stopped('go', 'reader', SimpleNamespace(stderr='go: no space left\nexit status 1', stdout='')) == 'the go reader stopped: go: no space left'
     assert _stopped('py', 'logic', SimpleNamespace(stderr='', stdout='')) == 'the py logic stopped'
+
+
+def two_languages(root):
+    """A project with two Python files and one JavaScript file."""
+    (root / 'pkg').mkdir(parents=True)
+    for name in ('one', 'two'):
+        (root / 'pkg' / f'{name}.py').write_text('import json\n\ndef fetch(url):\n    return json.loads(url) if url else None\n')
+    (root / 'pkg/shop.js').write_text('export function total(rows) {\n  if (!rows) return 0;\n  return rows.map(r => r.sum).reduce((a, b) => a + b, 0);\n}\n')
+
+
+def block(page, name):
+    """One data block of the page."""
+    return json.loads(re.search(f'<script id="{name}"[^>]*>(.*?)</script>', page.read_text(encoding='utf-8'), re.S)[1])
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='the JavaScript reader needs node')
+def test_every_language_of_the_project_has_its_own_logic(tmp_path, plain_map):
+    """Each language keeps its own files, the main one stands first."""
+    two_languages(tmp_path / 'proj')
+    assert page_add(plain_map, tmp_path / 'proj') == ['the analyzer read 2 Python files, 1 JavaScript file']
+    assert block(plain_map, 'logic-languages') == {'py': {'files': 2}, 'js': {'files': 1}}
+    assert block(plain_map, 'logic-data')['files'] == ['pkg/one.py', 'pkg/two.py']
+    assert block(plain_map, 'logic-data-js')['files'] == ['pkg/shop.js']
+
+
+def test_a_language_without_its_reader_is_named_beside_the_others(tmp_path, plain_map, monkeypatch):
+    """The other languages keep their page, the button says what to install."""
+    two_languages(tmp_path / 'proj')
+    monkeypatch.setattr('lekalo14_analyzer.page._reader_ready', lambda language, root: language != 'js')
+    assert page_add(plain_map, tmp_path / 'proj') == ['the analyzer read 2 Python files', 'Node.js is missing: install node']
+    assert block(plain_map, 'logic-languages') == {'py': {'files': 2}, 'js': {'missing': 'Node.js is missing: install node'}}
+    assert 'id="logic-data-js"' not in plain_map.read_text(encoding='utf-8')

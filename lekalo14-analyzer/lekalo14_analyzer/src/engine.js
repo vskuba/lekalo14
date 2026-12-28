@@ -579,6 +579,18 @@ function engine(DT) {
       return { COV: coverage, col: coverageColors };
     }
 
+    // `pkg/deep/mod_a.py` is Mod A, a package bears no name of its own
+    function nameOfModule(file) {
+      const name = file.replace(/(\/__init__)?\.py$/, "").split("/").pop();
+      if (name && name !== "__init__") return name.split("_").map(capitalize).join(" ");
+    }
+
+    // `whiteListTab.js` is White list tab
+    function nameOfFile(file) {
+      const words = file.split("/").pop().replace(/\.\w+$/, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._-]+/g, " ");
+      return capitalize(words.toLowerCase());
+    }
+
     // Name every merged group and describe the classes inside it.
     function namesOfGroup(
       methods,
@@ -598,6 +610,19 @@ function engine(DT) {
           return c[8] >= 0 && contracts[c[8]][3] ? contracts[c[8]][3] : c[9];
         }),
         criterionNames = DT.cat.map(c => c[1]);
+      // a group with at least 70 % of its actions in one file bears the name of that file
+      const nameOfMainFile = (groupMembers, totalWeight) => {
+        const byFile = new Map();
+        for (const i of groupMembers) addTo(byFile, DT.files[classes[DT.m[methods[i]][0]][1]], methodWeights[i]);
+        const [file, held] = largestEntries(byFile, 1)[0];
+        if (held >= 0.7 * totalWeight) return DT.own == "py" ? nameOfModule(file) : nameOfFile(file);
+      };
+      // a PHP file is a class; elsewhere a piece may be a module
+      const pieces = (node, count) => {
+        const kinds = groupClasses[node].map(c => classes[c][11]),
+          modules = DT.own == "php" ? 0 : kinds.filter(kind => kind == "module").length;
+        return modules && modules >= kinds.filter(kind => kind == "class").length ? plural(count, "module", "modules") : plural(count, "class", "classes");
+      };
       return merges.map((_, j) => {
         const node = methodCount + j,
           groupMembers = members[node],
@@ -621,8 +646,9 @@ function engine(DT) {
         const topMethod = largestEntries(methodNames, 1)[0],
           topHead = largestEntries(headCounts, 1)[0],
           classCount = groupClasses[node].length;
-        let name;
-        if (classCount <= 2 || (topMethod[1] >= 0.6 * totalWeight && groupMembers.length <= 25)) name = topMethod[0];
+        let name = DT.own == "php" ? undefined : nameOfMainFile(groupMembers, totalWeight);
+        if (name !== undefined);
+        else if (classCount <= 2 || (topMethod[1] >= 0.6 * totalWeight && groupMembers.length <= 25)) name = topMethod[0];
         else if (topHead[1] >= 0.55 * totalWeight) name = topHead[0];
         else if (topMethod[1] >= 0.45 * totalWeight) name = topMethod[0];
         else {
@@ -637,10 +663,10 @@ function engine(DT) {
         if (g !== undefined) name = capitalize(DT.lk.g[g][0].replace(/_/g, " "));
         const where =
             "in " +
-            plural(classCount, "class", "classes") +
+            pieces(node, classCount) +
             (providers.size > 1
               ? " of " + plural(providers.size, copyWord, copyWord + "s")
-              : providers.size == 1 && !withoutProvider
+              : DT.own == "php" && providers.size == 1 && !withoutProvider
                 ? ` of the ${copyWord} ` + DT.prov[[...providers][0]]
                 : ""),
           inside = largestEntries(groupMembers.length <= 60 ? methodNames : headCounts, 6)

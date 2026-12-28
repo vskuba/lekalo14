@@ -99,7 +99,7 @@ main:has(> .az) {
   background: var(--paper);
   cursor: pointer;
 }
-.az .langs button:hover,
+.az .langs button:not([aria-disabled="true"]):hover,
 .az .adds button:hover {
   background: var(--soft);
 }
@@ -107,6 +107,15 @@ main:has(> .az) {
 .az .adds button[aria-pressed="true"] {
   background: var(--az-hit);
   border-color: var(--k-pattern);
+}
+/* the project has no code of this language */
+.az .langs button[aria-disabled="true"] {
+  background: none;
+  filter: grayscale(1);
+  cursor: default;
+}
+.az .langs button[aria-disabled="true"] .g {
+  opacity: 0.35;
 }
 .az .langs button.was {
   border: 2px dashed var(--k-pattern);

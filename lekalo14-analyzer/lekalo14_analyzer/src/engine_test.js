@@ -117,3 +117,20 @@ test("a found design pattern goes before a pattern of files, a described one bef
   assert.deepEqual(colours({ fg: [], lk: { g: [files], c: [0] } }), [4, 4, 4, 4], "a pattern of files alone");
   assert.deepEqual(colours({ lk: { g: [design, ["part", "A part", 0, "", 0]], c: [1] } }), [3, 3, 3, 3], "inside a described design pattern");
 });
+
+test("a circle is named after its file and its pieces by the language of the page", () => {
+  const said = (own, file, kind = "module") => {
+    const data = { ...dt(), own, fg: [], files: [file] };
+    data.cls[0][11] = kind;
+    const engine = new Function(fs.readFileSync(path.join(__dirname, "engine.js"), "utf8") + ";return engine")()(data);
+    return engine(["collect"]).groupNames.at(-1);
+  };
+  assert.equal(said("py", "pkg/deep/mod_a.py")[0], "Mod A");
+  assert.equal(said("py", "pkg/tools/__init__.py")[0], "Tools", "a package bears the name of its folder");
+  assert.equal(said("js", "src/whiteListTab.js")[0], "White list tab");
+  assert.match(said("php", "src/Shop.php", "class")[0], /^(Circle|Square|Triangle|Hexagon) of$/, "a PHP file gives no name");
+  assert.match(said("py", "pkg/mod_a.py")[1], / in 1 module\b/);
+  assert.match(said("py", "pkg/mod_a.py", "class")[1], / in 1 class\b/);
+  assert.match(said("py", "pkg/mod_a.py", "interface")[1], / in 1 class\b/);
+  assert.match(said("php", "src/Shop.php")[1], / in 1 class\b/);
+});

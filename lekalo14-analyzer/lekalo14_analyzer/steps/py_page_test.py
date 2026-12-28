@@ -1,5 +1,7 @@
 """End-to-end page tests: scan_py -> items -> export -> build for Python."""
 import json
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -58,28 +60,6 @@ def test_py_export_marks_kinds_and_drops_package_word(tmp_path):
     assert data['own'] == 'py'
 
 
-def test_py_build_says_modules_and_one_provider_is_not_named(tmp_path, plain_map):
-    root, _, _, logic = build_py_project(tmp_path)
-    out = tmp_path / 'page.html'
-    run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out), str(root), str(logic)], cwd=str(PACKAGE_DIR))
-    page = out.read_text(encoding='utf-8')
-    assert 'kinds.get("module")' in page
-    assert 'plural(classCount, "class", "classes")' not in page
-    assert 'providers.size == 1 && !withoutProvider' not in page
-
-
-def test_py_build_names_70_percent_groups_after_their_module(tmp_path, plain_map):
-    root, _, _, logic = build_py_project(tmp_path)
-    out = tmp_path / 'page.html'
-    run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out), str(root), str(logic)], cwd=str(PACKAGE_DIR))
-    page = out.read_text(encoding='utf-8')
-    assert 'f1[1] >= 0.7 * totalWeight' in page
-    assert ".split('/').pop()" in page  # `pkg/deep/mod_a.py` is Mod a
-    out2 = tmp_path / 'page2.html'
-    run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out2), php_logic(tmp_path)], cwd=str(PACKAGE_DIR))
-    assert 'f1[1] >= 0.7 * totalWeight' not in out2.read_text(encoding='utf-8')
-
-
 def test_every_described_file_is_known():
     """A table of words and a test have no actions, yet they belong to their design pattern."""
     facts = {'designs': [{'name': 'ways', 'description': 'd', 'kind': 'Strategy', 'key': [], 'roles': [{'names': ['way']}, {'names': ['way_test']}],
@@ -124,9 +104,14 @@ def test_build_takes_an_optional_name(tmp_path, plain_map):
     assert '<title>My Project · lekalo14 map</title>' not in other
 
 
-def test_php_build_keeps_the_old_words(tmp_path, plain_map):
+def test_build_keeps_the_data_of_every_language_apart(tmp_path, plain_map):
+    """The first DATA is the main language; the next ones stand in blocks of their own."""
+    root, _, _, logic = build_py_project(tmp_path)
     out = tmp_path / 'page.html'
-    run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out), php_logic(tmp_path)], cwd=str(PACKAGE_DIR))
+    run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out), str(root),
+         os.pathsep.join((str(logic), php_logic(tmp_path)))], cwd=str(PACKAGE_DIR))
     page = out.read_text(encoding='utf-8')
-    assert 'plural(classCount, "class", "classes")' in page
-    assert 'kinds.get("module")' not in page
+    own = {name: json.loads(text)['own'] for name, text in re.findall(r'<script id="(logic-data[^"]*)"[^>]*>(.*?)</script>', page, re.S)}
+    assert own == {'logic-data': 'py', 'logic-data-php': 'php'}
+    assert '<script id="logic-languages" type="application/json">{"py":{"files":2},"php":{"files":0}}</script>' in page
+    assert 'mainLanguage = "py"' in page

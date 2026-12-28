@@ -615,3 +615,19 @@ test("a circle inside a described pattern is a part of the nearest design patter
   assert.deepEqual(run(["a", "b"], { pattern: [2, "strategy"] }), ["pages", 100], "a mere likeness gives way");
   assert.equal(run(["a", "b"], { pattern: [1, "strategy"] }), null, "a find of the analyzer stays a find");
 });
+
+test("a language button opens its own page, a language the project lacks does nothing", () => {
+  const row = source.slice(source.indexOf('element("langs").innerHTML'), source.indexOf('element("adds").onclick')),
+    page = {},
+    render = (languages, language = "py") =>
+      new Function("element", "DT", "languages", "language", "isReadySet", "plural", "analyzerText", "escapeHtml", row.replace(/\n  }\n\s*$/, "\n"))(
+        () => page, { langs: { py: "Python", js: "JavaScript", go: "Go" } }, languages, language, () => true, (n, a) => `${n} ${a}s`,
+        { file: "file", noFilesOf: "The project has no {language} files" }, String) || page.innerHTML.split("</button>");
+  const [py, js, go] = render({ py: { files: 5 }, js: { missing: "install node" } });
+  assert.match(py, /aria-pressed="true".*title="Python: 5 files"/);
+  assert.ok(!py.includes("aria-disabled"));
+  assert.match(js, /aria-disabled="true".*title="JavaScript: install node"/);
+  assert.match(go, /aria-disabled="true".*title="Go: The project has no Go files"/);
+  assert.ok(source.includes(`closest('[data-l]:not([aria-disabled="true"])')`), "a grey button is not pressed");
+  assert.ok(source.includes("return options.openLanguage(b.dataset.l)"), "another language is another page");
+});

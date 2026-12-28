@@ -1,7 +1,7 @@
-"""The analyzer page of a project: read one language, then put its logic on the map.
+"""The analyzer page of a project: read every language of it, then put their logic on the map.
 
 `page_add` reads the project, runs the three steps and writes the finished page over the
-plain map in one move. A language whose reader is missing leaves the plain map untouched.
+plain map in one move. A language whose reader is missing is named with the way to install it.
 """
 import fnmatch
 import json
@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -60,46 +62,65 @@ ADD_ONS = (
 )
 
 
+@dataclass
+class Reading:
+    """What became of one language of the project: its logic, or why there is none."""
+
+    language: str
+    files: int = 0
+    logic: Path | None = None
+    missing: str = ''
+
+
 def page_add(page, root, language=None):
     """Add the analyzer to the map at `page` for the project at `root`; the lines to print.
 
-    The language is the most common code language among the git-tracked files unless it is
-    given. The page is built in a folder of its own and written over `page` in one move;
-    when the reader is missing the plain map stays untouched and one line says what is missing.
+    Every code language of the git-tracked files gets its own logic, or only the given one. The page
+    is built in a folder of its own and written over `page` in one move; when no language could be
+    read the plain map stays untouched and the lines say why.
     """
     page = Path(page)
     root = Path(root)
     files = _tracked_files(root)
-    if language is None:
-        language = _detect_language(files)
-    if language is None:
+    languages = [language] if language else _detect_languages(files)
+    if not languages:
         return []
-    if language not in READERS:
-        return [f'no reader for {language}']
-    folders = _folders(files, language) if files else ['.']
-    if not _reader_ready(language, root):
-        return [READERS[language]['missing']]
-    adds = _add_ons(root, files, language)
+    if languages[0] not in READERS:
+        return [f'no reader for {languages[0]}']
     with tempfile.TemporaryDirectory(prefix='lekalo14-analyzer-') as tmp:
-        tmp = Path(tmp)
-        facts = tmp / 'facts.json'
-        items = tmp / 'items.json'
-        logic = tmp / 'logic.json'
-        reader = _run(_reader_command(language, root, facts, folders))
-        if reader.returncode:
-            return [_stopped(language, 'reader', reader)]
-        stopped = _items_and_logic(language, root, facts, items, logic, adds, _read(reader, NAMES[language]))
-        if stopped:
-            return [stopped]
+        with ThreadPoolExecutor(3) as pool:
+            readings = list(pool.map(lambda one: _read_language(one, root, files, Path(tmp) / one), languages))
+        read = [one for one in readings if one.logic]
+        if not read:
+            return [one.missing for one in readings]
         staging = page.parent / (page.name + '.tmp-analyzer')
-        env = dict(os.environ, COMMAND=_full_command(root))
-        build = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.build',
-                      str(page), str(staging), str(root), str(logic)], env=env)
+        env = dict(os.environ, COMMAND=_full_command(root), LANGUAGES=json.dumps(
+            {one.language: {'files': one.files} if one.logic else {'missing': one.missing} for one in readings}))
+        build = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.build', str(page), str(staging), str(root),
+                      os.pathsep.join(str(one.logic) for one in read)], env=env)
         if build.returncode:
             staging.unlink(missing_ok=True)
-            return [_stopped(language, 'build', build)]
+            return [_stopped(read[0].language, 'build', build)]
         os.replace(staging, page)
-        return [f'the analyzer read {_read(reader, NAMES[language])}']
+        # a few settings without a function are no news beside a language that was read
+        return ['the analyzer read ' + ', '.join(_count(one) for one in read),
+                *(one.missing for one in readings if not one.logic and not one.missing.startswith('no logic yet'))]
+
+
+def _read_language(language, root, files, folder):
+    """Read the files of one language and make its logic in `folder`."""
+    if not _reader_ready(language, root):
+        return Reading(language, missing=READERS[language]['missing'])
+    folder.mkdir()
+    facts, items, logic = (folder / name for name in ('facts.json', 'items.json', 'logic.json'))
+    reader = _run(_reader_command(language, root, facts, _folders(files, language) if files else ['.']))
+    if reader.returncode:
+        return Reading(language, missing=_stopped(language, 'reader', reader))
+    reading = Reading(language, _files_read(reader))
+    reading.missing = _items_and_logic(reading, root, facts, items, logic, _add_ons(root, files, language)) or ''
+    if not reading.missing:
+        reading.logic = logic
+    return reading
 
 
 def _full_command(root):
@@ -126,15 +147,16 @@ def _shell_path(path):
     return shlex.quote(str(path))
 
 
-def _items_and_logic(language, root, facts, items, logic, adds, read):
+def _items_and_logic(reading, root, facts, items, logic, adds):
     """Make the items and the logic; one line of what stopped or that there is no logic yet, or None."""
+    language = reading.language
     step = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.items',
                  '--root', str(root), '--facts', str(facts), '--out', str(items),
                  '--provider-rule', 'none', '--exclude', '', '--hide-strings'])
     if step.returncode:
         return _stopped(language, 'items', step)
     if not any(one['h'] for one in json.loads(items.read_text(encoding='utf-8'))):
-        return f'no logic yet: the analyzer read {read} and found no function that does something'
+        return f'no logic yet: the analyzer read {_count(reading)} and found no function that does something'
     step = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.export',
                  '--root', str(root), '--facts', str(facts), '--items', str(items),
                  '--out', str(logic), '--provider-rule', 'none', '--exclude', '',
@@ -189,17 +211,14 @@ def _tracked_files(root):
     return sorted(found)
 
 
-def _detect_language(files):
-    """The language with the most code files among `files`, or None."""
+def _detect_languages(files):
+    """The languages of the code files among `files`, the one with the most files first."""
     counts = Counter()
     for path in files:
         for language, extensions in EXTENSIONS.items():
             if Path(path).suffix in extensions:
                 counts[language] += 1
-    if not counts:
-        return None
-    top = max(counts.values())
-    return next(language for language in EXTENSIONS if counts[language] == top)
+    return sorted(counts, key=lambda language: (-counts[language], list(EXTENSIONS).index(language)))
 
 
 def _folders(files, language):
@@ -236,11 +255,15 @@ def _run(command, env=None):
     return subprocess.run(command, capture_output=True, text=True, env=env)
 
 
-def _read(proc, name):
-    """How much the reader read: `4 Python files`, without the numbers meant for us."""
+def _files_read(proc):
+    """How many files the reader read, from what it printed."""
     found = re.search(r'(\d+) files', proc.stdout or proc.stderr or '')
-    count = int(found[1]) if found else 0
-    return f'{count} {name} file' + ('' if count == 1 else 's')
+    return int(found[1]) if found else 0
+
+
+def _count(reading):
+    """How much was read: `4 Python files`."""
+    return f'{reading.files} {NAMES[reading.language]} file' + ('' if reading.files == 1 else 's')
 
 
 def _stopped(language, stage, proc):
