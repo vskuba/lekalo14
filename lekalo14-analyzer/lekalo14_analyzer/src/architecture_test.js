@@ -1,7 +1,7 @@
 // node --test src/architecture_test.js
 const test = require("node:test"),
   assert = require("node:assert"),
-  { architectureOf, commonEnding, commonPlace } = require("./architecture.js");
+  { architectureOf, gatheredFiles, commonEnding, commonPlace } = require("./architecture.js");
 const short = rows => rows && rows.map(r => [r.role, r.state || "", r.path].join(" ").replace(/  +/g, " "));
 const of = (types, more) => short(architectureOf({ types, members: types.map((_, i) => i), all: types.map(t => t[1]), copyWord: "provider", ...more }));
 
@@ -110,4 +110,20 @@ test("the function that keeps the order of the steps is the contract, the files 
   assert.deepEqual(of3(true).filter(r => r.startsWith("variant")).length, 3);
   assert.ok(!of3(true).some(r => r.startsWith("variant") && r.endsWith("/round.py")));
   assert.ok(!of3(false).includes("contract app/round.py"));
+});
+test("a contract that lives in a library is not proposed as a new file", () => {
+  const types = ["Day", "Night", "Sale"].map(n => [n + "Price", `src/Price/${n}Price.php`, "class", []]),
+    of3 = name => of(types, { choice: { role: "choice", name, place: "src/Shop.php", parts: [0, 1, 2] } });
+  assert.ok(!of3("PriceInterface").some(r => r.startsWith("contract")));
+  assert.ok(of3("PRICES").includes("contract new src/Price/Price.php"), of3("PRICES").join());
+});
+test("files of one role stand well in a common folder, a stranger comes to it, without one they get a folder", () => {
+  const moves = (all, paths = all) => gatheredFiles(paths, all, "PageController").filter(r => r.state).map(r => `${r.from} > ${r.path}`),
+    good = ["src/Controller/A.php", "src/Controller/Admin/B.php", "src/Controller/C.php"];
+  assert.deepEqual(moves(good), []);
+  assert.deepEqual(moves([...good, "src/Shop/D.php"]), ["src/Shop/D.php > src/Controller/D.php"]);
+  assert.deepEqual(moves([...good, "src/Shop/D.php"], good), [], "the circle holds only the good ones");
+  assert.deepEqual(moves(["src/shop/a.py", "src/mail/b.py", "src/bill/c.py"])[0], "src/shop/a.py > src/page_controller/a.py");
+  assert.deepEqual(moves(["src/a.py", "src/b.py"]), [], "a project of one folder");
+  assert.deepEqual(moves(["src/web/site.py", ...["a", "b", "c", "d"].map(name => `src/web/shop/${name}.py`)]), [], "a file of the common folder stays there");
 });

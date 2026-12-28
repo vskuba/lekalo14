@@ -186,7 +186,9 @@ test("a find opens the circle that carries its name, and the slider moves only f
   assert.ok(at("standAlone(+b.dataset.n);", 0) > 0, "a part of the box opens the same way");
   assert.ok(at("revealBox();", open) > open, "the box is revealed as on a canvas click");
   assert.ok(at("entry.largestNode", open) > open, "a circle find opens its largest circle");
-  assert.ok(at('if (target < 0) return;', open) > open, "no named circle: the slider stays");
+  assert.ok(at("if (target < 0) return entry.sign && showFind(entry);", open) > open, "no named circle: the slider stays, the page of the find opens");
+  const page = at("function showFind(entry)", 0);
+  assert.ok(at("switchBox(", page) > page, "the page of a find has Now and Proposed too");
   const click = at('element("found").onclick', 0);
   assert.ok(at("openFindCircle(entry);", click) < at("markFind(entry);", click), "the slider moves before the mark is laid");
 });

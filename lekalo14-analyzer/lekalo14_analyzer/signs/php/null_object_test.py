@@ -54,7 +54,7 @@ def test_a_class_of_neutral_answers_is_null_object(tmp_path):
 
 def test_a_class_under_a_tests_path_is_judged_by_structure(tmp_path):
     """The folder name is no proof: the same neutral class is found under Tests."""
-    assert found(tmp_path, {'context.php': CONTRACT}, source='Tests') == [
+    assert found(tmp_path, {'context.php': CONTRACT}, source='src/Tests') == [
         ('App.NullContext', ['Context', 'NullContext'], 15)]
 
 

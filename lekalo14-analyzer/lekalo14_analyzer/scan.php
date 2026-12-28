@@ -45,11 +45,16 @@ class V extends NodeVisitorAbstract{ public $out=[]; public $file; private $st=[
  function hit($k,$l){ $c=&$this->st[count($this->st)-1]; if($this->m===null)return; $m=$this->m; $c['hits'][$m][]=[$k,$l]; $c['dec']++; $c['methods'][$m]=($c['methods'][$m]??0)+1; $c['crit'][$m][$k]=($c['crit'][$m][$k]??0)+1; }
  function leaveNode(Node $n){ if($n instanceof Node\Stmt\ClassMethod)$this->m=null; if($n instanceof Node\Stmt\ClassLike&&isset($n->name)&&$this->st)$this->out[]=array_pop($this->st); }
 }
-require __DIR__.'/signs_php.php'; $signs=new PhpSigns;
+require __DIR__.'/signs_php.php'; $signs=new PhpSigns($root);
 $res=[];$bad=[];$files=0;
+// no logic of the project: tests, folders composer.json loads only for development, and the steps that once changed a database
+$own=json_decode((string)@file_get_contents("$root/composer.json"),true)?:[]; $loaded=fn($k)=>array_map(fn($p)=>trim(preg_replace('~^\./~','',$p),'/'),array_merge([],...array_map(fn($p)=>(array)$p,array_values(array_merge($own[$k]['psr-4']??[],$own[$k]['psr-0']??[],['classmap'=>$own[$k]['classmap']??[]])))));
+$dev=array_filter(array_diff($loaded('autoload-dev'),$loaded('autoload')),'strlen');
+$other=fn($p)=>preg_match('~(^|/)[Tt]ests?/~',$p)&&!preg_match('~^src/~',$p)||array_filter($dev,fn($d)=>str_starts_with($p,"$d/"));
+$migrates=fn($v)=>$v->out&&!array_filter($v->out,fn($c)=>!array_intersect($c['ext'],['Doctrine\Migrations\AbstractMigration','Doctrine\DBAL\Migrations\AbstractMigration','Illuminate\Database\Migrations\Migration']));
 foreach(array_slice($argv,3) as $dir){ $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/$dir",FilesystemIterator::SKIP_DOTS));
- foreach($it as $f){ $p=$f->getPathname(); if(!str_ends_with($p,'.php')||preg_match('~/(vendor|var|node_modules)/~',substr($p,strlen($root))))continue; $files++;
-  try{$ast=$parser->parse(file_get_contents($p));$t=new NodeTraverser;$t->addVisitor(new NameResolver);$ast=$t->traverse($ast);$v=new V;$v->file=substr($p,strlen($root)+1);$t2=new NodeTraverser;$t2->addVisitor($v);$t2->traverse($ast);$signs->read($ast,$v->file);foreach($v->out as $o)$res[]=$o;}catch(Throwable $e){$bad[]=substr($p,strlen($root)+1).': '.$e->getMessage();}
+ foreach($it as $f){ $p=$f->getPathname(); if(!str_ends_with($p,'.php')||preg_match('~/(vendor|var|node_modules)/~',substr($p,strlen($root)))||$other(preg_replace('~^(\./)+~','',substr($p,strlen($root)+1))))continue; $files++;
+  try{$ast=$parser->parse(file_get_contents($p));$t=new NodeTraverser;$t->addVisitor(new NameResolver);$ast=$t->traverse($ast);$v=new V;$v->file=substr($p,strlen($root)+1);$t2=new NodeTraverser;$t2->addVisitor($v);$t2->traverse($ast);if($migrates($v)){$files--;continue;}$signs->read($ast,$v->file);foreach($v->out as $o)$res[]=$o;}catch(Throwable $e){$bad[]=substr($p,strlen($root)+1).': '.$e->getMessage();}
  }}
 $signs->join($res);
 file_put_contents($argv[2],json_encode($res,JSON_UNESCAPED_SLASHES|JSON_INVALID_UTF8_SUBSTITUTE|JSON_THROW_ON_ERROR)); echo "$files files, ".count($res)." classes, bad ".count($bad)."\n".implode("\n",array_slice($bad,0,5))."\n";

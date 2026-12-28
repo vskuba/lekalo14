@@ -70,7 +70,7 @@ def test_a_guess_leaves_where_the_language_has_an_exact_sign():
         rules = export.rules_without_guesses(data['single'], signs)
         guessed = {one['kind'] for one in rules if one.get('contract') != 'external' and not one.get('whole')}
         assert not guessed & exact, language
-        assert [one['kind'] for one in rules if one.get('whole')] == ['strategy', 'page_controller', 'data_transfer_object'], language
+        assert [one['kind'] for one in rules if one.get('whole')] == ['strategy'], language
         assert [one for one in rules if one.get('contract') == 'external'] == [
             one for one in data['single'] if one.get('contract') == 'external'], language
 

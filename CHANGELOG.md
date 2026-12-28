@@ -2,8 +2,18 @@
 
 A change that finds less is named first.
 
-## Next
+## 1.5.2
 
+- The analyzer finds less where it guessed. Specification asks that the names of the rules speak of a verdict, such as
+  errors or checks: functions that only gather data are no rules any more. In PHP a class is a Page Controller by its
+  route, not by its name.
+- PHP: tests, the folders `composer.json` loads only for development and the migrations of Doctrine and Laravel are no
+  logic of the project, so they take no part in the circles and in the score.
+- Three new signs of PHP. Strategy: Symfony gives one tag to a family of classes and the code picks one of them, also
+  when their common class lives in a library. Page Controller: a class with a route of Symfony, FOSRest or Laravel.
+  Domain Model: the classes Doctrine keeps.
+- Every found pattern shows Now and Proposed. When the files are where they belong, Proposed says so. A find without a
+  circle of its own opens a page with its files.
 - The map keeps the patterns `lekalo14 init` guessed apart from the patterns of the project: they stand in a section
   of their own, Drafts, with a grey icon. A draft becomes a pattern when its `TODO` gives way to a description.
 - The analyzer finds more in Python. Strategy: also when the table goes to a helper that takes one by key, and the class
@@ -13,9 +23,6 @@ A change that finds less is named first.
   brings it. Page Controller: functions that answer the requests of a web framework, such as FastAPI or Flask. Data
   Transfer Object: classes of pydantic that only carry data.
 - Python files with a method called on an object kept in a list or a dict, or with `tuple[()]`, are not left out any more.
-
-## 1.5.2
-
 - The rule "A long file does one job" sees JavaScript, Go and Rust files with code outside the functions: before, that
   code counted as a function that ties everything together, and such a file was never named.
 - The same rule no longer blames a class whose methods share a field they name without `this`, functions one table

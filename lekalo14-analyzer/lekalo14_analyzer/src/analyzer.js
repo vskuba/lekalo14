@@ -211,6 +211,7 @@ const analyzerText = {
   now: "Now",
   proposed: "Proposed",
   proposedHint: "The files this pattern would have, approximately",
+  standWell: "The files already stand well",
   nextOne: "the next one",
   nextSubject: "one for each subject",
   isNew: "new",
@@ -1153,6 +1154,7 @@ function analyzer(root, DT, options) {
       return b ? [b.offsetLeft + b.offsetWidth / 2, b.offsetTop + b.offsetHeight / 2, b.offsetWidth / 2 - 6] : [74, 74, 64];
     };
   let previousLevel = null;
+  let shownFind = null; // the find whose page is open though it has no circle
   function deselect() {
     selected = -1;
     showPanel();
@@ -1511,6 +1513,7 @@ function analyzer(root, DT, options) {
   document.addEventListener("keydown", e => e.key == "Escape" && pinScore(false));
   function showPanel() {
     const node = selected;
+    shownFind = null;
     element("legend").innerHTML = legendHtml(nodeCount - 1);
     drawScore();
     flightTarget = node < 0 ? 0 : 1;
@@ -2151,13 +2154,39 @@ function analyzer(root, DT, options) {
   function openFindCircle(entry) {
     let target = entry.largestNode || -1;
     if (target < 0 && entry.sign) target = namedCircle(entry);
-    if (target < 0) return;
+    if (target < 0) return entry.sign && showFind(entry);
     if (previousLevel == null) previousLevel = +element("z").value;
     // move the slider to the cut where the circle first appears, then select it: the same
     // way a canvas click finds it already drawn, with the flight starting from there
     standAlone(target);
     revealBox();
     showPanel();
+    requestDraw();
+  }
+  // a find whose parts share no circle, or hold no logic at all, has a page too: what it is, and its files
+  function showFind(entry) {
+    const { sign, kind } = entry,
+      files = foundFiles(sign),
+      found = new Map(files.map(f => [f.path, ""])),
+      roles = new Map(files.map(f => [f.path, f.role])),
+      words = DT.pw?.[kind] || {},
+      text = (DT.pj.signs || []).find(s => s.kind == kind);
+    readTypes();
+    let rows = onePart(kind)
+      ? gatheredFiles([...found.keys()], [...found.keys()], words.variant)
+      : architectureOf({ types: typesWithPaths, members: sign[6].filter(p => typeof p == "number"), choice: choiceOf(sign), all: DT.files, copyWord: DT.prov.length ? copyWord : "folder" });
+    if (onePart(kind) && !rows.some(row => row.state)) rows = null;
+    for (const row of rows || []) row.word = words[row.role == "next" ? "variant" : row.role];
+    selected = pinned = -1;
+    flightTarget = 1;
+    const panel = element("a");
+    delete panel.dataset.n;
+    panel.innerHTML =
+      `<div class="az-top"><button class="az-back plain" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}">${icon}</button><div><h2>${escapeHtml(entry.name)}</h2><p class="mid">${plural(sign[4], "part")}, ${plural(found.size, analyzerText.file)}</p></div></div>` +
+      `<div class="az-body"><section><div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${googleLink(patternName(kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[kind] || "")}</p>${text ? `<p>${escapeHtml(text.place.replace("{place}", sign[2] + ":" + sign[3]))}.</p>` : ""}</div></section>` +
+      `<section>${switchBox(showProposed ? `<p class="mid">${rows ? analyzerText.proposedHint : analyzerText.standWell}</p>${rows ? proposedTree(rows) : fileTree(found, roles)}` : fileTree(found, roles))}</section></div>`;
+    panel.classList.add("open");
+    shownFind = entry;
     requestDraw();
   }
   // a design pattern of pictures or tables of words has no logic, so no circle: its page shows what it is and its files
@@ -2220,7 +2249,7 @@ function analyzer(root, DT, options) {
       marked = new Set();
       markedFind = -1;
       for (const x of element("found").querySelectorAll("[data-find]")) x.setAttribute("aria-pressed", "false");
-      if (selected >= 0) closeDetails();
+      if (selected >= 0 || shownFind) closeDetails();
       requestDraw();
       return;
     }
@@ -2256,12 +2285,38 @@ function analyzer(root, DT, options) {
     }
     return blocks.size ? [...blocks.values()] : null;
   }
+  // every found pattern has an answer: a pattern of one participant is gathered in one folder, any other
+  // for which nothing better is known stays as it is; an empty list says that the files stand well
+  function gatheredRows(n, found) {
+    const part = partOfFind(n),
+      pattern = patternOfNode(n),
+      kind = part ? part.entry.sign[0] : pattern && !pattern[5] && pattern[0] == 1 ? pattern[1] : "";
+    if (!kind) return null;
+    const words = DT.pw?.[kind] || {},
+      sign = part ? part.entry.sign : (DT.fg || []).find(g => g[0] == kind && pattern[2].includes(`${g[2]}:${g[3]}`)),
+      roles = sign ? foundFiles(sign).map(f => f.path) : [...found.keys()];
+    if (!roles.length || !words.variant || (sign && !onePart(kind))) return [];
+    const rows = gatheredFiles([...found.keys()].filter(path => roles.includes(path)), roles, words.variant);
+    for (const row of rows) row.word = words.variant;
+    return rows.some(row => row.state) ? rows : [];
+  }
   function filesBox(n, found) {
-    const rows = proposedFiles(n),
-      blocks = rows ? null : proposedBlocks(n);
+    const gathered = gatheredRows(n, found),
+      single = gathered && onePart(partOfFind(n)?.entry.sign[0] || patternOfNode(n)?.[1]),
+      better = single ? null : proposedFiles(n),
+      rows = better || (gathered?.length ? gathered : null),
+      blocks = rows || single ? null : proposedBlocks(n);
+    if (!rows && !blocks && gathered) return switchBox(showProposed ? `<p class="mid">${analyzerText.standWell}</p>${fileTree(found, rolesToday(n, found))}` : fileTree(found, rolesToday(n, found)));
     if (!rows && !blocks) return `<h3>${analyzerText.filesTree}</h3>${fileTree(found, rolesToday(n, found))}`;
+    return switchBox(`${showProposed ? `<p class="mid">${analyzerText.proposedHint}</p>${rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join("")}` : fileTree(found, rolesToday(n, found))}`);
+  }
+  function switchBox(tree) {
     const button = (on, text) => `<button data-proposed="${on ? 1 : ""}" aria-pressed="${showProposed == on}">${text}</button>`;
-    return `<div class="switch"><h3>${analyzerText.filesTree}</h3><div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div></div>${showProposed ? `<p class="mid">${analyzerText.proposedHint}</p>${rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join("")}` : fileTree(found, rolesToday(n, found))}`;
+    return `<div class="switch"><h3>${analyzerText.filesTree}</h3><div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div></div>${tree}`;
+  }
+  // a pattern whose only role is its own name, such as Page Controller
+  function onePart(kind) {
+    return Object.keys(DT.pw?.[kind] || {}).join() == "variant";
   }
   function proposedTree(rows) {
     const newFolder = () => ({ folders: new Map(), files: new Map() }),
@@ -2349,7 +2404,8 @@ function analyzer(root, DT, options) {
     const files = e.target.closest("[data-proposed]");
     if (files) {
       showProposed = !!files.dataset.proposed;
-      showPanel();
+      if (shownFind) showFind(shownFind);
+      else showPanel();
       element("a").querySelector(`[data-proposed="${files.dataset.proposed}"]`).focus({ preventScroll: true });
       return;
     }

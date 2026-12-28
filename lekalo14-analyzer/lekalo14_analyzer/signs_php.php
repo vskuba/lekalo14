@@ -48,8 +48,10 @@ class PhpSigns
     private array $currentClasses = [];
     private array $currentClassLikes = [];
     private array $currentNames = [];
+    /** @var array<string, string>|null */
+    private ?array $configs = null;
 
-    public function __construct()
+    public function __construct(private string $root = '')
     {
         $this->finder = new NodeFinder();
         $paths = glob(__DIR__.'/signs/php/*.php') ?: [];
@@ -66,6 +68,41 @@ class PhpSigns
     public function finder(): NodeFinder
     {
         return $this->finder;
+    }
+
+    /** The settings of the project, where a framework learns of the classes: file => text */
+    public function configs(): array
+    {
+        if ($this->configs === null) {
+            $this->configs = [];
+            foreach (array_filter(["$this->root/config", "$this->root/src/Resources/config"], 'is_dir') as $folder) {
+                foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS)) as $one) {
+                    if (preg_match('~\.ya?ml$~', $one->getPathname())) {
+                        $this->configs[substr($one->getPathname(), strlen($this->root) + 1)] = file_get_contents($one->getPathname());
+                    }
+                }
+            }
+            ksort($this->configs);
+        }
+
+        return $this->configs;
+    }
+
+    /** Full names of the attributes and of the annotations in the comment: #[Route('/')] and @Route("/") */
+    public function marksOf(Node\Stmt\ClassLike|Node\Stmt\ClassMethod $node): array
+    {
+        $marks = [];
+        foreach ($node->attrGroups as $group) {
+            foreach ($group->attrs as $one) {
+                $marks[] = $one->name->toString();
+            }
+        }
+        preg_match_all('~^[\s/*]*@([A-Za-z_][\w\\\\]*)~m', $node->getDocComment()?->getText() ?? '', $found);
+        foreach ($found[1] as $name) {
+            $marks[] = $this->fullName($name, $this->currentNames, '');
+        }
+
+        return $marks;
     }
 
     /** The fields of one class, with their types. */

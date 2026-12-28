@@ -219,6 +219,10 @@ def last_word(name):
     return re.sub(r'(ss|x|ch|sh)es$|(?<!s)s$', r'\1', word)
 
 
+# how a rule is named: its answer is what is wrong with a thing. Functions that only gather data end with other words
+VERDICTS = {'error', 'fault', 'problem', 'violation', 'issue', 'warning', 'finding', 'mistake', 'conflict', 'defect', 'loss', 'check', 'rule'}
+
+
 def last_name(node):
     """The last word of a name: Foo.Bar -> Bar, Foo[Bar] -> Foo."""
     if isinstance(node, ast.Name):
@@ -648,7 +652,7 @@ class PythonSigns:
             for steps in filters(one.body, called).values():
                 self.pipes.append((rel, one.lineno, home + '.' + one.name if home else one.name, steps))
             for found in collected(one, own).values():
-                for word in {last_word(name) for name in found}:
+                for word in {last_word(name) for name in found} & VERDICTS:
                     same = {name for name in found if last_word(name) == word}
                     if len(same) >= 3:
                         name = home + '.' + one.name if home else one.name

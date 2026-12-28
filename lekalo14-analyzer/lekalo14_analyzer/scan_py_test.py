@@ -660,6 +660,10 @@ RULES = """
     def _date_error(x): return [x] if x else []
     def price_errors(x): return [x] if x else []
     def note(x): return [x]
+    def size_rows(x): return [x] if x else []
+    def name_rows(x): return [x] if x else []
+    def date_rows(x): return [x] if x else []
+    def price_rows(x): return [x] if x else []
 """
 FOUR = ('specification', 'shop.check', ['shop._date_error', 'shop.name_errors', 'shop.price_errors', 'shop.size_errors'])
 
@@ -697,6 +701,8 @@ def test_rules_that_collect_rules_are_one_specification(tmp_path):
 def test_rows_of_a_report_three_rules_or_other_names_are_no_specification(tmp_path):
     for body in ("return [*size_errors(x), *name_errors(x), *_date_error(x)]",
                  "return [*size_errors(x), *name_errors(x), *_date_error(x), *note(x)]",
+                 # functions that gather data judge nothing
+                 "return [*size_rows(x), *name_rows(x), *date_rows(x), *price_rows(x)]",
                  "found = []\n        found.append(size_errors(x))\n        found.append(name_errors(x))\n"
                  "        found.append(_date_error(x))\n        found.append(price_errors(x))\n        return found"):
         assert groups_of(tmp_path, RULES + f"    def check(x):\n        {body}\n") == []

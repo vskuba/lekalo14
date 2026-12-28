@@ -118,7 +118,8 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
     free = all.some(p => p.startsWith(folder + ownName + ".")) ? ownName + "s" : ownName,
     home = crowded && ownName && folder.split("/").at(-2) != free ? folder + free + "/" : folder;
   // wrappers and links always have a contract: when it is not among the types, a library brings it
-  if (withoutContract && title && !lead && !choice?.others) {
+  const inLibrary = /^[A-Z]+[a-z]\w*$/.test(choice?.name || "") && !types.some((_, t) => nameOf(t) == choice.name);
+  if (withoutContract && title && !lead && !choice?.others && !inLibrary) {
     const top = copies ? folder.slice(0, folder.indexOf("{")) : home,
       suffix = place.slice(place.lastIndexOf("."));
     rows.push({ path: top + title + suffix, role: "contract", note: title, state: "new" });
@@ -137,4 +138,24 @@ function architectureOf({ types, members, choice, all, copyWord, repeats }) {
     return rows.filter(r => r.role == choice.role || r.role == "next").map(r => (r.role == "next" ? { ...r, subject: true } : r));
   return rows;
 }
-if (typeof module != "undefined") module.exports = { architectureOf, commonEnding, commonPlace };
+// A pattern with one participant asks for no contract: its files stand well when most of them share a folder.
+// The files outside come to that folder; when there is none, all of them get a folder named by the role.
+function gatheredFiles(paths, all, role) {
+  const folders = new Map();
+  for (const path of all) {
+    const parts = path.split("/").slice(0, -1);
+    for (let i = 1; i <= parts.length; i++) {
+      const folder = parts.slice(0, i).join("/") + "/";
+      folders.set(folder, (folders.get(folder) || 0) + 1);
+    }
+  }
+  const holding = share => [...folders].filter(([, n]) => n >= share * all.length).map(([folder]) => folder).sort((a, b) => a.length - b.length),
+    // src/ holds everything, so it says nothing of the role
+    tells = folder => folder.split("/").length > 2 || !all.some(path => path.slice(folder.length).includes("/")),
+    // the widest folder that holds nearly all of them, else the closest one that holds the half
+    folder = [...holding(0.9), ...holding(0.5).reverse()].find(tells),
+    own = all[0].endsWith(".py") ? role.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase() : role,
+    home = folder ?? (holding(0.9).at(-1) || "") + own + "/";
+  return paths.map(path => (path.startsWith(home) ? { path, role: "variant" } : { path: home + path.slice(path.lastIndexOf("/") + 1), role: "variant", state: "moved", from: path }));
+}
+if (typeof module != "undefined") module.exports = { architectureOf, gatheredFiles, commonEnding, commonPlace };
