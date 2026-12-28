@@ -1,5 +1,6 @@
 """Registry: a class or a module keeps objects under a key; one method puts a handed object in, another gives it back."""
 import ast
+from dataclasses import dataclass
 
 from ...sign_groups import add
 from ...signs_py import (annotation_info, function_type, last_name, method_parameters, module_nodes, nodes_of,
@@ -221,6 +222,235 @@ def return_gives(value, field, params, locals_map, resolver):
     return None
 
 
+@dataclass
+class MapState:
+    """The maps of a class being read and what the methods put into or take out of them."""
+    map_fields: set
+    bad_fields: set
+    field_notes: dict
+    puts: list
+    gives: list
+    touched: set
+    mutated: dict
+
+
+@dataclass
+class MethodContext:
+    """One method being scanned: its parameters, local assignments and the class maps."""
+    method: object
+    params: set
+    param_notes: dict
+    locals_map: dict
+    resolver: object
+    map_class: bool
+
+
+def dict_value(value):
+    """Whether an expression builds a map literal or dict(...)."""
+    return isinstance(value, ast.Dict) or (
+        isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == 'dict')
+
+
+def method_notes(method):
+    """Parameter annotations of a method, by parameter name."""
+    return {arg.arg: arg.annotation for arg in
+            method.args.posonlyargs + method.args.args + method.args.kwonlyargs}
+
+
+def class_body_notes(node, resolver):
+    """Map fields, badly typed fields and field notes declared in a class body."""
+    map_fields = set()
+    bad_fields = set()
+    field_notes = {}
+    for child in node.body:
+        if isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name):
+            if map_annotation(child.annotation):
+                map_fields.add(child.target.id)
+                if map_value_is_collection(child.annotation, resolver):
+                    bad_fields.add(child.target.id)
+            field_notes.setdefault(child.target.id, []).append(child.annotation)
+        elif isinstance(child, ast.Assign):
+            for target in child.targets:
+                if isinstance(target, ast.Name) and dict_value(child.value):
+                    map_fields.add(target.id)
+                    field_notes.setdefault(target.id, []).append(child.value)
+    return map_fields, bad_fields, field_notes
+
+
+def touch_own_field(target, state):
+    """Touch the own field a target writes to."""
+    prop = own_property(target)
+    if prop:
+        state.touched.add(prop)
+
+
+def scan_ann_assign(one, ctx, state):
+    """Record a method annotation on an own field or a subscript."""
+    prop = own_property(one.target)
+    if prop:
+        if map_annotation(one.annotation):
+            state.map_fields.add(prop)
+            if map_value_is_collection(one.annotation, ctx.resolver):
+                state.bad_fields.add(prop)
+        state.field_notes.setdefault(prop, []).append(one.annotation)
+        state.touched.add(prop)
+    elif isinstance(one.target, ast.Subscript) and own_property(one.target.value):
+        state.touched.add(own_property(one.target.value))
+
+
+def assign_target_own(target, value, ctx, state):
+    """Record an assignment to an own field: map kind, notes and touch."""
+    prop = own_property(target)
+    if not prop:
+        return
+    if dict_value(value):
+        state.map_fields.add(prop)
+    elif (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
+          and value.func.attr == 'copy' and own_property(value.func.value) in state.map_fields):
+        state.map_fields.add(prop)
+    if isinstance(value, ast.Name) and map_annotation(ctx.param_notes.get(value.id)):
+        state.map_fields.add(prop)
+        note = ctx.param_notes[value.id]
+        if map_value_is_collection(note, ctx.resolver):
+            state.bad_fields.add(prop)
+        state.field_notes.setdefault(prop, []).append(note)
+    state.field_notes.setdefault(prop, []).append(value)
+    state.touched.add(prop)
+
+
+def assign_target_subscript(target, value, ctx, state, line):
+    """Record a subscript assignment as a put or a touch of the class map."""
+    field = own_property(target.value)
+    is_self_map = ctx.map_class and isinstance(target.value, ast.Name) and target.value.id == 'self'
+    if field is None and not is_self_map:
+        return
+    if field is not None:
+        state.map_fields.add(field)
+        state.touched.add(field)
+    if key_ok(target.slice, ctx.params, ctx.locals_map, ctx.resolver) and not indexing_protocol(ctx.method):
+        state.puts.append((field, target.slice, value, ctx.method, line))
+
+
+def scan_assign(one, ctx, state):
+    """Scan an assignment for map fields, notes, puts and touches."""
+    for target in one.targets:
+        assign_target_own(target, one.value, ctx, state)
+        if isinstance(target, ast.Subscript):
+            assign_target_subscript(target, one.value, ctx, state, one.lineno)
+        elif isinstance(target, ast.Attribute):
+            touch_own_field(target, state)
+
+
+def scan_aug_assign(one, state):
+    """Touch the map field an augmented assignment writes to."""
+    target = one.target
+    if isinstance(target, ast.Subscript):
+        field = own_property(target.value)
+        if field is not None:
+            state.touched.add(field)
+    elif isinstance(target, ast.Attribute):
+        touch_own_field(target, state)
+
+
+def scan_delete(one, state):
+    """Touch the map fields a delete statement writes to."""
+    for target in one.targets:
+        if isinstance(target, ast.Subscript):
+            field = own_property(target.value)
+            if field is not None:
+                state.touched.add(field)
+        elif isinstance(target, ast.Attribute):
+            touch_own_field(target, state)
+
+
+def record_setdefault(prop, args, ctx, state, line):
+    """Record a setdefault put when its key is a parameter or read from the kept object."""
+    if key_ok(args[0], ctx.params, ctx.locals_map, ctx.resolver) and not indexing_protocol(ctx.method):
+        state.puts.append((prop, args[0], args[1], ctx.method, line))
+
+
+def scan_call(one, ctx, state):
+    """Record map calls: setdefault puts, map field detection and touches."""
+    prop = own_property(one.func.value)
+    if prop:
+        if one.func.attr in ('get', 'setdefault', 'update', 'pop'):
+            state.map_fields.add(prop)
+        if one.func.attr == 'setdefault' and len(one.args) >= 2:
+            record_setdefault(prop, one.args, ctx, state, one.lineno)
+        if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
+            state.touched.add(prop)
+    elif (ctx.map_class and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self'
+          and one.func.attr == 'setdefault' and len(one.args) >= 2):
+        record_setdefault(None, one.args, ctx, state, one.lineno)
+
+
+def scan_return(one, ctx, state):
+    """Record the keys a return hands back from a class map."""
+    if one.value is None:
+        return
+    fields = state.map_fields | {None} if ctx.map_class else state.map_fields
+    for field in fields:
+        key = return_gives(one.value, field, ctx.params, ctx.locals_map, ctx.resolver)
+        if key is not None:
+            state.gives.append((field, ctx.method, one.lineno))
+
+
+def scan_method(method, resolver, map_class, state):
+    """Scan one method for map writes, puts and returns."""
+    nodes = list(nodes_of(method.body))
+    ctx = MethodContext(method, set(method_parameters(method)), method_notes(method),
+                        local_assignments_in(nodes), resolver, map_class)
+    state.touched = set()
+    for one in nodes:
+        if isinstance(one, ast.AnnAssign):
+            scan_ann_assign(one, ctx, state)
+        elif isinstance(one, ast.Assign):
+            scan_assign(one, ctx, state)
+        elif isinstance(one, ast.AugAssign):
+            scan_aug_assign(one, state)
+        elif isinstance(one, ast.Delete):
+            scan_delete(one, state)
+        elif isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
+            scan_call(one, ctx, state)
+        elif isinstance(one, ast.Return):
+            scan_return(one, ctx, state)
+    state.mutated[method] = state.touched
+
+
+def keep_puts(puts, state):
+    """Puts of a class map field, not of __dict__ or a badly typed field."""
+    kept = [one for one in puts if one[0] is None or (one[0] in state.map_fields and one[0] != '__dict__')]
+    return [one for one in kept if one[0] is None or one[0] not in state.bad_fields]
+
+
+def keep_gives(gives, state, puts, map_class, line):
+    """Returns of a class map field, adding the implicit constructor give of a map subclass."""
+    kept = [one for one in gives if one[0] is None or (one[0] in state.map_fields and one[0] != '__dict__')]
+    kept = [one for one in kept if one[0] is None or not (state.mutated.get(one[1], set()) & state.map_fields)]
+    if map_class and not kept and puts:
+        kept.append((None, None, line))
+    return kept
+
+
+def put_candidates(field, reader, full, field_notes, bad_fields, resolver):
+    """The candidate value types of a put, in the order the reader proves them."""
+    candidates = []
+    declared = []
+    if field is None:
+        return candidates, declared
+    info = reader.class_fields.get(full, {}).get(field)
+    if info and info[2] and info[1]:
+        candidates.append(info[1])
+    for note in field_notes.get(field, []):
+        found = map_value_annotation(note, resolver)
+        if found:
+            candidates.append(found)
+            declared.append(found)
+    if info and info[2] and info[1] and field not in bad_fields:
+        candidates.append(info[1])
+    return candidates, declared
+
+
 class Sign:
     """The Registry sign of Python."""
 
@@ -352,148 +582,19 @@ class Sign:
         for node, full in reader.classes:
             methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
             map_class = any(map_head(base) for base in node.bases)
-            map_fields = set()
-            bad_fields = set()
-            field_notes = {}
-            for child in node.body:
-                if isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name):
-                    if map_annotation(child.annotation):
-                        map_fields.add(child.target.id)
-                        if map_value_is_collection(child.annotation, resolver):
-                            bad_fields.add(child.target.id)
-                    field_notes.setdefault(child.target.id, []).append(child.annotation)
-                elif isinstance(child, ast.Assign):
-                    for target in child.targets:
-                        if isinstance(target, ast.Name) and (
-                                isinstance(child.value, ast.Dict) or (
-                                    isinstance(child.value, ast.Call) and isinstance(child.value.func, ast.Name)
-                                    and child.value.func.id == 'dict')):
-                            map_fields.add(target.id)
-                            field_notes.setdefault(target.id, []).append(child.value)
-            puts = []
-            gives = []
-            mutated = {}
+            map_fields, bad_fields, field_notes = class_body_notes(node, resolver)
+            state = MapState(map_fields, bad_fields, field_notes, [], [], set(), {})
             for method in methods:
-                params = set(method_parameters(method))
-                param_notes = {arg.arg: arg.annotation for arg in
-                               method.args.posonlyargs + method.args.args + method.args.kwonlyargs}
-                nodes = list(nodes_of(method.body))
-                locals_map = local_assignments_in(nodes)
-                touched = set()
-                for one in nodes:
-                    if isinstance(one, ast.AnnAssign):
-                        prop = own_property(one.target)
-                        if prop:
-                            if map_annotation(one.annotation):
-                                map_fields.add(prop)
-                                if map_value_is_collection(one.annotation, resolver):
-                                    bad_fields.add(prop)
-                            field_notes.setdefault(prop, []).append(one.annotation)
-                            touched.add(prop)
-                        elif isinstance(one.target, ast.Subscript) and own_property(one.target.value):
-                            touched.add(own_property(one.target.value))
-                    elif isinstance(one, ast.Assign):
-                        for target in one.targets:
-                            prop = own_property(target)
-                            if prop:
-                                if isinstance(one.value, ast.Dict) or (
-                                        isinstance(one.value, ast.Call) and isinstance(one.value.func, ast.Name)
-                                        and one.value.func.id == 'dict'):
-                                    map_fields.add(prop)
-                                elif (isinstance(one.value, ast.Call) and isinstance(one.value.func, ast.Attribute)
-                                      and one.value.func.attr == 'copy'
-                                      and own_property(one.value.func.value) in map_fields):
-                                    map_fields.add(prop)
-                                if isinstance(one.value, ast.Name) and map_annotation(param_notes.get(one.value.id)):
-                                    map_fields.add(prop)
-                                    note = param_notes[one.value.id]
-                                    if map_value_is_collection(note, resolver):
-                                        bad_fields.add(prop)
-                                    field_notes.setdefault(prop, []).append(note)
-                                field_notes.setdefault(prop, []).append(one.value)
-                                touched.add(prop)
-                            if isinstance(target, ast.Subscript):
-                                field = None
-                                if own_property(target.value):
-                                    field = own_property(target.value)
-                                elif isinstance(target.value, ast.Name) and target.value.id == 'self' and map_class:
-                                    field = None
-                                if field is not None or (map_class and isinstance(target.value, ast.Name)
-                                                         and target.value.id == 'self'):
-                                    if field is not None:
-                                        map_fields.add(field)
-                                        touched.add(field)
-                                    key, value = target.slice, one.value
-                                    if key_ok(key, params, locals_map, resolver) and not indexing_protocol(method):
-                                        puts.append((field, key, value, method, one.lineno))
-                            elif isinstance(target, ast.Attribute) and own_property(target):
-                                touched.add(own_property(target))
-                    elif isinstance(one, ast.AugAssign):
-                        target = one.target
-                        if isinstance(target, ast.Subscript):
-                            field = own_property(target.value)
-                            if field is None and map_class and isinstance(target.value, ast.Name) \
-                                    and target.value.id == 'self':
-                                field = None
-                            if field is not None:
-                                touched.add(field)
-                        elif isinstance(target, ast.Attribute) and own_property(target):
-                            touched.add(own_property(target))
-                    elif isinstance(one, ast.Delete):
-                        for target in one.targets:
-                            if isinstance(target, ast.Subscript):
-                                field = own_property(target.value)
-                                if field is not None:
-                                    touched.add(field)
-                            elif isinstance(target, ast.Attribute) and own_property(target):
-                                touched.add(own_property(target))
-                    elif isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
-                        prop = own_property(one.func.value)
-                        if prop:
-                            if one.func.attr in ('get', 'setdefault', 'update', 'pop'):
-                                map_fields.add(prop)
-                            if one.func.attr == 'setdefault' and len(one.args) >= 2:
-                                key, value = one.args[0], one.args[1]
-                                if key_ok(key, params, locals_map, resolver) and not indexing_protocol(method):
-                                    puts.append((prop, key, value, method, one.lineno))
-                            if one.func.attr in ('setdefault', 'update', 'pop', 'popitem', 'clear'):
-                                touched.add(prop)
-                        elif map_class and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self' \
-                                and one.func.attr == 'setdefault' and len(one.args) >= 2:
-                            if key_ok(one.args[0], params, locals_map, resolver) and not indexing_protocol(method):
-                                puts.append((None, one.args[0], one.args[1], method, one.lineno))
-                    elif isinstance(one, ast.Return) and one.value is not None:
-                        for field in (map_fields | {None} if map_class else map_fields):
-                            key = return_gives(one.value, field, params, locals_map, resolver)
-                            if key is not None:
-                                gives.append((field, method, one.lineno))
-                mutated[method] = touched
-            # A map that is not a field of a dict subclass is one of the class fields.
-            puts = [one for one in puts if one[0] is None or (one[0] in map_fields and one[0] != '__dict__')]
-            puts = [one for one in puts if one[0] is None or one[0] not in bad_fields]
-            gives = [one for one in gives if one[0] is None or (one[0] in map_fields and one[0] != '__dict__')]
-            gives = [one for one in gives if one[0] is None or not (mutated.get(one[1], set()) & map_fields)]
-            if map_class:
-                if not gives and puts:
-                    gives.append((None, None, node.lineno))
+                scan_method(method, resolver, map_class, state)
+            puts = keep_puts(state.puts, state)
+            gives = keep_gives(state.gives, state, puts, map_class, node.lineno)
             for field, key, value, put_method, _ in puts:
+                candidates, declared = put_candidates(field, reader, full, state.field_notes,
+                                                      state.bad_fields, resolver)
                 params = set(method_parameters(put_method))
-                param_notes = {arg.arg: arg.annotation for arg in
-                               put_method.args.posonlyargs + put_method.args.args + put_method.args.kwonlyargs}
+                param_notes = method_notes(put_method)
                 locals_map = local_assignments(put_method)
                 method_nodes = list(nodes_of(put_method.body))
-                candidates = self.field_candidates(field, reader, full, field_notes, resolver) if field is not None else []
-                declared = []
-                if field is not None:
-                    for note in field_notes.get(field, []):
-                        found = map_value_annotation(note, resolver)
-                        if found:
-                            declared.append(found)
-                if field is not None:
-                    # the value annotation of the map itself may prove the kept thing
-                    info = reader.class_fields.get(full, {}).get(field)
-                    if info and info[2] and info[1] and field not in bad_fields:
-                        candidates.append(info[1])
                 structural, names = self.value_ok(value, params, locals_map, method_nodes, param_notes,
                                                   candidates, resolver, class_names, declared=declared)
                 if not (structural or names):
