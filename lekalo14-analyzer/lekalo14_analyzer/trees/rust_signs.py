@@ -6,7 +6,7 @@ The answer is the same for every language: a record gets `groups`, each {kind, n
 """
 import importlib, os, pkgutil, re
 
-from .nodes import base, for_tests, text
+from .nodes import base, text
 from ..sign_groups import Types, add
 from ..signs import rust as rust_folder
 
@@ -25,17 +25,35 @@ PLAIN = {'String', 'OsString', 'OsStr', 'PathBuf', 'Path', 'CStr', 'CString', 'S
          'NonZeroU8', 'NonZeroU16', 'NonZeroU32', 'NonZeroU64', 'NonZeroUsize', 'NonZeroI32', 'NonZeroI64'}
 
 
+NOT_CALL = re.compile(r'\bnot\s*\((?:[^()]|\([^()]*\))*\)')
+TEST_NAME = re.compile(r'(?:^|[_:])(?:rs|prop|quick)?test')
+
+
+def test_mark(raw):
+    """Whether one attribute makes its item code of tests: #[test], #[tokio::test], #[cfg(test)].
+
+    Code under #[cfg(not(test))] is code of the project, and so is a type that only gets a derive for the tests.
+    The words inside quotes prove nothing: #[get("/test")] is a route.
+    """
+    mark = re.sub(r'"[^"]*"', '', raw)
+    name = re.match(r'#!?\s*\[\s*([\w:]+)', mark)
+    if name is None:
+        return False
+    if name[1] == 'cfg':
+        return re.search(r'\b(?:doc)?test\b', NOT_CALL.sub('', mark)) is not None
+    if name[1] == 'cfg_attr':
+        return re.search(r',\s*(?:\w+::)*test\s*[(,)]', mark) is not None
+    return TEST_NAME.search(name[1]) is not None
+
+
 def test_marked(node):
-    """Whether the item stands under #[cfg(test)], directly or in a holder: code only built for tests."""
+    """Whether the item, or a holder of it, stands under an attribute of tests."""
     one = node
     while one is not None:
         before = one.prev_named_sibling
-        while before is not None and before.type == 'attribute_item':
-            raw = text(before)
-            if 'cfg' in raw and 'test' in raw:
-                mark = re.sub(r'"[^"]*"', '', raw)
-                if re.search(r'cfg(?:_attr)?\s*\(.*\btest\b', mark, re.S):
-                    return True
+        while before is not None and before.type in ('attribute_item', 'line_comment', 'block_comment'):
+            if before.type == 'attribute_item' and test_mark(text(before)):
+                return True
             before = before.prev_named_sibling
         one = one.parent
     return False
@@ -461,7 +479,7 @@ class RustSigns:
                 self.statics.append((source, space, one))
             elif one.type == 'macro_invocation':
                 self.macros.append((source, space, one))
-            elif one.type == 'mod_item' and one.child_by_field_name('body') is not None and not for_tests(one):
+            elif one.type == 'mod_item' and one.child_by_field_name('body') is not None and not test_marked(one):
                 self.visit(source, one.child_by_field_name('body'), space + '.' + text(one.child_by_field_name('name')))
 
     def resolve(self, word, source, space):

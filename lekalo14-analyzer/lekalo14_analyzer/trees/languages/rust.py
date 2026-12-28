@@ -238,7 +238,7 @@ class Rust(Language):
                         r['impl'].append(kept)
                 self.function_facts(source, at('body'), space, r)
             elif one.type == 'function_item':
-                if not any('test' in text(m) for m in marks):
+                if not test_marked(one):
                     self.take(source, space, home, name, marks + [one], one, {}, set())
             elif one.type == 'mod_item':
                 if at('body') is not None:
@@ -257,7 +257,7 @@ class Rust(Language):
                 continue
             if f.type == 'function_item':
                 name = text(f.child_by_field_name('name'))
-                if test_marked(f) or any('test' in text(m) for m in marks):
+                if test_marked(f):
                     marks = []
                     continue
                 if name == 'new':

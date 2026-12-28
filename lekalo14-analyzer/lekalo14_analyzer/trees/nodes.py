@@ -50,11 +50,6 @@ def flat(body):
             yield one
 
 
-def for_tests(node):
-    before = node.prev_named_sibling
-    return node.type == 'mod_item' and before is not None and before.type == 'attribute_item' and 'test' in text(before)
-
-
 def has_body(node):
     if node.child_by_field_name('body') is not None:
         return True

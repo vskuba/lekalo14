@@ -25,10 +25,6 @@ def attrs_of(node):
     return out
 
 
-def test_only(item):
-    return test_marked(item) or any(test_marked(one) for one in attrs_of(item))
-
-
 def handler_name(signs, node, source):
     """The full name of a named handler, or nothing for a closure or a value."""
     if node is None:

@@ -3,8 +3,6 @@
 A request type of axum Json<T> or actix-web web::Json<T> is the proof; a type with a method
 of its own is no carrier, and the crate must be imported, so another Json proves nothing.
 """
-import re
-
 from ...trees.rust_signs import add, base, given_nodes, head, module_items, test_marked, text, type_args, uses_crate
 
 
