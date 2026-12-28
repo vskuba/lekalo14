@@ -210,7 +210,7 @@ const analyzerText = {
   furtherOnSlider: " Further on the slider this logic joins ",
   now: "Now",
   proposed: "Proposed",
-  proposedHint: "The files this pattern would have, approximately",
+  proposedHint: "An approximate layout",
   standWell: "The files already stand well",
   nextOne: "the next one",
   nextSubject: "one for each subject",
@@ -2184,7 +2184,7 @@ function analyzer(root, DT, options) {
     panel.innerHTML =
       `<div class="az-top"><button class="az-back plain" data-close title="${analyzerText.back}" aria-label="${analyzerText.back}">${icon}</button><div><h2>${escapeHtml(entry.name)}</h2><p class="mid">${plural(sign[4], "part")}, ${plural(found.size, analyzerText.file)}</p></div></div>` +
       `<div class="az-body"><section><div class="pt"><p class="new">${analyzerText.notDescribed}</p><strong>${icon}${googleLink(patternName(kind))}</strong><p class="mid">${escapeHtml(model.patternDescriptions[kind] || "")}</p>${text ? `<p>${escapeHtml(text.place.replace("{place}", sign[2] + ":" + sign[3]))}.</p>` : ""}</div></section>` +
-      `<section>${switchBox(showProposed ? `<p class="mid">${rows ? analyzerText.proposedHint : analyzerText.standWell}</p>${rows ? proposedTree(rows) : fileTree(found, roles)}` : fileTree(found, roles))}</section></div>`;
+      `<section>${switchBox(showProposed && rows ? proposedTree(rows) : fileTree(found, roles), rows ? analyzerText.proposedHint : analyzerText.standWell)}</section></div>`;
     panel.classList.add("open");
     shownFind = entry;
     requestDraw();
@@ -2306,13 +2306,14 @@ function analyzer(root, DT, options) {
       better = single ? null : proposedFiles(n),
       rows = better || (gathered?.length ? gathered : null),
       blocks = rows || single ? null : proposedBlocks(n);
-    if (!rows && !blocks && gathered) return switchBox(showProposed ? `<p class="mid">${analyzerText.standWell}</p>${fileTree(found, rolesToday(n, found))}` : fileTree(found, rolesToday(n, found)));
+    if (!rows && !blocks && gathered) return switchBox(fileTree(found, rolesToday(n, found)), analyzerText.standWell);
     if (!rows && !blocks) return `<h3>${analyzerText.filesTree}</h3>${fileTree(found, rolesToday(n, found))}`;
-    return switchBox(`${showProposed ? `<p class="mid">${analyzerText.proposedHint}</p>${rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join("")}` : fileTree(found, rolesToday(n, found))}`);
+    return switchBox(`${showProposed ? `${rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join("")}` : fileTree(found, rolesToday(n, found))}`, analyzerText.proposedHint);
   }
-  function switchBox(tree) {
+  // the hint stands beside the heading, so the tree keeps its place when the button is pressed
+  function switchBox(tree, hint) {
     const button = (on, text) => `<button data-proposed="${on ? 1 : ""}" aria-pressed="${showProposed == on}">${text}</button>`;
-    return `<div class="switch"><h3>${analyzerText.filesTree}</h3><div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div></div>${tree}`;
+    return `<div class="switch"><h3>${analyzerText.filesTree}</h3><p class="mid">${showProposed ? hint : ""}</p><div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div></div>${tree}`;
   }
   // a pattern whose only role is its own name, such as Page Controller
   function onePart(kind) {
