@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## Next
+## 1.5.2
 
 - The rule "A long file does one job" sees JavaScript, Go and Rust files with code outside the functions: before, that
   code counted as a function that ties everything together, and such a file was never named.
