@@ -11,6 +11,7 @@ A change that finds less is named first.
   Builder, Null Object, Adapter, Abstract Factory and Command. No name in the code is ever a proof. A sign that was
   not right in nine finds of ten on open projects is not in that language; the table in the README of the analyzer
   says which language finds what.
+- An Abstract Factory is found in PHP and C# also when its contract is split over several interfaces.
 - `lekalo14 init` works in a project with many files named like `UserRepository`, `package` or `import`: it proposed
   a name that lekalo14 keeps for itself and then refused its own proposal. The name is now `repository_file`.
 - A C# project with long `?.` chains is read in a minute; it could take hours.

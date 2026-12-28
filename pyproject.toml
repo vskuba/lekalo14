@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lekalo14"
-version = "1.4.4"
+version = "1.5.0"
 description = "Every file is cut from a pattern: rules for the files of a project that an AI agent can neither forget nor quietly weaken"
 keywords = ["linter", "ai-agents", "code-quality", "patterns", "deploy"]
 readme = "README.md"
@@ -24,7 +24,7 @@ classifiers = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "setuptools>=77"]
-analyzer = ["lekalo14-analyzer==1.4.4"]
+analyzer = ["lekalo14-analyzer==1.5.0"]
 
 [project.urls]
 Homepage = "https://github.com/vskuba/lekalo14"
