@@ -1625,6 +1625,11 @@ function analyzer(root, DT, options) {
     if (names.length == 1) for (const path of paths) if (!roles.has(path)) roles.set(path, names[0]);
     return roles;
   };
+  // { path: role } a person wrote in .lekalo14 beside the parts of a design pattern
+  function writtenRoles(q) {
+    const design = q && q[6] ? DT.lk.g.findIndex(one => one[0] == q[5]) : -1;
+    return new Map(((design >= 0 && DT.lk.fw?.[design]) || []).flatMap(([role, files]) => files.map(i => [DT.lk.fs[i], role])));
+  }
   // { path: role } of the files as they are: of a design pattern .lekalo14 describes, or of one the analyzer found
   function rolesToday(n, found) {
     const part = partOfFind(n);
@@ -1644,7 +1649,7 @@ function analyzer(root, DT, options) {
     if (DT.tp && q && q[6]) {
       const kind = DT.lk.g.find(one => one[0] == q[5])[3].toLowerCase().replace(/\W+/g, "_");
       words = DT.pw[kind];
-      if (!words) return new Map();
+      if (!words) return writtenRoles(q);
       readTypes();
       const members = typesWithPaths.map((_, t) => t).filter(t => found.has(typesWithPaths[t][1]) && typesWithPaths[t][2] != "module"),
         sign = (DT.fg || []).find(g => g[0] == kind && found.has(g[2]));
@@ -1665,7 +1670,7 @@ function analyzer(root, DT, options) {
     }
     const described = q && q[6] ? DT.lk.g.findIndex(one => one[0] == q[5]) : -1,
       parts = (described >= 0 && DT.lk.fr?.[described]) || [];
-    return fillRoles(roles, found.keys(), words, parts.map(part => part.map(i => DT.lk.fs[i])));
+    return new Map([...fillRoles(roles, found.keys(), words, parts.map(part => part.map(i => DT.lk.fs[i]))), ...writtenRoles(q)]);
   }
   function proposedFiles(n) {
     const part = partOfFind(n);

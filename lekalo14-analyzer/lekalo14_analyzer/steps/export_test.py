@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from lekalo14.kinds import kind_roles
 from lekalo14_analyzer.steps import export
 
 PACKAGE_DIR = Path(__file__).resolve().parents[1]
@@ -52,6 +53,7 @@ def test_every_sign_kind_has_parts_and_role():
     for kind in sorted(kinds):
         assert kind in export.PARTS, kind
         assert kind in export.ROLE, kind
+        assert set(export.PARTS[kind].values()) <= set(kind_roles(kind)), f'{kind}: a role lekalo14 does not know'
 
 
 def test_the_name_of_a_module_is_its_last_part_also_under_a_folder_with_a_dash():

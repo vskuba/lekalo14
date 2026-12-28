@@ -94,6 +94,22 @@ def test_every_described_file_is_known():
     assert got['fr'] == {0: [[0, 2]]}
 
 
+def test_a_written_role_goes_to_every_file_of_its_part():
+    """A role beside a design pattern inside is the role of all its files."""
+    facts = {'designs': [{'name': 'shop', 'description': 'd', 'kind': 'Command', 'key': [],
+                          'roles': [{'names': ['list'], 'title': 'Invoker'}, {'names': ['action'], 'title': 'ConcreteCommand'}, {'names': ['help'], 'title': ''}],
+                          'copies': [{'values': {}, 'roles': [{'list': ['s/list.py']}, {'action': ['buy', 'sell']}, {'help': ['s/help.py']}]}]},
+                         {'name': 'action', 'description': 'd', 'kind': 'Custom', 'key': ['action'], 'roles': [{'names': ['run'], 'title': ''}],
+                          'copies': [{'values': {'action': one}, 'roles': [{'run': [f's/{one}/run.py']}]} for one in ('buy', 'sell')]}],
+             'patterns': [{'name': name, 'description': 'd', 'files': [path], 'system': False}
+                          for name, path in (('list', 's/list.py'), ('help', 's/help.py'), ('run', 's/{action}/run.py'))],
+             'files': [{'path': path, 'judged': [[row, 0, values, []]]} for path, row, values in
+                       (('s/list.py', 0, {}), ('s/help.py', 1, {}), ('s/buy/run.py', 2, {'action': 'buy'}), ('s/sell/run.py', 2, {'action': 'sell'}))]}
+    page = f'<script id="data" type="application/json">{json.dumps(facts)}</script>'
+    got = own_patterns(page, {'files': ['s/list.py'], 'cls': [['list', 0, -1]]})
+    assert got['fw'] == {0: [['Invoker', [0]], ['ConcreteCommand', [2, 3]]]}
+
+
 def test_build_takes_an_optional_name(tmp_path, plain_map):
     out = tmp_path / 'page.html'
     run(['-m', 'lekalo14_analyzer.steps.build', str(plain_map), str(out), php_logic(tmp_path), 'My Project'],

@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 
 from .colour import _one_line
 from .gaps import GAP
-from .kinds import CUSTOM, PURPOSE
+from .kinds import CUSTOM, PURPOSE, kind_roles
 from .read import Error, YList, YMap
 
 DESIGN_FILE = ".lekalo14/design_patterns.yaml"
@@ -20,10 +20,11 @@ _ROLE = re.compile(r"([a-z][a-z0-9_]*)([+?*]?)")
 
 @dataclass
 class Role:
-    """One item of the list: the names and how many files."""
+    """One item of the list: the names, how many files, and what they are in the known pattern."""
 
     names: tuple[str, ...]
     mark: str
+    title: str = field(default="", compare=False)
 
 
 @dataclass
@@ -61,11 +62,17 @@ def read_designs(entries, patterns: dict[str, dict], errors: list[Error]) -> dic
             design.kind, design.kind_line = str(body["kind"] or "").strip(), body.key_lines.get("kind", line)
         for item in body["patterns"]:
             at = getattr(item, "line", line)
+            title = ""
+            if isinstance(item, YMap) and len(item) == 1:
+                (item, title), = item.items()
+                title = str(title or "").strip()
+                if not _role_fits(design.kind, title):
+                    wrong(_role_words(design.kind, title, item), at)
             parts = [_ROLE.fullmatch(part.strip()) for part in str(item).split("|")]
             if None in parts or len(parts) > 1 and any(part[2] for part in parts):
                 wrong(f"'{item}' cannot stand in the list: write name, name+, name?, name* or name | name", at)
                 continue
-            role = Role(tuple(part[1] for part in parts), "|" if len(parts) > 1 else parts[0][2])
+            role = Role(tuple(part[1] for part in parts), "|" if len(parts) > 1 else parts[0][2], title)
             design.roles.append(role)
             lines.append((design, at, role.names))
         written = [one for role in design.roles for one in role.names]
@@ -88,6 +95,18 @@ def read_designs(entries, patterns: dict[str, dict], errors: list[Error]) -> dic
                       for leaf in _leaves(design.name, designs)]
             design.key = tuple(sorted(set.intersection(*shared)))
     return designs
+
+
+def _role_fits(kind: str, title: str) -> bool:
+    """Whether the known pattern has this role; an unknown kind has an error of its own."""
+    return title in kind_roles(kind) if kind in PURPOSE else bool(title)
+
+
+def _role_words(kind: str, title: str, item: str) -> str:
+    """What to write instead of a role the known pattern does not have."""
+    if kind == CUSTOM:
+        return f"'{title}' is no role: {CUSTOM} follows no known pattern, so nobody named its roles; write - {item}"
+    return f"'{title}' is no role of {kind}: write {' or '.join(kind_roles(kind)) or 'a role'}, or only - {item}"
 
 
 def _inside(name: str, designs: dict[str, Design], above: set[str]) -> bool:

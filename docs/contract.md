@@ -244,6 +244,12 @@ A name is a pattern of `patterns.yaml` or another design pattern; a design patte
 contain itself, may not have the name of a pattern, and names each pattern once. The list
 is written in a column: YAML does not take `?` inside brackets.
 
+**Role.** After a name of the list may stand its role in the known pattern: `- payment_proxy: Proxy`,
+`- template+: ConcreteStrategy`. A role is not required. It is strictly one constant of this `kind`, letter by
+letter, from the column Roles of [design_pattern_kinds.md](design_pattern_kinds.md); any other word is an error
+at its line that names the roles of the kind. `custom` has no roles. A role demands no file, so the lock does not
+count a role that is changed or taken out.
+
 | Field | Required | Value |
 |---|---|---|
 | `description` | yes | a text |

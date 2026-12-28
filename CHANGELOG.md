@@ -11,6 +11,9 @@ A change that finds less is named first.
   Builder, Null Object, Adapter, Abstract Factory and Command. No name in the code is ever a proof. A sign that was
   not right in nine finds of ten on open projects is not in that language; the table in the README of the analyzer
   says which language finds what.
+- A pattern in the list of a design pattern may say its role: `- payment_proxy: Proxy`. The roles are constants, each
+  `kind` has its own from its book, and any other word is an error at its line. A role is not required, files
+  without roles work as before. An older lekalo14 does not read a file with roles.
 - The page of a design pattern has a third tab, Details: it leads to the circle of the pattern in the analyzer, with
   its files, their roles and its actions. A pattern without logic, such as a set of pictures, has no such tab.
 - Every known pattern the analyzer names has roles for its files, now also Repository, Plugin, Page Controller, Data

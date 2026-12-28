@@ -66,6 +66,7 @@ def described_files(facts, at, word, names):
     """{'fs': [path], 'fd': {design: [[copy, [path numbers]]]}, 'fr': {design: [[path numbers]]}}: every described file.
 
     `fr` puts the files of one part together, from all copies: what the code says about one of them is true for the others.
+    `fw` is the role a person wrote beside the part, {design: [[role, [path numbers]]]}: it is stronger than the code.
 
     A file without a single action, a table of words or a test, is on no circle, but it belongs to its design pattern.
     """
@@ -88,7 +89,19 @@ def described_files(facts, at, word, names):
             for role in copy['roles']:
                 for name, value in role.items() if isinstance(role, dict) else ():
                     rows.setdefault(name, set()).update(below(value))
-    return {'fs': paths, 'fd': designs, 'fr': {design: [sorted(files) for files in rows.values() if len(files) > 1] for design, rows in parts.items()}}
+    inner = {one['name']: one for one in facts['designs']}
+
+    def under(name, listed):
+        """The files of one part; a design pattern stands for all of its own."""
+        if name not in inner:
+            return set(below(listed))
+        return {path for copy in inner[name]['copies'] if ' · '.join(copy['values'].values()) in listed
+                for role in copy['roles'] for one, value in role.items() for path in under(one, value)}
+
+    written = {at[one['name']]: [[said['title'], sorted({path for copy in one['copies'] for name, value in copy['roles'][i].items()
+                                                         for path in under(name, value)})]
+                                 for i, said in enumerate(one['roles']) if said.get('title')] for one in facts['designs']}
+    return {'fs': paths, 'fd': designs, 'fw': {design: rows for design, rows in written.items() if rows}, 'fr': {design: [sorted(files) for files in rows.values() if len(files) > 1] for design, rows in parts.items()}}
 
 
 def own_copies(page, word, known, files):

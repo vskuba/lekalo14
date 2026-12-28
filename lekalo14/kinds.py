@@ -215,6 +215,57 @@ _TITLES = {
     "thread_specific_storage": "Thread-Specific Storage",
 }
 
+# The participants, under the names their books give them. A pattern that is not here has one: itself.
+_ROLES = {
+    "abstract_factory": "AbstractFactory ConcreteFactory AbstractProduct ConcreteProduct Client",
+    "active_object": "Proxy MethodRequest ActivationList Scheduler Servant Future",
+    "adapter": "Target Adapter Adaptee Client",
+    "aggregate": "Aggregate AggregateRoot",
+    "blackboard": "Blackboard KnowledgeSource Control",
+    "bridge": "Abstraction RefinedAbstraction Implementor ConcreteImplementor",
+    "broker": "Broker Client Server Bridge ClientSideProxy ServerSideProxy",
+    "builder": "Builder ConcreteBuilder Director Product",
+    "chain_of_responsibility": "Handler ConcreteHandler Client",
+    "command": "Command ConcreteCommand Invoker Receiver Client",
+    "component_configurator": "Component ConcreteComponent ComponentConfigurator ComponentRepository",
+    "composite": "Component Composite Leaf Client",
+    "cqrs": "CQRS",
+    "data_transfer_object": "DataTransferObject Assembler",
+    "decorator": "Component ConcreteComponent Decorator ConcreteDecorator",
+    "facade": "Facade SubsystemClass",
+    "factory_method": "Creator ConcreteCreator Product ConcreteProduct",
+    "flyweight": "Flyweight ConcreteFlyweight UnsharedConcreteFlyweight FlyweightFactory Client",
+    "front_controller": "Handler AbstractCommand ConcreteCommand",
+    "hexagonal_architecture": "Application Port Adapter",
+    "intercepting_filter": "FilterManager FilterChain Filter Target Client",
+    "interpreter": "AbstractExpression TerminalExpression NonterminalExpression Context Client",
+    "iterator": "Iterator ConcreteIterator Aggregate ConcreteAggregate",
+    "layers": "Layer",
+    "mediator": "Mediator ConcreteMediator Colleague",
+    "memento": "Memento Originator Caretaker",
+    "message_dispatcher": "Dispatcher Performer",
+    "microkernel": "Microkernel InternalServer ExternalServer Adapter Client",
+    "model_view_controller": "Model View Controller",
+    "model_view_presenter": "Model View Presenter",
+    "monitor_object": "MonitorObject SynchronizedMethod MonitorLock MonitorCondition",
+    "null_object": "AbstractObject RealObject NullObject Client",
+    "observer": "Subject ConcreteSubject Observer ConcreteObserver",
+    "pipes_and_filters": "Pipe Filter DataSource DataSink",
+    "presentation_abstraction_control": "Presentation Abstraction Control",
+    "producer_consumer": "Producer Queue Consumer",
+    "prototype": "Prototype ConcretePrototype Client",
+    "provider": "Provider Consumer",
+    "proxy": "Subject Proxy RealSubject",
+    "publisher_subscriber": "Publisher Subscriber",
+    "reactor": "Reactor Handle SynchronousEventDemultiplexer EventHandler ConcreteEventHandler",
+    "reflection": "BaseLevel MetaLevel MetaobjectProtocol",
+    "serialized_lob": "SerializedLOB",
+    "state": "Context State ConcreteState",
+    "strategy": "Context Strategy ConcreteStrategy",
+    "template_method": "AbstractClass ConcreteClass",
+    "visitor": "Visitor ConcreteVisitor Element ConcreteElement ObjectStructure",
+}
+
 PURPOSE = {name: purpose for group in KINDS.values() for name, (_source, purpose) in group.items()}
 
 
@@ -224,14 +275,22 @@ def kind_title(kind: str) -> str:
     return _TITLES.get(kind, " ".join(words))
 
 
+def kind_roles(kind: str) -> tuple[str, ...]:
+    """The roles a file may have in a known pattern, constants; `custom` has none, no book names them."""
+    if kind == CUSTOM:
+        return ()
+    return tuple(_ROLES.get(kind, "".join(word.capitalize() for word in kind.split("_"))).split())
+
+
 def kinds_page() -> str:
     """The page docs/design_pattern_kinds.md, written from the list above."""
     head = ("# Kinds of design patterns\n\n"
             "> The constants of `kind`, a required field of every design pattern; no other value is taken.\n"
             "> Each is a known pattern under the name its book gives it, so a person or an AI knows how\n"
-            "> it is meant to work; `custom` is for the rare one of our own.\n")
-    parts = [f"\n## {title}\n\n| `kind` | Name | What it is for | Described in |\n|---|---|---|---|\n"
-             + "".join(f"| `{name}` | {kind_title(name)} | {purpose} | {source} |\n" for name, (source, purpose) in group.items())
+            "> it is meant to work; `custom` is for the rare one of our own. A role is a word that may\n"
+            "> stand beside a pattern of the list: `- payment_proxy: Proxy`.\n")
+    parts = [f"\n## {title}\n\n| `kind` | Name | What it is for | Roles | Described in |\n|---|---|---|---|---|\n"
+             + "".join(f"| `{name}` | {kind_title(name)} | {purpose} | {', '.join(kind_roles(name))} | {source} |\n" for name, (source, purpose) in group.items())
              for title, group in KINDS.items()]
     books = "".join(f"| {name} | {book} |\n" for name, book in SOURCES.items())
     return head + "".join(parts) + "\n## The sources\n\n| Short | Source |\n|---|---|\n" + books

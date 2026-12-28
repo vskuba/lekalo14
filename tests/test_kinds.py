@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from lekalo14.cli import main
-from lekalo14.kinds import CUSTOM, KINDS, PURPOSE, SOURCES, kind_title, kinds_page
+from lekalo14.config import config_read
+from lekalo14.kinds import CUSTOM, KINDS, PURPOSE, SOURCES, kind_roles, kind_title, kinds_page
 from lekalo14.ratchet import ratchet_result
 from tests.test_design import DESIGN, _column, _commit, _errors, _project
 
@@ -64,3 +65,46 @@ def test_map_is_silent_about_custom(tmp_path, capsys, monkeypatch):
     assert main(["map", "integration"]) == 0
     out = capsys.readouterr().out
     assert "custom" not in out and "gateway, a known pattern: wraps access" in out
+
+
+def test_every_known_pattern_has_roles_and_custom_has_none():
+    """The roles are constants, each a word its book uses; none stands twice in one pattern."""
+    assert kind_roles(CUSTOM) == ()
+    for name in set(PURPOSE) - {CUSTOM}:
+        roles = kind_roles(name)
+        assert roles and len(set(roles)) == len(roles), name
+        assert all(re.fullmatch(r"[A-Z][A-Za-z]+", role) for role in roles), roles
+    assert kind_roles("proxy") == ("Subject", "Proxy", "RealSubject")
+    assert kind_roles("cache_aside") == ("CacheAside",)
+
+
+ROLES = DESIGN.replace("kind: adapter\n  patterns: [api, callback | redirect, errors]",
+                       "kind: adapter\n  patterns:\n    - api: Adapter\n    - callback | redirect: Client\n    - errors")
+
+
+def test_a_role_stands_beside_a_pattern(tmp_path):
+    """A role of the known pattern is taken, and the lock loses nothing by it."""
+    root = _project(tmp_path)
+    (root / ".lekalo14/design_patterns.yaml").write_text(ROLES)
+    config, errors = config_read(root)
+    assert errors == []
+    assert [(role.names, role.mark, role.title) for role in config.designs["integration"].roles] == [
+        (("api",), "", "Adapter"), (("callback", "redirect"), "|", "Client"), (("errors",), "", "")]
+    result = ratchet_result(root, "HEAD")
+    assert result.losses == [] and result.errors == []
+
+
+@pytest.mark.parametrize("old, new, said", [
+    ("api: Adapter", "api: Helper", "'Helper' is no role of adapter: write Target or Adapter or Adaptee or Client, or only - api"),
+    ("api: Adapter", "api: adapter", "'adapter' is no role of adapter"),
+    ("api: Adapter", "api: Proxy", "'Proxy' is no role of adapter"),
+    ("api: Adapter", "api:", "expected a value after the colon"),
+    ("kind: adapter", "kind: custom", "'Adapter' is no role: custom follows no known pattern"),
+    ("api: Adapter", "ap!: Adapter", "'ap!' cannot stand in the list"),
+])
+def test_a_role_of_no_book_or_of_another_pattern_is_an_error_at_its_line(tmp_path, old, new, said):
+    """Only the constants of this kind are taken, letter by letter."""
+    root = _project(tmp_path)
+    (root / ".lekalo14/design_patterns.yaml").write_text(ROLES.replace(old, new))
+    found = [str(one) for one in config_read(root)[1]]
+    assert any(said in one and one.startswith(".lekalo14/design_patterns.yaml:9  ") for one in found), found

@@ -84,6 +84,23 @@ no exact check can say.
 
 Write the list in a column: YAML does not take `?` inside `[...]`.
 
+A pattern of the list may say which part of the known pattern it plays:
+
+```yaml
+payment:
+  description: Every call to the bank goes through one place
+  kind: proxy
+  patterns:
+    - payment_contract: Subject
+    - payment_proxy: Proxy
+    - payment_bank: RealSubject
+    - payment_words          # a helper, it has no role
+```
+
+The roles are constants, the names the book of the pattern gives them; each `kind` has its own, in the column Roles of
+[the list](design_pattern_kinds.md). Any other word is an error. A role is not required: without it the
+[analyzer](../lekalo14-analyzer/README.md) reads the role from the code, where the code shows it.
+
 ## 3. One design pattern inside another
 
 Write its name in the list, as `action+` above. A name is looked up in both files: a pattern of

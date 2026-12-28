@@ -35,7 +35,7 @@ page_making:
   description: The facts of the code go through the steps one after another and come out as the page
   kind: pipes_and_filters
   patterns:
-    - step+
+    - step+: Filter
     - step_test+
 
 loss:
@@ -66,7 +66,7 @@ commands:
   description: One command is one file, the list asks every command for its options
   kind: command
   patterns:
-    - command_list
+    - command_list: Invoker
     - command_base
     - command_file+
     - check_report
@@ -75,9 +75,9 @@ validation:
   description: One validator is a subject, the parent asks a proxy, the child is the real one
   kind: proxy
   patterns:
-    - validation_base
-    - validation_proxy
-    - validation_real
+    - validation_base: Subject
+    - validation_proxy: Proxy
+    - validation_real: RealSubject
     - validation_messages
 
 configuration:

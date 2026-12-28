@@ -181,7 +181,7 @@ def _design_data(root, design, config, infos):
         "line": design.line,
         "yaml": _yaml_block(root / design.file, design.line),
         "key": list(design.key),
-        "roles": [{"names": list(role.names), "mark": role.mark} for role in design.roles],
+        "roles": [{"names": list(role.names), "mark": role.mark, "title": role.title} for role in design.roles],
         "copies": copies,
     }
 

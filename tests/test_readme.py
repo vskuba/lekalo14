@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from lekalo14 import lekalo14_check
+from lekalo14.config import config_read
 
 
 class _ImgCollector(HTMLParser):
@@ -274,10 +275,24 @@ def test_the_architecture_of_the_readme_answers_as_shown(tmp_path):
     assert _said(tmp_path, "map", "feature") == plan
 
 
+def test_the_page_of_design_patterns_shows_roles_the_check_takes(tmp_path):
+    """The example with roles is read without an error; a role of another pattern in it is one."""
+    page = (Path(__file__).resolve().parents[1] / "docs/design_patterns.md").read_text(encoding="utf-8")
+    roles = next(one for one in re.findall(r"```yaml\n(.*?)```", page, re.S) if ": RealSubject" in one)
+    folder = tmp_path / ".lekalo14"
+    folder.mkdir()
+    (folder / "project.yaml").write_text("format: 1\n", encoding="utf-8")
+    (folder / "patterns.yaml").write_text("".join(
+        f"{one}:\n  description: A file of the example\n  files: pay/{one}.py\n" for one in re.findall(r"- (\w+)", roles)), encoding="utf-8")
+    for text, wrong in ((roles, 0), (roles.replace(": RealSubject", ": Observer"), 1)):
+        (folder / "design_patterns.yaml").write_text(text, encoding="utf-8")
+        assert len(config_read(tmp_path)[1]) == wrong
+
+
 def test_the_page_of_design_patterns_answers_as_shown(tmp_path):
     """Its example is run: the plan, new and old projects, half an action, a softer rule and an exception."""
     page = (Path(__file__).resolve().parents[1] / "docs/design_patterns.md").read_text(encoding="utf-8")
-    patterns, designs, plan, new, half, old, lost, wait, _several = re.findall(
+    patterns, designs, roles, plan, new, half, old, lost, wait, _several = re.findall(
         r"```yaml\n(.*?)```", page, re.S)
     texts = {".lekalo14/project.yaml": "format: 1\n", ".lekalo14/patterns.yaml": patterns,
              ".lekalo14/design_patterns.yaml": designs,

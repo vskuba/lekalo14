@@ -596,6 +596,8 @@ function yaml(text, design, lit) {
     const [, space, dash, rest] = line.match(/^(\s*)((?:- )*)(.*)$/), out = [i ? "\n" : "", space, dash && h("span.yp", {}, dash)];
     if (rest.startsWith("#")) return [...out, h("span.yc", {}, rest)];
     const key = rest.match(/^("[^"]*"|[^\s"'#:][^:]*?)(:)(\s+|$)(.*)$/);
+    /* - payment_proxy: Proxy, a pattern of the list and its role */
+    if (key && design && dash) return [...out, yamlValue(key[1], design), h("span.yp", {}, key[2]), key[3], h("span.ys", {}, key[4])].flat();
     if (key) out.push(h("span.yk", {}, key[1]), h("span.yp", {}, key[2]), key[3]);
     const value = key ? key[4] : rest;
     return [...out, value && (key?.[1] === "description" ? h("span.ys", {}, value) : yamlValue(value, design))].flat();
