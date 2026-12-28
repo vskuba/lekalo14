@@ -2,6 +2,13 @@
 
 A change that finds less is named first.
 
+## Next
+
+- The rule "A long file does one job" sees JavaScript, Go and Rust files with code outside the functions: before, that
+  code counted as a function that ties everything together, and such a file was never named.
+- The same rule no longer blames a class whose methods share a field they name without `this`, functions one table
+  names, or a few small helpers in a long file of types.
+
 ## 1.5.1
 
 - The analyzer reads every language of the project, not only the most common one. A language button opens the code of

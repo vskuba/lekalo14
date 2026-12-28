@@ -13,6 +13,10 @@ WAYS = ('if', 'guard', 'case', 'logic', 'loop', 'failure', 'ternary')  # what ad
 MOST_WAYS = 10  # McCabe, 1976
 MOST_LINES = 1000  # the default of pylint and of PHP Mess Detector
 MOST_USES = 13  # the default of PHP Mess Detector
+NOT_FUNCTIONS = ('top level', 'fields')  # the code between the functions: it lies around them, it is none of them
+# the values of a file or a class: `LIMIT = 1`, `export const LIMIT = 1`, `var limit = 1`, `private final int limit;`
+DATA = (r'^([A-Za-z_]\w*)\s*(?::[^=\n]+)?=[^=]', r'^\s*(?:export\s+)?(?:const|let|var|static)\s+(?:mut\s+)?(\w+)\b',
+        r'^\s*(?:[\w<>\[\],.?@]+\s+)+(\w+)\s*(?:=[^=>]|;)')
 PART = 0.1  # a part of a file smaller than this is a detail, not a job of its own
 MOST_LEVELS = 6  # the default of PHP Mess Detector
 MOST_PARAMETERS = 10  # the default of PHP Mess Detector
@@ -253,11 +257,12 @@ def _parts(rows, spans):
     """How many unrelated parts the functions of a file make, by LCOM4 (Hitz and Montazeri, 1995).
 
     Two functions belong together when one names the other or both name the same data of the file: a value written at
-    the top of the file, or a field of the object.
+    the top of the file, or a field of the object. A value that names functions belongs to them.
     """
+    spans = [one for one in spans if one[0] not in NOT_FUNCTIONS]
     inside = {number for _name, first, last in spans for number in range(first, last + 1)}
     outer = '\n'.join(row for number, row in enumerate(rows, 1) if number not in inside)
-    data = set(re.findall(r'^([A-Za-z_]\w*)\s*(?::[^=\n]+)?=[^=]', outer, re.M)) | set(re.findall(r'\bconst\s+(?:\w+\s+)?(\w+)\s*=', outer))
+    data = {name for found in DATA for name in re.findall(found, outer, re.M)}
     group = list(range(len(spans)))
 
     def root(i):
@@ -267,13 +272,19 @@ def _parts(rows, spans):
 
     first_with = {}
     names = {name for name, _first, _last in spans}
+    for value in re.split(r'\n(?=\S)', outer):  # a table of functions ties them together, a list of exports does not
+        if any(re.match(found, value) for found in DATA):
+            used = set(re.findall(r'\w+', value))
+            group.append(len(group))
+            for mark in {('f', word) for word in used & names} | {('d', word) for word in used & data}:
+                group[root(len(group) - 1)] = root(first_with.setdefault(mark, len(group) - 1))
     for i, (name, first, last) in enumerate(spans):
         body = '\n'.join(rows[first - 1:last])
         words = set(re.findall(r'\w+', body))
-        fields = set(re.findall(r'(?:self\.|\$this->)\w+', body))
+        fields = set(re.findall(r'(?:\bself\.|\bthis\.|\$this->)\w+', body))
         for mark in {('f', word) for word in words & names} | {('f', name)} | {('d', word) for word in words & data} | {('o', f) for f in fields}:
             group[root(i)] = root(first_with.setdefault(mark, i))
     held = collections.Counter()
     for i, (_name, first, last) in enumerate(spans):
         held[root(i)] += last - first + 1
-    return sum(lines >= PART * sum(held.values()) for lines in held.values())
+    return sum(lines >= PART * len(rows) for lines in held.values())

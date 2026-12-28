@@ -1,5 +1,7 @@
 """The rules of the score on small facts written by hand."""
 import json
+import tempfile
+from pathlib import Path
 
 from lekalo14_analyzer.steps.own import own_copies
 from lekalo14_analyzer.steps.score import MOST_WAYS, score_facts
@@ -55,6 +57,41 @@ def test_a_long_file_with_two_jobs_is_not(tmp_path):
     got = rules([long_file('    c = 1')], tmp_path)['lines']
     assert (got['bad'], got['share'], got['worst']) == (1, 0, [['a.py', '', 2]])
 
+
+
+def jobs_of(text, span):
+    """How many jobs the rule sees in one file of this text."""
+    with tempfile.TemporaryDirectory() as folder:
+        worst = rules([{**record('a'), 'text': text, 'span': span}], Path(folder))['lines']['worst']
+    return worst[0][2] if worst else 1
+
+
+def test_the_code_around_the_functions_ties_nothing():
+    """`top level` and `fields` reach from the first line to the last one, over every function of the file."""
+    text = long_file('    c = 1')['text']
+    span = {'one': [3, 600], 'two': [601, 1200]}
+    assert jobs_of(text, {**span, 'top level': [1, 1200]}) == 2
+    assert jobs_of(text, {**span, 'fields': [1, 1200]}) == 2
+
+
+def test_functions_belong_together_by_a_field_a_value_or_a_table():
+    """`this.x`, a field of a class without `this`, an exported value and a table that names both functions."""
+    def text(head, first, second):
+        return head + '\nfunction one() {\n' + first + '\n' + '  a();\n' * 597 + '}\nfunction two() {\n' + second + '\n' + '  b();\n' * 597 + '}\n'
+
+    span = {'one': [2, 601], 'two': [602, 1201]}
+    assert jobs_of(text('', '', ''), span) == 2
+    assert jobs_of(text('', '  this.x = 1;', '  return this.x;'), span) == 1
+    assert jobs_of(text('  private final List<Item> rows;', '  rows.add(1);', '  rows.clear();'), span) == 1
+    assert jobs_of(text('export const LIMIT = 5;', '  use(LIMIT);', '  use(LIMIT);'), span) == 1
+    assert jobs_of(text('const WAYS = { one, two };', '', ''), span) == 1
+    assert jobs_of(text('export { one, two };', '', ''), span) == 2, 'a list of exports is no common work'
+
+
+def test_a_part_is_measured_by_the_whole_file():
+    """Two small helpers in a long file of types are details, not two jobs."""
+    text = 'type A = 1\n' * 1200 + 'def one():\n    a = 1\ndef two():\n    b = 1\n'
+    assert jobs_of(text, {'one': [1201, 1202], 'two': [1203, 1204]}) == 1
 
 def test_too_many_links_begin_after_thirteen(tmp_path):
     """Thirteen used files are fine, fourteen are not; a name outside the project is no link."""
