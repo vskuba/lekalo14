@@ -58,12 +58,30 @@ def kind_of(method, resolver, methods=None):
     return 'normal'
 
 
+def own_statements(method, steps):
+    """What the skeleton does beside asking its steps: a statement that is more than a call of a step, or a call
+    whose arguments are worked out first."""
+    def asks(value):
+        while isinstance(value, (ast.Subscript, ast.Await, ast.YieldFrom, ast.Attribute)):
+            value = value.value
+        return isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) \
+            and isinstance(value.func.value, ast.Name) and value.func.value.id == 'self' and value.func.attr in steps \
+            and not any(isinstance(one, ast.Call) for given in value.args + value.keywords for one in ast.walk(given))
+
+    for one in body_statements(method.body):
+        if isinstance(one, (ast.Return, ast.Expr, ast.Assign, ast.AnnAssign)) \
+                and (one.value is None or asks(one.value) or literal(one.value)):
+            continue
+        return True
+    return False
+
+
 class Sign:
     """The Template Method sign of Python."""
 
     def __init__(self):
         self.methods = {}  # class -> method -> {'abstract': bool, 'kind': str}
-        self.templates = {}  # parent -> [(method name, [(line, called step)])]
+        self.templates = {}  # parent -> [(method name, [(line, called step)], has own statements)]
 
     def read(self, reader, tree, module, rel, resolver):
         for node, full in reader.classes:
@@ -89,14 +107,14 @@ class Sign:
                             and one.func.value.id == 'self' and one.func.attr in abstract:
                         calls.append((one.lineno, one.func.attr))
                 if calls:
-                    self.templates.setdefault(full, []).append((method.name, calls))
+                    self.templates.setdefault(full, []).append((method.name, calls, own_statements(method, abstract)))
 
     def join(self, records, types):
         for parent, templates in sorted(self.templates.items()):
             if parent not in types.all:
                 continue
             choices = []
-            for method_name, calls in templates:
+            for method_name, calls, own in templates:
                 qualifying = []
                 for step in dict.fromkeys(name for _, name in calls):
                     children = []
@@ -111,7 +129,8 @@ class Sign:
                     if all(kind == 'constant' for _, kind in children):
                         continue  # a getter of a constant is no template step
                     qualifying.append((step, [child for child, _ in children]))
-                if qualifying:
+                # one step alone, handed on in one line, is another name for the step: there is no order to keep
+                if qualifying and (own or len({name for _, name in calls}) >= 2):
                     choices.append((len(qualifying), method_name, calls, qualifying))
             if not choices:
                 continue

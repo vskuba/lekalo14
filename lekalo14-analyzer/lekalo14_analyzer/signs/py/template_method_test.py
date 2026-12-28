@@ -30,6 +30,7 @@ def test_template_method_abstract_decorator(tmp_path):
                 raise NotImplementedError
 
             def export(self, data):
+                self.log()
                 return self.format(data)
 
         class CsvExporter(Exporter):
@@ -46,6 +47,30 @@ def test_template_method_abstract_decorator(tmp_path):
     ]
 
 
+def test_template_method_a_step_handed_on_in_one_line_is_another_name(tmp_path):
+    """One step and nothing beside it keeps no order; the arguments worked out before the step are work."""
+    source = '''
+        class Asker:
+            def ask_many(self, items):
+                raise NotImplementedError
+
+            def ask(self, item):
+                """Ask about one."""
+                return self.ask_many([{'item': item}])[0]
+
+        class NearAsker(Asker):
+            def ask_many(self, items):
+                return [str(one) for one in items]
+
+        class FarAsker(Asker):
+            def ask_many(self, items):
+                return [repr(one) for one in items]
+    '''
+    assert templates(tmp_path, source) == []
+    worked = source.replace("[{'item': item}]", '[item.strip()]')
+    assert [one[1] for one in templates(tmp_path / 'worked', worked)] == ['shop.Asker::ask']
+
+
 def test_template_method_raising_not_implemented(tmp_path):
     source = '''
         class Renderer:
@@ -53,6 +78,7 @@ def test_template_method_raising_not_implemented(tmp_path):
                 raise NotImplementedError
 
             def render(self, payload):
+                self.log()
                 return self.write(payload)
 
         class TextRenderer(Renderer):
@@ -153,6 +179,7 @@ def test_template_method_not_single_child_or_plain_call(tmp_path):
                 raise NotImplementedError
 
             def run(self):
+                self.log()
                 return self.step()
 
         class OnlyChild(OneChildBase):
@@ -164,6 +191,7 @@ def test_template_method_not_single_child_or_plain_call(tmp_path):
                 return 'helped'
 
             def run(self):
+                self.log()
                 return self.helper()
 
         class AbstractRunner:
@@ -225,9 +253,11 @@ def test_template_method_one_find_per_parent_best_then_first(tmp_path):
                 raise NotImplementedError
 
             def first(self):
+                self.log()
                 return self.prepare()
 
             def second(self):
+                self.log()
                 return self.finish()
 
         class FirstTie(TieWorkflow):
@@ -331,6 +361,7 @@ def test_template_method_making_objects_is_no_step_whatever_its_name(tmp_path):
                 raise NotImplementedError
 
             def run(self):
+                self.log()
                 return self.fetch()
 
         class FirstMaker(Maker):
@@ -356,6 +387,7 @@ def test_template_method_step_named_like_a_factory_returns_data(tmp_path):
                 raise NotImplementedError
 
             def run(self):
+                self.log()
                 return self.create_step()
 
         class FirstHandler(Handler):
@@ -384,6 +416,7 @@ def test_template_method_a_step_calling_a_maker_of_one_kind_is_factory_work(tmp_
                 raise NotImplementedError
 
             def run(self):
+                self.log()
                 return self.create()
 
         class FirstMaker(Maker):
@@ -419,6 +452,7 @@ def test_template_method_a_step_that_works_then_makes_an_object_stays(tmp_path):
                 raise NotImplementedError
 
             def handle(self, event):
+                self.log()
                 return self.parse_headers(event)
 
         class Server(Connection):
