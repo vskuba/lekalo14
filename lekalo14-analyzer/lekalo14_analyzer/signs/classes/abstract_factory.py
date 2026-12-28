@@ -106,8 +106,25 @@ class AbstractFactorySign:
         self._join_split(types, single_sets)
 
     def _join_split(self, types, single_sets):
-        """The split contract: two or more making interfaces, the same concrete factories
-        answering for at least two of them, each making a new object, at least two kinds differ."""
+        """The split contract: two or more making interfaces, concrete factories answering for
+        at least two of them and joined by sharing two or more of them, each making a new object,
+        and at least two kinds made differently. One find per family of factories."""
+        making = self._making(types)
+        if not making:
+            return
+        capable = self._capable(types, making)
+        for group in self._components(capable):
+            if self._differing(group, capable, making) < 2:
+                continue  # fewer than two kinds differ between the factories
+            if group in single_sets:
+                continue  # a single interface already gives this find
+            naming = self._naming(group, capable, making)
+            if naming is not None and naming in types.all:
+                add(types.all[naming], 'abstract_factory', naming, types.all[naming]['file'],
+                    self._first_line(group, capable), group + [naming])
+
+    def _making(self, types):
+        """Making interfaces whose every method gives a type of this project."""
         making = {}
         for contract, abstract in self.contracts.items():
             if contract not in types.all or types.all[contract]['kind'] not in ('interface', 'abstract'):
@@ -115,10 +132,15 @@ class AbstractFactorySign:
             if not abstract or any(not word or is_plain_type(word) or word in ('Object', 'object')
                                    or not resolved or resolved not in types.all
                                    for word, resolved in abstract.values()):
-                continue  # every method must give a type of this project
+                continue
             making[contract] = abstract
-        capable = {}  # factory -> {making interface: {method: (made, line)}}
-        for name, record in types.all.items():
+        return making
+
+    def _capable(self, types, making):
+        """factory -> {making interface: {method: (made, line)}} for factories answering for
+        two or more making interfaces with at least two kinds made by different classes."""
+        capable = {}
+        for name, record in sorted(types.all.items()):
             if record['kind'] != 'class':
                 continue
             effective = self._effective(types, name)
@@ -129,7 +151,8 @@ class AbstractFactorySign:
             for interface, methods in making.items():
                 if interface not in above:
                     continue
-                filtered = {method: made for method, made in effective.items() if method in methods}
+                filtered = {method: made for method, made in effective.items()
+                            if method in methods and not self._is_only_self(types, name, made[0])}
                 if filtered:
                     cap[interface] = filtered
             if len(cap) < 2:
@@ -140,47 +163,62 @@ class AbstractFactorySign:
             if len(made_classes) < 2 or len(kinds) < 2:
                 continue
             capable[name] = cap
-        remaining = sorted(capable)
-        while remaining:
-            pair = None
-            for i, first in enumerate(remaining):
-                for second in remaining[i + 1:]:
-                    shared = len(set(capable[first]) & set(capable[second]))
-                    if shared >= 2 and (pair is None or shared > pair[2]):
-                        pair = (first, second, shared)
-            if pair is None:
-                return
-            group = [pair[0], pair[1]]
-            changed = True
-            while changed:
-                changed = False
-                for candidate in sorted(remaining):
-                    if candidate in group:
-                        continue
-                    if all(len(set(capable[candidate]) & set(capable[member])) >= 2 for member in group):
-                        group.append(candidate)
-                        changed = True
-            remaining = [one for one in remaining if one not in group]
-            group.sort()
-            by_kind, line = {}, None
-            for factory in group:
-                for interface, rows in capable[factory].items():
-                    for method, made in rows.items():
-                        by_kind.setdefault(making[interface][method][1], {}).setdefault(factory, set()).add(made[0])
-                        line = made[1] if line is None else min(line, made[1])
-            differing = sum(1 for factories in by_kind.values()
-                            if len(factories) >= 2
-                            and len({tuple(sorted(made)) for made in factories.values()}) >= 2)
-            if differing < 2 or sorted(group) in single_sets:
-                continue  # fewer than two kinds differ, or a single interface already gives this find
-            naming, best = None, -1
-            for interface in sorted(making):
-                count = sum(1 for factory in group if interface in capable[factory])
-                if count > best:
-                    naming, best = interface, count
-            if naming is not None and naming in types.all:
-                add(types.all[naming], 'abstract_factory', naming, types.all[naming]['file'],
-                    line, group + [naming])
+        return capable
+
+    def _is_only_self(self, types, factory, made):
+        """A made object that is the factory itself, or an iterator over itself: no kind of its own."""
+        if made == factory:
+            return True
+        return any(short_of(parent) in ('Iterator', 'ListIterator', 'IEnumerator', 'IAsyncEnumerator')
+                   for parent in types.above(made))
+
+    def _components(self, capable):
+        """Families of factories: two are joined when they share two or more making interfaces.
+        Built from one map of a pair of interfaces to the factories having both."""
+        parent = {name: name for name in capable}
+
+        def find(name):
+            while parent[name] != name:
+                parent[name] = parent[parent[name]]
+                name = parent[name]
+            return name
+
+        by_pair = {}
+        for name in sorted(capable):
+            interfaces = sorted(capable[name])
+            for i, first in enumerate(interfaces):
+                for second in interfaces[i + 1:]:
+                    by_pair.setdefault((first, second), []).append(name)
+        for factories in by_pair.values():
+            for other in factories[1:]:
+                parent[find(factories[0])] = find(other)
+        groups = {}
+        for name in sorted(capable):
+            groups.setdefault(find(name), []).append(name)
+        return sorted((group for group in groups.values() if len(group) >= 2), key=lambda group: group[0])
+
+    def _differing(self, group, capable, making):
+        """How many kinds are made by different classes in the family."""
+        by_kind = {}
+        for factory in group:
+            for interface, rows in capable[factory].items():
+                for method, made in rows.items():
+                    by_kind.setdefault(making[interface][method][1], {}).setdefault(factory, set()).add(made[0])
+        return sum(1 for factories in by_kind.values() if len(factories) >= 2
+                   and len({tuple(sorted(made)) for made in factories.values()}) >= 2)
+
+    def _naming(self, group, capable, making):
+        """The making interface the most factories of the family share, first by name when equal."""
+        naming, best = None, -1
+        for interface in sorted(making):
+            count = sum(1 for factory in group if interface in capable[factory])
+            if count > best:
+                naming, best = interface, count
+        return naming
+
+    def _first_line(self, group, capable):
+        """The earliest line on which a factory of the family makes an object."""
+        return min(made[1] for factory in group for rows in capable[factory].values() for made in rows.values())
 
 
 SIGN = AbstractFactorySign

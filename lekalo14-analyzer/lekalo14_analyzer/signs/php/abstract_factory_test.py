@@ -233,6 +233,71 @@ class ExtraTwo implements Extra {}
         ('App.Factory', ['Factory', 'FactoryOne', 'FactoryTwo'], 24)]
 
 
+CHAIN = '''<?php
+namespace App;
+interface Alpha {}
+interface Beta {}
+interface Delta {}
+interface Gamma {}
+interface AlphaFactory {
+    public function createAlpha(): Alpha;
+}
+interface BetaFactory {
+    public function createBeta(): Beta;
+}
+interface DeltaFactory {
+    public function createDelta(): Delta;
+}
+interface GammaFactory {
+    public function createGamma(): Gamma;
+}
+class AAlpha implements Alpha {}
+class ABeta implements Beta {}
+class BAlpha implements Alpha {}
+class BBeta implements Beta {}
+class BDelta implements Delta {}
+class BGamma implements Gamma {}
+class CDelta implements Delta {}
+class CGamma implements Gamma {}
+class AFactory implements AlphaFactory, BetaFactory {
+    public function createAlpha(): Alpha { return new AAlpha(); }
+    public function createBeta(): Beta { return new ABeta(); }
+}
+class BFactory implements AlphaFactory, BetaFactory, DeltaFactory, GammaFactory {
+    public function createAlpha(): Alpha { return new BAlpha(); }
+    public function createBeta(): Beta { return new BBeta(); }
+    public function createDelta(): Delta { return new BDelta(); }
+    public function createGamma(): Gamma { return new BGamma(); }
+}
+class CFactory implements DeltaFactory, GammaFactory {
+    public function createDelta(): Delta { return new CDelta(); }
+    public function createGamma(): Gamma { return new CGamma(); }
+}
+'''
+
+
+def test_split_chain_of_factories_is_one_find(tmp_path):
+    """A shares two interfaces with B, B shares two others with C, A and C share
+    none: one family, one find with three factories."""
+    assert found(tmp_path, {'chain.php': CHAIN}) == [
+        ('App.AlphaFactory', ['AlphaFactory', 'AFactory', 'BFactory', 'CFactory'], 28)]
+
+
+def test_split_chain_result_does_not_depend_on_file_order(tmp_path):
+    """The same chain with the factories written in the other order gives the
+    same find (name and parts; only the first made line moves)."""
+    head, rest = CHAIN.split('class AFactory', 1)
+    factories = rest.split('class BFactory', 1)
+    a_block = 'class AFactory' + factories[0]
+    b_and_c = 'class BFactory' + factories[1]
+    b_block, c_block = b_and_c.split('class CFactory', 1)
+    reversed_text = head + 'class CFactory' + c_block + b_block + a_block
+    forward = found(tmp_path, {'chain.php': CHAIN})
+    backward = found(tmp_path, {'chain.php': reversed_text})
+    assert len(forward) == 1 and len(backward) == 1
+    assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
+
+
 def test_two_methods_of_the_same_kind_are_not_abstract_factory(tmp_path):
     """Two or more different kinds of object: both methods give ProductA here."""
     text = '''<?php

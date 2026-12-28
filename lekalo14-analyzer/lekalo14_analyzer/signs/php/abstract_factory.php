@@ -171,10 +171,42 @@ class AbstractFactorySign
     }
 
     /**
-     * The split contract: two or more making interfaces, the same concrete factories answering for
-     * at least two of them, each making a new object, and at least two kinds made differently.
+     * The split contract: two or more making interfaces, concrete factories answering for at least
+     * two of them and joined by sharing two or more of them, each making a new object, and at least
+     * two kinds made differently. One find per family (connected component) of factories.
      */
     private function joinSplit(PhpSigns $signs, array &$records, array $byName, array $singleSets): void
+    {
+        $making = $this->makingInterfaces($records, $byName);
+        if ($making === []) {
+            return;
+        }
+        $capable = $this->capableFactories($signs, $records, $byName, $making);
+        $single = [];
+        foreach ($singleSets as $set) {
+            sort($set, SORT_STRING);
+            $single[] = $set;
+        }
+        foreach ($this->components($capable) as $group) {
+            if ($this->differingKinds($group, $capable, $making) < 2) {
+                continue; // fewer than two kinds differ between the factories
+            }
+            if (in_array($group, $single, true)) {
+                continue; // a single interface already gives this find
+            }
+            $naming = $this->namingInterface($group, $capable, $making);
+            if ($naming === null || !isset($byName[$naming])) {
+                continue;
+            }
+            $records[$byName[$naming]]['groups'][] = [
+                'kind' => 'abstract_factory', 'name' => strtr($naming, '\\', '.'), 'file' => $records[$byName[$naming]]['file'],
+                'line' => $this->firstMadeLine($group, $capable), 'parts' => [$naming, ...$group],
+            ];
+        }
+    }
+
+    /** Making interfaces whose every method gives a class or interface of this project. */
+    private function makingInterfaces(array $records, array $byName): array
     {
         $making = [];
         foreach ($this->making as $name => $methods) {
@@ -182,14 +214,18 @@ class AbstractFactorySign
                 continue;
             }
             if ($methods === [] || array_filter(array_values($methods), fn (string $type) => !isset($byName[$type]))) {
-                continue; // every method must give a class or interface of this project
+                continue;
             }
             $making[$name] = $methods;
         }
-        if ($making === []) {
-            return;
-        }
-        $capable = []; // factory => [making interface => [method => made]]
+        return $making;
+    }
+
+    /** factory => [making interface => [method => made]], only factories answering for two or more
+     * making interfaces with at least two kinds made by different classes. */
+    private function capableFactories(PhpSigns $signs, array $records, array $byName, array $making): array
+    {
+        $capable = [];
         foreach ($records as $one) {
             if (($one['kind'] ?? null) !== 'class') {
                 continue;
@@ -200,125 +236,149 @@ class AbstractFactorySign
                 continue;
             }
             $above = array_flip($signs->above($records, $byName, $one['name']));
-            $cap = [];
+            $cap = $madeClasses = $kinds = [];
             foreach ($making as $interface => $methods) {
                 if (!isset($above[$interface])) {
                     continue;
                 }
-                $made = array_filter($effective, fn (array $ignored, string $method) => isset($methods[$method]), ARRAY_FILTER_USE_BOTH);
-                if ($made !== []) {
-                    $cap[$interface] = $made;
-                }
-            }
-            if (count($cap) < 2) {
-                continue;
-            }
-            $madeClasses = $kinds = [];
-            foreach ($cap as $interface => $made) {
-                foreach ($made as $method => $oneMade) {
+                foreach ($effective as $method => $oneMade) {
+                    if (!isset($methods[$method]) || $this->isOnlySelf($one['name'], $oneMade['made'], $signs, $records, $byName)) {
+                        continue;
+                    }
+                    $cap[$interface][$method] = $oneMade;
                     $madeClasses[] = $oneMade['made'];
                     $kinds[] = $making[$interface][$method];
                 }
             }
-            if (count(array_unique($madeClasses)) < 2 || count(array_unique($kinds)) < 2) {
+            if (count($cap) < 2 || count(array_unique($madeClasses)) < 2 || count(array_unique($kinds)) < 2) {
                 continue;
             }
             $capable[$one['name']] = $cap;
         }
-        $remaining = array_keys($capable);
-        sort($remaining, SORT_STRING);
-        while ($remaining !== []) {
-            $pair = null;
-            foreach ($remaining as $i => $first) {
-                foreach (array_slice($remaining, $i + 1) as $second) {
-                    $shared = count(array_intersect(array_keys($capable[$first]), array_keys($capable[$second])));
-                    if ($shared >= 2 && ($pair === null || $shared > $pair[2])) {
-                        $pair = [$first, $second, $shared];
-                    }
-                }
-            }
-            if ($pair === null) {
-                return;
-            }
-            $group = [$pair[0], $pair[1]];
-            do {
-                $changed = false;
-                foreach ($remaining as $candidate) {
-                    if (in_array($candidate, $group, true)) {
-                        continue;
-                    }
-                    $shares = true;
-                    foreach ($group as $member) {
-                        if (count(array_intersect(array_keys($capable[$candidate]), array_keys($capable[$member]))) < 2) {
-                            $shares = false;
-                            break;
-                        }
-                    }
-                    if ($shares) {
-                        $group[] = $candidate;
-                        $changed = true;
-                    }
-                }
-            } while ($changed);
-            $remaining = array_values(array_diff($remaining, $group));
-            sort($group, SORT_STRING);
-            // at least two kinds differ between the factories
-            $byKind = [];
-            $line = PHP_INT_MAX;
-            foreach ($group as $factory) {
-                foreach ($capable[$factory] as $interface => $made) {
-                    foreach ($made as $method => $oneMade) {
-                        $byKind[$making[$interface][$method]][$factory][$oneMade['made']] = true;
-                        $line = min($line, $oneMade['line']);
-                    }
-                }
-            }
-            $differing = 0;
-            foreach ($byKind as $factories) {
-                $sets = [];
-                foreach ($factories as $madeSet) {
-                    $names = array_keys($madeSet);
-                    sort($names, SORT_STRING);
-                    $sets[] = implode("\0", $names);
-                }
-                if (count($factories) >= 2 && count(array_unique($sets)) >= 2) {
-                    $differing++;
-                }
-            }
-            if ($differing < 2) {
-                continue;
-            }
-            $isSingle = false;
-            foreach ($singleSets as $set) {
-                $sorted = $set;
-                sort($sorted, SORT_STRING);
-                if ($sorted === $group) {
-                    $isSingle = true;
-                    break;
-                }
-            }
-            if ($isSingle) {
-                continue; // a single interface already gives this find
-            }
-            $names = array_keys($making);
-            sort($names, SORT_STRING);
-            $naming = null;
-            $best = -1;
-            foreach ($names as $interface) {
-                $count = count(array_filter($group, fn (string $factory) => isset($capable[$factory][$interface])));
-                if ($count > $best) {
-                    $best = $count;
-                    $naming = $interface;
-                }
-            }
-            if ($naming === null || !isset($byName[$naming])) {
-                continue;
-            }
-            $records[$byName[$naming]]['groups'][] = [
-                'kind' => 'abstract_factory', 'name' => strtr($naming, '\\', '.'), 'file' => $records[$byName[$naming]]['file'],
-                'line' => $line, 'parts' => [$naming, ...$group],
-            ];
+        ksort($capable, SORT_STRING);
+        return $capable;
+    }
+
+    /** A made object that is the factory itself, or an iterator over itself: no kind of its own. */
+    private function isOnlySelf(string $factory, string $made, PhpSigns $signs, array $records, array $byName): bool
+    {
+        if ($made === $factory) {
+            return true;
         }
+        foreach ($signs->above($records, $byName, $made) as $parent) {
+            $short = strtolower(substr(strrchr('\\'.$parent, '\\'), 1));
+            if (in_array($short, ['iterator', 'iteratoraggregate', 'traversable'], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Families of factories: two are joined when they share two or more making interfaces, built
+     * from one map of a pair of interfaces to the factories having both. */
+    private function components(array $capable): array
+    {
+        $parent = array_combine(array_keys($capable), array_keys($capable));
+        $find = function (string $name) use (&$parent): string {
+            $root = $name;
+            while ($parent[$root] !== $root) {
+                $root = $parent[$root];
+            }
+            while ($parent[$name] !== $root) {
+                $next = $parent[$name];
+                $parent[$name] = $root;
+                $name = $next;
+            }
+            return $root;
+        };
+        $byPair = [];
+        foreach ($capable as $factory => $interfaces) {
+            $names = array_keys($interfaces);
+            sort($names, SORT_STRING);
+            foreach ($names as $i => $first) {
+                foreach (array_slice($names, $i + 1) as $second) {
+                    $byPair[$first."\0".$second][] = $factory;
+                }
+            }
+        }
+        foreach ($byPair as $factories) {
+            foreach (array_slice($factories, 1) as $factory) {
+                $parent[$find($factories[0])] = $find($factory);
+            }
+        }
+        $groups = [];
+        foreach (array_keys($capable) as $factory) {
+            $groups[$find($factory)][] = $factory;
+        }
+        $out = [];
+        foreach ($groups as $group) {
+            if (count($group) >= 2) {
+                sort($group, SORT_STRING);
+                $out[] = $group;
+            }
+        }
+        usort($out, fn (array $a, array $b) => strcmp($a[0], $b[0]));
+        return $out;
+    }
+
+    /** How many kinds are made by different classes in the family. */
+    private function differingKinds(array $group, array $capable, array $making): int
+    {
+        $byKind = [];
+        foreach ($group as $factory) {
+            foreach ($capable[$factory] as $interface => $made) {
+                foreach ($made as $method => $oneMade) {
+                    $byKind[$making[$interface][$method]][$factory][$oneMade['made']] = true;
+                }
+            }
+        }
+        $differing = 0;
+        foreach ($byKind as $factories) {
+            if (count($factories) < 2) {
+                continue;
+            }
+            $sets = [];
+            foreach ($factories as $madeSet) {
+                $names = array_keys($madeSet);
+                sort($names, SORT_STRING);
+                $sets[] = implode("\0", $names);
+            }
+            if (count(array_unique($sets)) >= 2) {
+                $differing++;
+            }
+        }
+        return $differing;
+    }
+
+    /** The making interface the most factories of the family share, first by name when equal. */
+    private function namingInterface(array $group, array $capable, array $making): ?string
+    {
+        $names = array_keys($making);
+        sort($names, SORT_STRING);
+        $naming = null;
+        $best = -1;
+        foreach ($names as $interface) {
+            $count = count(array_filter($group, fn (string $factory) => isset($capable[$factory][$interface])));
+            if ($count > $best) {
+                $best = $count;
+                $naming = $interface;
+            }
+        }
+        return $naming;
+    }
+
+    /** The earliest line on which a factory of the family makes an object. */
+    private function firstMadeLine(array $group, array $capable): int
+    {
+        $line = PHP_INT_MAX;
+        foreach ($group as $factory) {
+            foreach ($capable[$factory] as $made) {
+                foreach ($made as $oneMade) {
+                    $line = min($line, $oneMade['line']);
+                }
+            }
+        }
+        return $line;
     }
 }
 

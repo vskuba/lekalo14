@@ -102,6 +102,61 @@ def test_java_split_contract_over_two_interfaces(tmp_path):
         ('ReaderFactory', ['CsvFactory', 'ReaderFactory', 'XmlFactory'], 11)]
 
 
+JAVA_CHAIN = '''
+interface Alpha {}
+interface Beta {}
+interface Delta {}
+interface Gamma {}
+interface AlphaFactory { Alpha createAlpha(); }
+interface BetaFactory { Beta createBeta(); }
+interface DeltaFactory { Delta createDelta(); }
+interface GammaFactory { Gamma createGamma(); }
+class AAlpha implements Alpha {}
+class ABeta implements Beta {}
+class BAlpha implements Alpha {}
+class BBeta implements Beta {}
+class BDelta implements Delta {}
+class BGamma implements Gamma {}
+class CDelta implements Delta {}
+class CGamma implements Gamma {}
+class AFactory implements AlphaFactory, BetaFactory {
+    public Alpha createAlpha() { return new AAlpha(); }
+    public Beta createBeta() { return new ABeta(); }
+}
+class BFactory implements AlphaFactory, BetaFactory, DeltaFactory, GammaFactory {
+    public Alpha createAlpha() { return new BAlpha(); }
+    public Beta createBeta() { return new BBeta(); }
+    public Delta createDelta() { return new BDelta(); }
+    public Gamma createGamma() { return new BGamma(); }
+}
+class CFactory implements DeltaFactory, GammaFactory {
+    public Delta createDelta() { return new CDelta(); }
+    public Gamma createGamma() { return new CGamma(); }
+}'''
+
+
+def test_java_split_chain_of_factories_is_one_find(tmp_path):
+    """A shares two interfaces with B, B shares two others with C, A and C share
+    none: one family, one find with three factories."""
+    assert found(tmp_path, 'java', {'Chain.java': JAVA_CHAIN}) == [
+        ('AlphaFactory', ['AFactory', 'AlphaFactory', 'BFactory', 'CFactory'], 19)]
+
+
+def test_java_split_chain_result_does_not_depend_on_file_order(tmp_path):
+    """The same chain with the factories written in the other order gives the
+    same find (name and parts; only the first made line moves)."""
+    head, rest = JAVA_CHAIN.split('class AFactory', 1)
+    a_block = 'class AFactory' + rest.split('class BFactory', 1)[0]
+    b_and_c = 'class BFactory' + rest.split('class BFactory', 1)[1]
+    b_block, c_block = b_and_c.split('class CFactory', 1)
+    c_block = 'class CFactory' + b_and_c.split('class CFactory', 1)[1]
+    reversed_text = head + c_block + b_block + a_block
+    forward = found(tmp_path, 'java', {'Chain.java': JAVA_CHAIN})
+    backward = found(tmp_path, 'java', {'Chain.java': reversed_text})
+    assert len(forward) == 1 and len(backward) == 1
+    assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
+
+
 def test_java_split_one_shared_interface_only(tmp_path):
     """Both factories answer for the reader only."""
     text = JAVA_SPLIT.replace('implements ReaderFactory, WriterFactory {', 'implements ReaderFactory {')
@@ -211,6 +266,61 @@ def test_cs_split_contract_over_two_interfaces(tmp_path):
     """Two one-method interfaces, the same two factories answering for both."""
     assert found(tmp_path, 'cs', {'Split.cs': CS_SPLIT}) == [
         ('IReaderFactory', ['CsvFactory', 'IReaderFactory', 'XmlFactory'], 11)]
+
+
+CS_CHAIN = '''
+public interface IAlpha {}
+public interface IBeta {}
+public interface IDelta {}
+public interface IGamma {}
+public interface IAlphaFactory { IAlpha CreateAlpha(); }
+public interface IBetaFactory { IBeta CreateBeta(); }
+public interface IDeltaFactory { IDelta CreateDelta(); }
+public interface IGammaFactory { IGamma CreateGamma(); }
+public class AAlpha : IAlpha {}
+public class ABeta : IBeta {}
+public class BAlpha : IAlpha {}
+public class BBeta : IBeta {}
+public class BDelta : IDelta {}
+public class BGamma : IGamma {}
+public class CDelta : IDelta {}
+public class CGamma : IGamma {}
+public class AFactory : IAlphaFactory, IBetaFactory {
+    public IAlpha CreateAlpha() { return new AAlpha(); }
+    public IBeta CreateBeta() { return new ABeta(); }
+}
+public class BFactory : IAlphaFactory, IBetaFactory, IDeltaFactory, IGammaFactory {
+    public IAlpha CreateAlpha() { return new BAlpha(); }
+    public IBeta CreateBeta() { return new BBeta(); }
+    public IDelta CreateDelta() { return new BDelta(); }
+    public IGamma CreateGamma() { return new BGamma(); }
+}
+public class CFactory : IDeltaFactory, IGammaFactory {
+    public IDelta CreateDelta() { return new CDelta(); }
+    public IGamma CreateGamma() { return new CGamma(); }
+}'''
+
+
+def test_cs_split_chain_of_factories_is_one_find(tmp_path):
+    """A shares two interfaces with B, B shares two others with C, A and C share
+    none: one family, one find with three factories."""
+    assert found(tmp_path, 'cs', {'Chain.cs': CS_CHAIN}) == [
+        ('IAlphaFactory', ['AFactory', 'BFactory', 'CFactory', 'IAlphaFactory'], 19)]
+
+
+def test_cs_split_chain_result_does_not_depend_on_file_order(tmp_path):
+    """The same chain with the factories written in the other order gives the
+    same find (name and parts; only the first made line moves)."""
+    head, rest = CS_CHAIN.split('public class AFactory', 1)
+    a_block = 'public class AFactory' + rest.split('public class BFactory', 1)[0]
+    b_and_c = 'public class BFactory' + rest.split('public class BFactory', 1)[1]
+    b_block, c_block = b_and_c.split('public class CFactory', 1)
+    c_block = 'public class CFactory' + b_and_c.split('public class CFactory', 1)[1]
+    reversed_text = head + c_block + b_block + a_block
+    forward = found(tmp_path, 'cs', {'Chain.cs': CS_CHAIN})
+    backward = found(tmp_path, 'cs', {'Chain.cs': reversed_text})
+    assert len(forward) == 1 and len(backward) == 1
+    assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
 
 
 def test_cs_split_one_shared_interface_only(tmp_path):
