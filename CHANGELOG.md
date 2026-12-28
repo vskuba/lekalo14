@@ -2,6 +2,12 @@
 
 A change that finds less is named first.
 
+## 1.5.3
+
+- Details of a design pattern always opens the page of that pattern. When its files were mostly lists and settings,
+  a circle of another pattern opened instead. Such a page says why it has no circle of its own.
+- The names of the YAML files in the menu of the map are orange, so they stand apart from the names of the patterns.
+
 ## 1.5.2
 
 - The analyzer finds less where it guessed. Specification asks that the names of the rules speak of a verdict, such as

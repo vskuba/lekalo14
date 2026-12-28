@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lekalo14-analyzer"
-version = "1.5.2"
+version = "1.5.3"
 description = "The Design Pattern Analyzer: reads the code of seven languages and draws its logic on the lekalo14 map"
 keywords = ["design-patterns", "architecture", "static-analysis", "lekalo14"]
 readme = "README.md"
@@ -12,7 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    "lekalo14==1.5.2",
+    "lekalo14==1.5.3",
     "numpy>=2,<3",
     "tree-sitter>=0.25,<1",
     "tree-sitter-java>=0.23.5,<1",
