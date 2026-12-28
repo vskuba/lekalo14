@@ -582,3 +582,28 @@ test("a design pattern without code shows its files, one with code opens its cir
   assert.equal(run("code")[0], false, "its circle is opened");
   assert.equal(run("unknown")[0], false);
 });
+
+test("a circle inside a described pattern is a part of the nearest design pattern, one around it is not", () => {
+  const start = source.indexOf("  let ownerOfFile = null;"),
+    text = source.slice(start, source.indexOf("  function describedPartBox(", start));
+  // files a and b are of the pattern step, step stands in the design pattern pages; file c is of nobody
+  const run = (files, { inside = [], pattern = null } = {}) =>
+    new Function(
+      "files", "inside", "pattern",
+      `const DT = { pj: { share: 0.6 }, files: ["a", "b", "c"], cls: [["A", 0], ["B", 1], ["C", 2]],
+        lk: { c: [1, 1, -1], g: [["pages", "", -1, "Proxy", 1], ["step", "", 0, "", 0]] } };
+      const model = { methods: files.map(f => ["C", "m", f]), actions: files.map((_, i) => [i]) }, weight = [files.length];
+      const actionsIn = () => files.map((_, i) => i), isDescribed = () => !!pattern?.[5], partOfFind = () => null;
+      const patternsBelow = () => inside.map((_, i) => i + 1), patternOfNode = n => (n ? { 5: inside[n - 1] } : pattern);
+      ${text}
+      const got = partOfDescribed(0);
+      return got && [got.group[0], got.share];`,
+    )(files, inside, pattern);
+  assert.deepEqual(run(["a", "a", "b"]), ["pages", 100]);
+  assert.deepEqual(run(["a", "a", "b", "c"]), ["pages", 75], "the share is told");
+  assert.equal(run(["a", "c", "c"]), null, "most of it is of nobody");
+  assert.equal(run(["a", "b"], { inside: ["pages", "step"] }), null, "the circle holds the whole pattern");
+  assert.equal(run(["a", "b"], { pattern: { 0: 1, 5: "pages" } }), null, "it bears the name itself");
+  assert.deepEqual(run(["a", "b"], { pattern: [2, "strategy"] }), ["pages", 100], "a mere likeness gives way");
+  assert.equal(run(["a", "b"], { pattern: [1, "strategy"] }), null, "a find of the analyzer stays a find");
+});

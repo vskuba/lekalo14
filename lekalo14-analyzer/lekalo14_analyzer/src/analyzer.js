@@ -198,6 +198,9 @@ const analyzerText = {
   movedFrom: "from",
   notDescribed: "Found by the analyzer, not in your .lekalo14 yet",
   partOf: "Part of ",
+  partOfDesign: "Part of your design pattern",
+  partOfPattern: "Part of your pattern",
+  belongs: share => `${share} % of this logic belongs to it.`,
   partHere: (name, here, all) => `${name}: ${here} of its ${all} parts are here${here < all ? ", the rest are in other circles" : ""}.`,
   pieceHere: name => `${name}: only a piece of one of its functions is here, the rest is in other circles.`,
   showWholePattern: "Show the whole pattern",
@@ -1549,6 +1552,34 @@ function analyzer(root, DT, options) {
   // the name asks Google about the pattern, as on the page of a design pattern of .lekalo14
   const googleLink = name =>
     `<a class="known" href="https://www.google.com/search?q=${encodeURIComponent("design pattern " + name.toLowerCase())}" target="_blank" rel="noopener noreferrer" title="${analyzerText.askGoogle}">${name} ${analyzerText.patternWord} ↗</a>`;
+  // the largest circle that bears the name of a described pattern, or -1
+  function describedCircle(name) {
+    let target = -1;
+    for (let n = 0; n < nodeCount; n++) if (patternOfNode(n)?.[5] == name && (target < 0 || weight[n] > weight[target])) target = n;
+    return target;
+  }
+  // A circle without a name whose logic lies in the files of one described pattern is a part of it: the nearest design
+  // pattern, or the pattern of files when no design pattern holds it. A circle that holds the whole pattern is no part.
+  let ownerOfFile = null;
+  function partOfDescribed(n) {
+    const pattern = patternOfNode(n);
+    if (!DT.lk || isDescribed(n) || (pattern && pattern[0] != 2 && pattern[0] != 3) || partOfFind(n)) return null;
+    ownerOfFile ||= new Map(DT.cls.map((one, i) => [DT.files[one[1]], DT.lk.c[i]]).filter(([, group]) => group >= 0));
+    const counts = new Map();
+    for (const a of actionsIn(n))
+      for (let group = ownerOfFile.get(model.methods[model.actions[a][0]][2]) ?? -1; group >= 0; group = DT.lk.g[group][2])
+        counts.set(group, (counts.get(group) || 0) + 1);
+    const inside = new Set(patternsBelow(n).map(v => patternOfNode(v)?.[5])),
+      groups = [...counts].filter(([group, count]) => count >= DT.pj.share * weight[n] && !inside.has(DT.lk.g[group][0])),
+      design = groups.filter(([group]) => DT.lk.g[group][4] > 0),
+      best = (design.length ? design : groups).reduce((a, b) => (a && a[1] <= b[1] ? a : b), null);
+    return best && { group: DT.lk.g[best[0]], number: best[0], share: Math.round((100 * best[1]) / weight[n]) };
+  }
+  function describedPartBox({ group: [name, , , kind, copies], share }) {
+    const circle = describedCircle(name),
+      known = !kind ? "" : kind == "Custom" ? customMark : `<strong>${options.icons?.standard || icon}${googleLink(kind)}</strong>`;
+    return `<div class="pt"><p class="own${copies ? "" : " files"}">${copies ? analyzerText.partOfDesign : analyzerText.partOfPattern} ${options.pattern ? options.pattern(name, !!copies) : `<b>${escapeHtml(name)}</b>`}</p>${known}${share < 100 ? `<p>${analyzerText.belongs(share)}</p>` : ""}${circle >= 0 ? `<button data-n="${circle}">${analyzerText.showWholePattern}</button>` : ""}</div>`;
+  }
   function partBox(part) {
     const entry = part.entry,
       index = foundFlat.indexOf(entry),
@@ -1583,6 +1614,8 @@ function analyzer(root, DT, options) {
     const part = !pattern || !pattern[1] ? partOfFind(n) : null;
     if (part) return partBox(part);
     if (n < model.methodTreeEnd && !wholeFinds.has(n)) return "";
+    const owner = partOfDescribed(n);
+    if (owner) return describedPartBox(owner);
     if (!pattern) {
       const inside = patternsInside(n);
       if (inside.length) return insideBox(n, inside);
@@ -1645,6 +1678,14 @@ function analyzer(root, DT, options) {
       const roles = new Map();
       for (const f of foundFiles(part.entry.sign)) if (f.role) roles.set(f.path, f.role);
       return roles;
+    }
+    const owner = n < model.methodTreeEnd ? null : partOfDescribed(n);
+    if (owner) {
+      const [name, , , , copies] = owner.group,
+        circle = copies ? describedCircle(name) : -1;
+      return circle >= 0
+        ? rolesToday(circle, new Map((DT.lk.fd[owner.number] || []).flatMap(([copy, files]) => files.map(i => [DT.lk.fs[i], copy]))))
+        : writtenRoles({ 5: name, 6: copies });
     }
     const q = patternOfNode(n),
       inside = q ? [] : patternsInside(n).slice(0, insideLimit);
@@ -2086,11 +2127,7 @@ function analyzer(root, DT, options) {
     }
     if (!model.methods.length) return;
     waitingDesign = null;
-    let target = -1;
-    for (let n = 0; n < nodeCount; n++) {
-      const q = patternOfNode(n);
-      if (q && q[6] && q[5] == name && (target < 0 || weight[n] > weight[target])) target = n;
-    }
+    let target = describedCircle(name);
     if (target < 0) {
       // no circle bears the name: the smallest one that holds all its logic
       const design = DT.lk.g.findIndex(one => one[0] == name),

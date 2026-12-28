@@ -18,6 +18,8 @@ A change that finds less is named first.
   copies. Tree opens first.
 - A design pattern that follows a known one has the violet dots as its icon in the menu, the trees and the links
   of the map, one of your own (`custom`) keeps the two orange patterns.
+- A circle that holds only a part of a described pattern says so: "Part of your design pattern page_making", with the
+  roles of its files and the way to the whole one. It said "No pattern yet" before.
 - The page of a design pattern has a third tab, Details: it leads to the circle of the pattern in the analyzer, with
   its files, their roles and its actions. A pattern without code, such as a set of pictures, shows
   its files there.
