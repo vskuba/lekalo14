@@ -570,6 +570,11 @@ function isBuilt(full, rel) {
   return data.length / lines > BUILT_AVG_LINE;
 }
 
+/** Code that is no logic of the project: tests, by the habit of the language, and the steps of a migration. */
+function isNoLogic(rel) {
+  return /(^|\/)__tests__\//.test(rel) || /(^|\/)migrations\//.test(rel) || /\.(?:test|spec)\.[^.]+$/.test(rel);
+}
+
 function sources(root, dirs) {
   const out = [];
   const visit = rel => {
@@ -581,7 +586,8 @@ function sources(root, dirs) {
     } else if (stat.isFile() && SOURCE.test(rel) && !NOT_SOURCE.test(rel) && !isBuilt(full, rel)) out.push(rel);
   };
   for (const one of dirs) visit(one);
-  return [...new Set(out)];
+  const own = [...new Set(out)].filter(rel => !isNoLogic(rel));
+  return own.length ? own : [...new Set(out)]; // a project that holds nothing but tests is still read whole
 }
 
 function scan(root, dirs) {

@@ -836,6 +836,22 @@ class Signs {
     return null;
   }
 
+  /** The name a decorator calls and the source it was brought in from, or null when it is not an import. */
+  decoratorImport(decorator, file) {
+    let expr = decorator && decorator.expression;
+    if (!expr) return null;
+    if (expr.type === "CallExpression" || expr.type === "OptionalCallExpression") expr = expr.callee;
+    if (expr.type === "Identifier") {
+      const imp = this.imports.get(file)?.get(expr.name);
+      return imp ? { name: imp.imported === "default" ? expr.name : imp.imported, source: imp.source } : null;
+    }
+    if (isMember(expr) && !expr.computed && expr.object.type === "Identifier") {
+      const imp = this.imports.get(file)?.get(expr.object.name);
+      if (imp && (imp.imported === "*" || imp.imported === "default")) return { name: keyName(expr.property), source: imp.source };
+    }
+    return null;
+  }
+
   /** Whether a type was brought into a file by an import. */
   importedType(file, type) {
     if (!type) return false;
