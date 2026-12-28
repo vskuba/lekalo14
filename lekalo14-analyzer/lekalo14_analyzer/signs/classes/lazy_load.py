@@ -54,11 +54,8 @@ class LazyLoadSign:
                         and self.only_returns_when_set(function, one, field, {node.id}):
                     return True
         # `if (field != null) return field;` before the making: the set path leaves at once
-        for node in nodes:
-            if node.type != 'if_statement':
-                continue
-            guard = self.guard_field(node.child_by_field_name('condition'), one)
-            if not guard or not self.is_not_null(node.child_by_field_name('condition')):
+        for node, guard in self.guarded_ifs(nodes, one):
+            if not self.is_not_null(node.child_by_field_name('condition')):
                 continue
             then = node.child_by_field_name('consequence')
             if not self.returns_field(then, one, guard):
@@ -70,37 +67,17 @@ class LazyLoadSign:
             locals_ = self.local_names(function)
             if not all(self.plain_prefix(step, one, guard, locals_) for step in before):
                 continue
-            made = any(n.type == 'assignment_expression' and self.field_of(n.child_by_field_name('left'), one) == guard
-                       and self.is_maker(n.child_by_field_name('right'))
-                       and not self.is_copy(n.child_by_field_name('right'), one)
-                       for n in nodes)
-            if not made:
-                made = any(n.type in ('method_invocation', 'invocation_expression')
-                           and Call(n).name in ('set', 'Set') and self.field_of(Call(n).object, one) == guard
-                           and Call(n).args and self.is_maker(Call(n).args[0]) for n in nodes)
+            made = self.assigns_made(nodes, one, guard) or self.sets_made(nodes, one, guard)
             if made and all(self.field_of(r, one) == guard for r in returns):
                 return True
         # `if (field == null) { field = maker; } return field;` (and the != form)
-        for node in nodes:
-            if node.type != 'if_statement':
-                continue
-            guard = self.guard_field(node.child_by_field_name('condition'), one)
-            if not guard:
-                continue
+        for node, guard in self.guarded_ifs(nodes, one):
             branch = node.child_by_field_name('consequence')
             if self.is_not_null(node.child_by_field_name('condition')):
                 branch = node.child_by_field_name('alternative')
             if branch is None:
                 continue
-            made = any(n.type == 'assignment_expression' and self.field_of(n.child_by_field_name('left'), one) == guard
-                       and self.is_maker(n.child_by_field_name('right'))
-                       and not self.is_copy(n.child_by_field_name('right'), one)
-                       for n in walk(branch))
-            if not made:
-                # AtomicReference: field.set(maker) inside the guard
-                made = any(n.type in ('method_invocation', 'invocation_expression')
-                           and Call(n).name in ('set', 'Set') and self.field_of(Call(n).object, one) == guard
-                           and Call(n).args and self.is_maker(Call(n).args[0]) for n in walk(branch))
+            made = self.assigns_made(walk(branch), one, guard) or self.sets_made(walk(branch), one, guard)
             if made and all(self.field_of(r, one) == guard for r in returns) \
                     and self.only_returns_when_set(function, one, guard, {node.id}):
                 return True
@@ -111,6 +88,28 @@ class LazyLoadSign:
                     and self.only_returns_when_set(function, one, field, set()):
                 return True
         return False
+
+    def guarded_ifs(self, nodes, one):
+        """The if statements over a field of the class, with the field their condition guards."""
+        for node in nodes:
+            if node.type != 'if_statement':
+                continue
+            guard = self.guard_field(node.child_by_field_name('condition'), one)
+            if guard:
+                yield node, guard
+
+    def assigns_made(self, nodes, one, guard):
+        """Whether any node assigns the guard field a freshly made value."""
+        return any(n.type == 'assignment_expression' and self.field_of(n.child_by_field_name('left'), one) == guard
+                   and self.is_maker(n.child_by_field_name('right'))
+                   and not self.is_copy(n.child_by_field_name('right'), one)
+                   for n in nodes)
+
+    def sets_made(self, nodes, one, guard):
+        """Whether any node calls set on the guard field with a freshly made value."""
+        return any(n.type in ('method_invocation', 'invocation_expression')
+                   and Call(n).name in ('set', 'Set') and self.field_of(Call(n).object, one) == guard
+                   and Call(n).args and self.is_maker(Call(n).args[0]) for n in nodes)
 
     def returns_field(self, step, one, field):
         if step is None:
