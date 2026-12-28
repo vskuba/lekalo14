@@ -33,7 +33,15 @@ A change that finds less is named first.
 - Go and Rust: three new signs. Page Controller: functions that answer the requests of gin, echo, chi, fiber, gorilla/mux
   or net/http, and of axum, actix-web, rocket or warp. Domain Model: the types GORM, diesel, SeaORM or sqlx keeps. Data
   Transfer Object: types without work that a framework reads from a request.
-- Java, C# and Rust: tests take no part in the circles and in the score, as in PHP. The same for the migrations of C#.
+- JavaScript and TypeScript: four new signs. Page Controller: the handlers of Express, Fastify, Koa router and Hono, the
+  marked methods of a NestJS controller, the route files of Next.js. Domain Model: the classes TypeORM, Sequelize or
+  Mongoose keeps. Data Transfer Object: classes without work marked by class-validator or class-transformer, or the type
+  of a NestJS `@Body()`. Repository: the types of TypeORM, or three or more classes named so that extend one base.
+- TypeScript: short names of imports such as `@/shop` lead to their files. The nearest `tsconfig.json` or
+  `jsconfig.json` explains them; `extends`, `references`, `paths` and `baseUrl` are read, and a file such as `index.ts`
+  that only hands others on is followed. Before, these links were lost, and the patterns behind them too.
+- Java, C#, Rust and JavaScript: tests take no part in the circles and in the score, as in PHP. The same for the
+  migrations of Java, C# and JavaScript.
 - Python files with a method called on an object kept in a list or a dict, or with `tuple[()]`, are not left out any more.
 - The rule "A long file does one job" sees JavaScript, Go and Rust files with code outside the functions: before, that
   code counted as a function that ties everything together, and such a file was never named.

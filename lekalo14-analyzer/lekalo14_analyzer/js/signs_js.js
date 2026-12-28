@@ -3,7 +3,8 @@
 // scan_js.js calls join(records, root, files): it reads the sources once more, proves the signs and adds `groups`.
 const fs = require("fs"),
   path = require("path"),
-  { parse } = require("./vendor/babel-parser/lib/index.js");
+  { parse } = require("./vendor/babel-parser/lib/index.js"),
+  { Paths } = require("./paths.js");
 
 const SOURCE = /\.(?:js|jsx|mjs|cjs|ts|tsx)$/;
 
@@ -60,15 +61,6 @@ const parserOptions = file => ({
 });
 
 const moduleOf = rel => rel.replace(SOURCE, "").replace(/\./g, "_").split("/").join(".");
-
-/** The file a relative import points to. */
-function resolved(root, rel, source, files) {
-  if (!source.startsWith(".")) return null;
-  const base = path.posix.normalize(path.posix.join(path.posix.dirname(rel), source));
-  for (const tail of ["", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", "/index.js", "/index.ts", "/index.jsx", "/index.tsx"])
-    if (files.has(base + tail)) return base + tail;
-  return null;
-}
 
 /** The module a call to require/import names, or null. */
 function requiredSource(n) {
@@ -170,7 +162,7 @@ class Signs {
     this.records = records;
     this.root = root;
     this.files = [...files];
-    this.knownFiles = new Set(files);
+    this.paths = new Paths(root, new Set(files));
     this.byName = new Map(records.map(r => [r.name, r]));
     this.byFile = new Map();
     for (const r of records) {
@@ -182,8 +174,6 @@ class Signs {
     this.decls = new Map();
     this.classes = new Map(); // full name => info
     this.groups = []; // {kind, name, file, line, parts, owner}
-    this.paths = this.readPaths();
-    this.externalCache = new Map();
     this.read();
     this.signs = this.loadSigns();
     for (const file of this.asts.keys()) for (const sign of this.signs) sign.read(this, file);
@@ -201,76 +191,6 @@ class Signs {
       if (sign && typeof sign.read === "function" && typeof sign.join === "function") out.push(sign);
     }
     return out;
-  }
-
-  readPaths() {
-    const out = [];
-    for (const name of ["tsconfig.json", "tsconfig.base.json"]) {
-      const file = path.join(this.root, name);
-      if (!fs.existsSync(file)) continue;
-      try {
-        const raw = fs.readFileSync(file, "utf8");
-        let text = "";
-        let inString = false;
-        let quote = "";
-        for (let i = 0; i < raw.length; i++) {
-          const ch = raw[i];
-          const next = raw[i + 1];
-          if (inString) {
-            text += ch;
-            if (ch === "\\") { text += raw[++i] || ""; continue; }
-            if (ch === quote) inString = false;
-            continue;
-          }
-          if (ch === '"' || ch === "'") { inString = true; quote = ch; text += ch; continue; }
-          if (ch === "/" && next === "/") { while (i < raw.length && raw[i] !== "\n") i++; text += "\n"; continue; }
-          if (ch === "/" && next === "*") { i += 2; while (i < raw.length && !(raw[i] === "*" && raw[i + 1] === "/")) i++; i++; continue; }
-          text += ch;
-        }
-        text = text.replace(/,(\s*[}\]])/g, "$1");
-        const data = JSON.parse(text);
-        const opts = data.compilerOptions || {};
-        const base = (opts.baseUrl || ".").replace(/\\/g, "/");
-        for (const [key, targets] of Object.entries(opts.paths || {}))
-          for (const target of Array.isArray(targets) ? targets : [targets])
-            out.push({ key, target: path.posix.normalize(path.posix.join(base, String(target))) });
-      } catch (e) {}
-    }
-    return out;
-  }
-
-  resolveExternal(source, what) {
-    if (!this.paths.length || what === "*") return null;
-    const key = source + "|" + what;
-    if (this.externalCache.has(key)) return this.externalCache.get(key);
-    let best = null;
-    for (const map of this.paths) {
-      if (map.key === source) {
-        if (!best || map.key.length > best.map.key.length) best = { map, rest: "" };
-      } else if (map.key.endsWith("/*")) {
-        const prefix = map.key.slice(0, -1);
-        if (source.startsWith(prefix) && (!best || map.key.length > best.map.key.length))
-          best = { map, rest: source.slice(prefix.length) };
-      }
-    }
-    let found = null;
-    if (best) {
-      let target = best.map.target;
-      if (best.rest) target = target.includes("*") ? target.replace("*", best.rest) : path.posix.join(target, best.rest);
-      const candidates = [];
-      for (const [file, decls] of this.decls)
-        if (file === target || file.startsWith(target + "/"))
-          for (const decl of decls.values()) if (decl.name === what) candidates.push({ full: decl.full, file });
-      if (candidates.length === 1) found = candidates[0].full;
-      else if (candidates.length > 1) {
-        const norm = text => text.toLowerCase().replace(/[^a-z0-9]/g, "");
-        const want = norm(what);
-        const match = candidates.filter(one => norm(path.posix.basename(one.file)).includes(want));
-        if (match.length === 1) found = match[0].full;
-      }
-    }
-    this.externalCache.set(key, found);
-    return found;
   }
 
   read() {
@@ -333,14 +253,11 @@ class Signs {
 
   resolveImport(file, imported) {
     const { source, imported: what } = imported;
-    if (!source.startsWith(".")) {
-      const local = this.resolveExternal(source, what);
-      if (local) return local;
-      return source.replace(/\./g, "_") + "." + (what === "*" ? "" : what);
-    }
-    const target = resolved(this.root, file, source, this.knownFiles);
-    if (!target) return null;
+    const target = this.paths.fileOf(file, source);
+    if (!target) return source.startsWith(".") ? null : source.replace(/\./g, "_") + "." + (what === "*" ? "" : what);
     if (what === "*") return moduleOf(target);
+    const passed = this.passedOn(target, what);
+    if (passed) return passed;
     if (what === "default") {
       const tree = this.asts.get(target);
       const name = tree ? defaultExportName(tree, target) : null;
@@ -353,10 +270,37 @@ class Signs {
     return moduleOf(target) + "." + what;
   }
 
-  /** The module of a relative source file, for namespace imports. */
+  /** What a file such as index.ts only hands on: `export * from './shop'`, `export { Shop } from './shop'`. */
+  passedOn(file, what, seen = new Set()) {
+    if (seen.has(file) || this.decls.get(file)?.has(what)) return null;
+    seen.add(file);
+    const all = [];
+    for (const one of this.asts.get(file)?.body || []) {
+      if (!one.source) continue;
+      if (one.type === "ExportAllDeclaration") all.push(one.source.value);
+      if (one.type !== "ExportNamedDeclaration") continue;
+      for (const s of one.specifiers || [])
+        if (s.type === "ExportSpecifier" && keyName(s.exported) === what) return this.resolveImport(file, { source: one.source.value, imported: keyName(s.local) });
+    }
+    for (const source of what === "default" ? [] : all) {
+      const next = this.paths.fileOf(file, source);
+      if (!next) continue;
+      const found = this.decls.get(next)?.get(what)?.full || this.passedOn(next, what, seen);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** Whether a name was brought in from a library, not from a file of the project. */
+  isOfLibrary(name, file) {
+    const imported = this.imports.get(file)?.get(name);
+    return !!imported && !imported.source.startsWith(".") && !this.paths.fileOf(file, imported.source);
+  }
+
+  /** The module of a source file of the project, for namespace imports. */
   importTarget(file, source, what) {
-    if (what !== "*" || !source.startsWith(".")) return null;
-    const target = resolved(this.root, file, source, this.knownFiles);
+    if (what !== "*") return null;
+    const target = this.paths.fileOf(file, source);
     return target ? moduleOf(target) : null;
   }
 
@@ -2733,4 +2677,4 @@ function join(records, root, files) {
   signs.join();
 }
 
-module.exports = { join, lineOf, isCall, isMember, isFunction, walk, keyName, propName, children, moduleOf };
+module.exports = { join, lineOf, isCall, isMember, isFunction, walk, keyName, propName, children, moduleOf, rootName };

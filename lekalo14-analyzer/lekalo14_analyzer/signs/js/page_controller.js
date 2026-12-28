@@ -5,7 +5,7 @@
 //   NestJS: @Get() and its kin on a method of a class marked @Controller;
 //   Next.js: an exported GET, POST and kin in app/**/route.ts.
 // One find for a framework, the handlers are its parts; three or more. A name ending with Controller proves nothing.
-const { lineOf, isCall, isMember, isFunction, walk, keyName, moduleOf } = require("../../js/signs_js.js");
+const { lineOf, isCall, isMember, isFunction, walk, keyName, moduleOf, rootName } = require("../../js/signs_js.js");
 
 const WAYS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "all"]);
 const NEST_WAYS = new Set(["Get", "Post", "Put", "Patch", "Delete", "Head", "Options", "All"]);
@@ -89,19 +89,28 @@ class PageControllerSign {
     });
   }
 
-  /** The handler of a registration: the last function argument. */
+  /**
+   * The handler of a registration is its last argument, and every function written right there;
+   * a named one before the last only checks or prepares the request.
+   * It may stand in a wrapper: asyncHandler(login). A handler of a library is no logic of the project.
+   */
   push(signs, framework, node, file) {
-    for (let i = node.arguments.length - 1; i >= 0; i--) {
-      const arg = node.arguments[i];
-      if (isFunction(arg)) {
-        this.handlers.push({ framework, part: signs.functionName(arg, file), file, line: lineOf(node) });
-        return;
-      }
-      if (arg.type === "Identifier" || isMember(arg) || arg.type === "TSQualifiedName") {
-        const part = signs.resolveName(arg, file);
-        if (part) this.handlers.push({ framework, part, file, line: lineOf(node) });
-        return;
-      }
+    const last = node.arguments.at(-1);
+    for (const one of node.arguments.slice(0, -1)) {
+      let inner = one;
+      while (isCall(inner)) inner = inner.arguments.at(-1);
+      if (isFunction(inner)) this.handlers.push({ framework, part: signs.functionName(inner, file), file, line: lineOf(node) });
+    }
+    let arg = last;
+    while (isCall(arg)) arg = arg.arguments.at(-1);
+    if (isFunction(arg)) this.handlers.push({ framework, part: signs.functionName(arg, file), file, line: lineOf(node) });
+    else if (arg && (arg.type === "Identifier" || isMember(arg))) {
+      const root = rootName(arg);
+      const brought = signs.imports.get(file)?.get(root);
+      // in a wrapper stands a handler or mere options: passport.authenticate('local', options)
+      const known = brought ? signs.paths.fileOf(file, brought.source) : arg === last || signs.decls.get(file)?.has(root);
+      const part = root && known ? signs.resolveName(arg, file) : null;
+      if (part) this.handlers.push({ framework, part, file, line: lineOf(node) });
     }
   }
 

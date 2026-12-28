@@ -130,3 +130,20 @@ def test_a_route_file_outside_app_and_two_methods_are_no_page_controllers(tmp_pa
     assert found(tmp_path / 'outside', outside) == []
     two = {'src/app/api/shops/route.ts': "export function GET() { return new Response('[]'); }\nexport function POST() { return new Response('{}'); }\n"}
     assert found(tmp_path / 'two', two) == []
+
+
+def test_the_handler_is_the_last_argument_also_in_a_wrapper(tmp_path):
+    """The functions before it only check the request; a handler of a library or mere options are no part."""
+    files = {
+        'src/shops.js': handlers('listShops', 'addShop', 'dropShop', 'checkShop') + 'module.exports = { listShops, addShop, dropShop, checkShop };\n',
+        'src/routes.js': "const express = require('express');\nconst docs = require('swagger-ui');\nconst passport = require('passport');\n"
+                         "const shops = require('./shops');\nconst router = express.Router();\nconst options = {};\n"
+                         "router.get('/a', shops.checkShop, wrap(shops.listShops));\n"
+                         "router.get('/b', shops.checkShop, wrap(shops.addShop));\n"
+                         "router.get('/c', shops.checkShop, shops.dropShop);\n"
+                         "router.get('/d', shops.checkShop, docs.show);\n"
+                         "router.get('/e', shops.checkShop, passport.authenticate('local', options));\n"
+                         "router.get('/f', wrap(function countShops(req, res, next) { next(); }), docs.show);\n",
+    }
+    [(name, parts, line)] = found(tmp_path, files)
+    assert (name, sorted(parts), line) == ('express', ['addShop', 'countShops', 'dropShop', 'listShops'], 7)

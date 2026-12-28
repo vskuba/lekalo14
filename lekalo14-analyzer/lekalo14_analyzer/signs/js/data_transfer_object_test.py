@@ -103,3 +103,18 @@ export class ShopEdit { @Expose() name: string; }
 export class ShopRow { @Expose() name: string; }
 """
     assert found(tmp_path, {'src/dtos.ts': text}) == [('class-transformer', ['ShopAdd', 'ShopEdit', 'ShopRow'], 2)]
+
+
+def test_a_class_with_a_working_parent_is_no_carrier(tmp_path):
+    """Marked fields on top of a parent with work, or of one nobody can read, are settings and not data."""
+    text = """import {{ IsString }} from 'class-validator';
+import {{ Unknown }} from 'store';
+class Base {{ {work} }}
+export class ShopAdd extends {parent} {{ @IsString() name: string; }}
+export class ShopEdit extends {parent} {{ @IsString() name: string; }}
+export class ShopRow extends {parent} {{ @IsString() name: string; }}
+"""
+    assert found(tmp_path / 'work', {'src/a.ts': text.format(work='read() { return 1; }', parent='Base')}) == []
+    assert found(tmp_path / 'unknown', {'src/a.ts': text.format(work='', parent='Unknown')}) == []
+    data = found(tmp_path / 'data', {'src/a.ts': text.format(work='id: string;', parent='Base')})
+    assert data == [('class-validator', ['ShopAdd', 'ShopEdit', 'ShopRow'], 4)]

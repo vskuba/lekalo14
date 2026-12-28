@@ -4,7 +4,8 @@
 "use strict";
 const fs = require("fs"),
   path = require("path"),
-  { parse } = require("./vendor/babel-parser/lib/index.js");
+  { parse } = require("./vendor/babel-parser/lib/index.js"),
+  { Paths } = require("./paths.js");
 
 const SKIP = new Set([".git", "node_modules", "dist", "build", "coverage", "vendor"]);
 const SOURCE = /\.(?:js|jsx|mjs|cjs|ts|tsx)$/;
@@ -552,15 +553,6 @@ function scanFile(root, rel) {
   return { rel, module, records, from, all, classes };
 }
 
-/** The file a relative import points to. */
-function resolved(root, rel, source, files) {
-  if (!source.startsWith(".")) return null;
-  const base = path.posix.normalize(path.posix.join(path.posix.dirname(rel), source));
-  for (const tail of ["", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", "/index.js", "/index.ts", "/index.jsx", "/index.tsx"])
-    if (files.has(base + tail)) return base + tail;
-  return null;
-}
-
 function isBuilt(full, rel) {
   if (!BUILT_EXT.test(rel)) return false;
   const data = fs.readFileSync(full);
@@ -602,13 +594,13 @@ function scan(root, dirs) {
     }
   }
   const byFile = new Map(scanned.map(s => [s.rel, s])),
-    known = new Set(byFile.keys());
+    paths = new Paths(root, new Set(byFile.keys()));
   for (const s of scanned) {
     const target = name => {
       if (s.classes.has(name)) return s.classes.get(name);
       const source = s.from.get(name);
       if (source === undefined) return name;
-      const file = resolved(root, s.rel, source, known);
+      const file = paths.fileOf(s.rel, source);
       if (!file) return source.startsWith(".") ? null : `${source.replace(/\./g, "_")}.${name}`;
       const other = byFile.get(file);
       return other.classes.get(name) || other.module;
@@ -625,7 +617,7 @@ function scan(root, dirs) {
     }
     // a file also uses what it only loads
     for (const source of s.all) {
-      const file = resolved(root, s.rel, source, known);
+      const file = paths.fileOf(s.rel, source);
       if (file && file !== s.rel) s.records[0].uses[byFile.get(file).module] = s.records[0].uses[byFile.get(file).module] || 1;
     }
   }

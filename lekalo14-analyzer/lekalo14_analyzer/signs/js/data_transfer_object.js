@@ -2,7 +2,7 @@
 // Data Transfer Object: classes that only carry data over a border and hold no work. The proof is the use
 // or mark of a framework, never the name: class-validator or class-transformer marks on their fields, or
 // a type of a NestJS @Body() in a controller. Three or more, one find.
-const { lineOf, isFunction } = require("../../js/signs_js.js");
+const { lineOf, isCall, isFunction } = require("../../js/signs_js.js");
 
 const MARK_SOURCES = new Set(["class-validator", "class-transformer"]);
 const FIELD_TYPES = new Set(["ClassProperty", "ClassPrivateProperty", "ClassAccessorProperty"]);
@@ -76,12 +76,22 @@ class DataTransferObjectSign {
     }
   }
 
+  /** A class with a parent that works, or with one nobody can read, is more than data. */
+  parentsCarry(signs, info) {
+    const seen = new Set([info]);
+    for (let one = info; one.node.superClass && !isCall(one.node.superClass); seen.add(one)) {
+      one = signs.classes.get(one.ext[0]);
+      if (!one || seen.has(one) || !this.carries(one)) return false;
+    }
+    return true;
+  }
+
   join(signs) {
-    const carriers = new Map(this.marked); // full => {file, line, proof}
+    const carriers = new Map([...this.marked].filter(([full]) => this.parentsCarry(signs, signs.classes.get(full)))); // full => {file, line, proof}
     for (const full of this.used) {
       if (carriers.has(full)) continue;
       const info = signs.classes.get(full);
-      if (info && this.carries(info)) carriers.set(full, { file: info.file, line: lineOf(info.node), proof: "nestjs" });
+      if (info && this.carries(info) && this.parentsCarry(signs, info)) carriers.set(full, { file: info.file, line: lineOf(info.node), proof: "nestjs" });
     }
     if (carriers.size < 3) return;
     const proofs = new Set([...carriers.values()].map(one => one.proof));

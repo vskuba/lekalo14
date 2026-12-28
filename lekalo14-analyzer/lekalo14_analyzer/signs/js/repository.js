@@ -2,7 +2,7 @@
 // Repository: classes or interfaces that extend the repository type of a library, TypeORM's Repository
 // and its kin, or three or more classes named …Repository that extend one base class named so, as in Python.
 // The parents are read already, so everything is told when all classes are known.
-const { lineOf, isMember, keyName } = require("../../js/signs_js.js");
+const { lineOf, isMember, keyName, rootName } = require("../../js/signs_js.js");
 
 const shortName = full => full.split(".").pop();
 const isNamed = full => shortName(full).endsWith("Repository");
@@ -12,20 +12,21 @@ class RepositorySign {
 
   /** The library repository type an expression names, or null. */
   libraryName(signs, file, expr) {
-    if (!expr) return null;
+    const root = expr && (expr.type === "TSQualifiedName" ? expr.left.name : rootName(expr));
+    if (!root || !signs.isOfLibrary(root, file)) return null;
     if (expr.type === "Identifier") {
       const imp = signs.imports.get(file)?.get(expr.name);
-      if (imp && !imp.source.startsWith(".") && isNamed(imp.imported)) return signs.resolveName(expr, file);
+      if (imp && isNamed(imp.imported)) return signs.resolveName(expr, file);
       return null;
     }
     if (isMember(expr) && !expr.computed && expr.object.type === "Identifier") {
       const imp = signs.imports.get(file)?.get(expr.object.name);
-      if (imp && !imp.source.startsWith(".") && (imp.imported === "*" || imp.imported === "default") && isNamed(keyName(expr.property) || ""))
+      if (imp && (imp.imported === "*" || imp.imported === "default") && isNamed(keyName(expr.property) || ""))
         return signs.resolveName(expr, file);
     }
     if (expr.type === "TSQualifiedName" && expr.left.type === "Identifier") {
       const imp = signs.imports.get(file)?.get(expr.left.name);
-      if (imp && !imp.source.startsWith(".") && (imp.imported === "*" || imp.imported === "default") && isNamed(expr.right.name))
+      if (imp && (imp.imported === "*" || imp.imported === "default") && isNamed(expr.right.name))
         return signs.resolveName(expr, file);
     }
     return null;

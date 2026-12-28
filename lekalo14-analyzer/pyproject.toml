@@ -67,6 +67,7 @@ lekalo14_analyzer = [
     "ico/*.svg",
     "js/scan_js.js",
     "js/signs_js.js",
+    "js/paths.js",
     "js/package.json",
     "js/package-lock.json",
     "js/vendor/babel-parser/lib/index.js",
