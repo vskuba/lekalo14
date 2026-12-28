@@ -14,8 +14,8 @@ A change that finds less is named first.
   Domain Model: the classes Doctrine keeps.
 - Every found pattern shows Now and Proposed. Proposed stays pressed and puts the proposed files beside the files of
   today, on a light green field; the other columns shrink into thin bars at the left. Pressed again it takes the
-  files away and the columns open again. Both trees are drawn the same way. When the files
-  are where they belong, Proposed says so. A find without a circle of its own opens a page with its files.
+  files away and the columns open again. Both trees are drawn the same way. When the files are where they belong, both
+  sides are the same and Proposed says so. A find without a circle of its own opens a page with its files.
 - A circle in green stripes always names the pattern it is a part of. When two finds held its functions, its box said
   "No pattern yet".
 - The map keeps the patterns `lekalo14 init` guessed apart from the patterns of the project: they stand in a section

@@ -2348,15 +2348,14 @@ function analyzer(root, DT, options) {
     return switchBox(now, rows ? proposedTree(rows) : blocks.map(b => `${blocks.length > 1 ? `<h4>${icon}${b.names.join(" + ")} <span class="mid">${escapeHtml(b.title)}</span></h4>` : ""}${proposedTree(b.rows)}`).join(""), analyzerText.proposedHint);
   }
   // The files of today; the button Proposed stays pressed and puts the proposed tree beside them, pressed again it
-  // takes it away. Files that stand well have one tree and a line that says so: the proposed one would be the same
+  // takes it away. Files that stand well have the same tree on both sides and a line that says so
   function switchBox(now, proposed, hint) {
     const button = (on, text) => `<button data-proposed="${on ? 1 : ""}" aria-pressed="${showProposed == on}">${text}</button>`,
       buttons = `<div role="group">${button(false, analyzerText.now)}${button(true, analyzerText.proposed)}</div>`,
       head = (text, ...more) => `<div class="switch"><h3>${text}</h3>${more.join("")}</div>`,
       note = `<p class="mid">${hint}</p>`;
     if (!showProposed) return head(analyzerText.filesTree, buttons) + now;
-    if (!proposed) return head(analyzerText.filesTree, note, buttons) + now;
-    return `<div class="trees"><div>${head(analyzerText.filesNow)}${now}</div><div class="next">${head(analyzerText.filesProposed, note, buttons)}${proposed}</div></div>`;
+    return `<div class="trees"><div>${head(analyzerText.filesNow)}${now}</div><div class="next">${head(analyzerText.filesProposed, note, buttons)}${proposed || now}</div></div>`;
   }
   // the trees stand side by side and take the room of the columns beside them, those stand as thin bars at the left;
   // only on a narrow screen one tree stands under the other
