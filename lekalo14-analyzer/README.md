@@ -85,11 +85,11 @@ python -m lekalo14_analyzer . --language go
 
 ## Design patterns it knows by the code
 
-Twenty-eight design patterns, each language by its own signs:
+Twenty-nine design patterns, each language by its own signs:
 
 | Design pattern | Languages |
 |---|---|
-| Decorator, Proxy, Chain of Responsibility, Composite, Iterator, Singleton, Visitor, Strategy, Pipes and Filters, State, Observer, Registry, Lazy Load, Page Controller | all seven |
+| Decorator, Proxy, Chain of Responsibility, Composite, Iterator, Singleton, Visitor, Strategy, Pipes and Filters, State, Observer, Registry, Lazy Load, Page Controller, Active Record | all seven |
 | Template Method, Builder, Null Object | all but Go |
 | Adapter | all but Python |
 | Factory Method | all but Go and Rust, which have no inheritance |

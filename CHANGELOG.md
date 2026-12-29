@@ -2,6 +2,16 @@
 
 A change that finds less is named first.
 
+## 1.5.4
+
+- A class that keeps itself in the database is an Active Record now, no longer a Domain Model or a Repository, so those
+  two may show fewer classes than before.
+- New design pattern of the analyzer, Active Record, in all seven languages: a class that is a row of a table and saves
+  itself. Either its base class of the library brings the saving, such as Eloquent, Django, Sequelize or Panache, or one
+  of its own methods hands the object itself to the database.
+- Page Controller finds more. In all languages the queries, mutations and subscriptions of a GraphQL schema count, each
+  answers one action; a function that fills one field of a type does not. In Rust also the handlers declared by utoipa.
+
 ## 1.5.3
 
 - Details of a design pattern always opens the page of that pattern. When its files were mostly lists and settings,
