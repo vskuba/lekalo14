@@ -163,3 +163,94 @@ fn routes() {
 ''',
     }
     assert not seen_src(tmp_path, separate)
+
+
+def test_utoipa_marks_and_routes_count_each_handler_once(tmp_path):
+    text = '''use axum::Router;
+use utoipa_axum::routes;
+use utoipa_axum::router::OpenApiRouter;
+#[utoipa::path(get, path = "/one")]
+fn one() {}
+#[utoipa::path(get, path = "/two")]
+fn two() {}
+#[utoipa::path(get, path = "/three")]
+fn three() {}
+fn routes() {
+    OpenApiRouter::new().routes(routes!(one, two, three));
+}
+'''
+    assert seen(tmp_path, text) == {('axum', ('one', 'three', 'two'))}
+
+
+def test_utoipa_routes_add_an_unmarked_function_and_a_bare_path_needs_the_import(tmp_path):
+    text = '''use axum::Router;
+use utoipa::path;
+use utoipa_axum::routes;
+use utoipa_axum::router::OpenApiRouter;
+#[path(get, path = "/one")]
+fn one() {}
+#[utoipa::path(get, path = "/two")]
+fn two() {}
+fn three() {}
+fn routes() {
+    OpenApiRouter::new().routes(routes!(one, two, three));
+}
+'''
+    assert seen(tmp_path, text) == {('axum', ('one', 'three', 'two'))}
+
+    bare = '''use axum::Router;
+#[path(get, path = "/one")]
+fn one() {}
+#[path(get, path = "/two")]
+fn two() {}
+#[path(get, path = "/three")]
+fn three() {}
+'''
+    assert not seen(tmp_path, bare)
+
+
+def test_a_nested_utoipa_function_counts_but_routes_without_openapi_do_not_add(tmp_path):
+    text = '''use axum::Router;
+#[utoipa::path(get, path = "/one")]
+fn one() {}
+#[utoipa::path(get, path = "/two")]
+fn two() {}
+fn outer() {
+    #[utoipa::path(get, path = "/nested")]
+    fn nested() {}
+}
+fn routes() {
+    routes!(one, two);
+}
+'''
+    assert seen(tmp_path, text) == {('axum', ('one', 'two', 'nested'))}
+
+
+def test_async_graphql_root_impls_are_page_controllers(tmp_path):
+    text = '''use async_graphql::Object;
+#[Object]
+impl QueryRoot {
+    async fn one(&self) {}
+    async fn two(&self) {}
+    async fn three(&self) {}
+}
+'''
+    assert seen(tmp_path, text) == {('async-graphql', ('one', 'three', 'two'))}
+
+    plain = '''#[Object]
+impl QueryRoot {
+    async fn one(&self) {}
+    async fn two(&self) {}
+    async fn three(&self) {}
+}
+'''
+    assert not seen(tmp_path, plain)
+
+    unmarked = '''use async_graphql::Object;
+impl QueryRoot {
+    async fn one(&self) {}
+    async fn two(&self) {}
+    async fn three(&self) {}
+}
+'''
+    assert not seen(tmp_path, unmarked)

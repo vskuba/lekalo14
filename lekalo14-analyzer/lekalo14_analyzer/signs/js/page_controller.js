@@ -3,6 +3,8 @@
 //   Express, Fastify, Koa router and Hono: router.get('/shops', handler) on an object made by the
 //   framework, also one brought in from another file of the project;
 //   NestJS: @Get() and its kin on a method of a class marked @Controller;
+//   GraphQL: @Query and its kin on a method of a class marked @Resolver, the marks from the same
+//   module as the resolver (NestJS GraphQL or type-graphql); a @ResolveField is a field of another type;
 //   Next.js: an exported GET, POST and kin in app/**/route.ts.
 // One find for a framework, the handlers are its parts; three or more. A name ending with Controller proves nothing.
 const { lineOf, isCall, isMember, isFunction, walk, keyName, moduleOf, rootName } = require("../../js/signs_js.js");
@@ -10,6 +12,8 @@ const { lineOf, isCall, isMember, isFunction, walk, keyName, moduleOf, rootName 
 const WAYS = new Set(["get", "post", "put", "patch", "delete", "head", "options", "all"]);
 const NEST_WAYS = new Set(["Get", "Post", "Put", "Patch", "Delete", "Head", "Options", "All"]);
 const NEXT_WAYS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+const GRAPHQL_MODULES = { "@nestjs/graphql": "nestjs-graphql", "type-graphql": "type-graphql" };
+const GRAPHQL_WAYS = new Set(["Query", "Mutation", "Subscription"]);
 const IS_PATH = n => !!n && (n.type === "StringLiteral" || n.type === "TemplateLiteral");
 
 class PageControllerSign {
@@ -23,6 +27,7 @@ class PageControllerSign {
     this.readRouters(signs, file);
     this.readRegistrations(signs, file);
     this.readNest(signs, file);
+    this.readGraphQL(signs, file);
     this.readNext(signs, file);
   }
 
@@ -130,6 +135,27 @@ class PageControllerSign {
           return mark && mark.source === "@nestjs/common" && NEST_WAYS.has(mark.name);
         });
         if (marked) this.handlers.push({ framework: "nestjs", part: info.full + "." + entry.name, file, line: lineOf(entry.node) });
+      }
+    }
+  }
+
+  /** GraphQL: root operations on a class marked @Resolver, the marks from the same module. */
+  readGraphQL(signs, file) {
+    for (const info of signs.classes.values()) {
+      if (info.file !== file) continue;
+      const resolver = (info.node.decorators || []).find(d => {
+        const mark = signs.decoratorImport(d, file);
+        return mark && mark.name === "Resolver" && GRAPHQL_MODULES[mark.source];
+      });
+      if (!resolver) continue;
+      const source = signs.decoratorImport(resolver, file).source;
+      for (const entry of info.methods.values()) {
+        if (!entry.node || entry.name === "constructor") continue;
+        const marked = (entry.node.decorators || []).some(d => {
+          const mark = signs.decoratorImport(d, file);
+          return mark && mark.source === source && GRAPHQL_WAYS.has(mark.name);
+        });
+        if (marked) this.handlers.push({ framework: GRAPHQL_MODULES[source], part: info.full + "." + entry.name, file, line: lineOf(entry.node) });
       }
     }
   }

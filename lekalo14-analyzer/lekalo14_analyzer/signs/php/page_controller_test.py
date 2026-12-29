@@ -51,3 +51,18 @@ def test_classes_that_answer_requests_are_page_controllers(tmp_path, files):
 def test_a_name_alone_or_a_mark_of_another_library_is_no_page_controller(tmp_path):
     assert found(tmp_path / 'name', pages(), 'page_controller') == []
     assert found(tmp_path / 'docs', pages('use OpenApi\\Annotations as OA;', '/** @OA\\Get(path="/shops") */'), 'page_controller') == []
+
+
+def test_webonyx_object_types_are_page_controllers(tmp_path):
+    files = {f'src/{name}.php': '<?php\nnamespace App;\nuse GraphQL\\Type\\Definition\\ObjectType;\n'
+                                   f'class {name} extends ObjectType {{\n'
+                                   '  protected function fields(): array { return []; }\n'
+                                   '  public function list() {}\n}\n' for name in NAMES}
+    assert [one[:2] for one in found(tmp_path, files, 'page_controller')] == [('webonyx', list(NAMES))]
+
+
+def test_webonyx_needs_the_fields_method(tmp_path):
+    files = {f'src/{name}.php': '<?php\nnamespace App;\nuse GraphQL\\Type\\Definition\\ObjectType;\n'
+                                   f'class {name} extends ObjectType {{\n'
+                                   '  public function list() {}\n}\n' for name in NAMES}
+    assert found(tmp_path, files, 'page_controller') == []

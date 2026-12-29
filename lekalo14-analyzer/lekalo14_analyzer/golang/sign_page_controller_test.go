@@ -104,3 +104,76 @@ func routes() {
 }
 `}, "page_controller")
 }
+
+const gqlgenResolver = `package a
+
+import (
+	"context"
+	"github.com/99designs/gqlgen/graphql"
+)
+
+type Resolver struct{}
+
+type QueryResolver interface{}
+type MutationResolver interface{}
+
+func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
+func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
+
+type queryResolver struct{ *Resolver }
+type mutationResolver struct{ *Resolver }
+type shopResolver struct{ *Resolver }
+`
+
+const gqlgenMethods = `package a
+
+import "context"
+
+func (r *queryResolver) List(ctx context.Context) {}
+func (r *queryResolver) Get(ctx context.Context, id string) {}
+func (r *mutationResolver) Add(ctx context.Context) {}
+func (r *shopResolver) Fingerprint(ctx context.Context) {}
+func (r *shopResolver) Parent(ctx context.Context) {}
+func (r *shopResolver) Images(ctx context.Context) {}
+func (r *queryResolver) helper(ctx context.Context) {}
+`
+
+func TestGQLGenRootResolversArePageControllers(t *testing.T) {
+	oneSign(t, map[string]string{"resolver.go": gqlgenResolver, "query.go": gqlgenMethods}, "page_controller", "gqlgen",
+		[]string{"query.mutationResolver.Add", "query.queryResolver.Get", "query.queryResolver.List"})
+}
+
+func TestGQLGenNeedsTheAccessorAndThreeRootMethods(t *testing.T) {
+	noImport := `package a
+
+import "context"
+
+type Resolver struct{}
+type queryResolver struct{ *Resolver }
+
+func (r *Resolver) Query() any { return &queryResolver{r} }
+func (r *queryResolver) List(ctx context.Context) {}
+func (r *queryResolver) Get(ctx context.Context) {}
+func (r *queryResolver) Search(ctx context.Context) {}
+`
+	noSign(t, map[string]string{"resolver.go": noImport}, "page_controller")
+
+	two := `package a
+
+import (
+	"context"
+	"github.com/99designs/gqlgen/graphql"
+)
+
+type Resolver struct{}
+type QueryResolver interface{}
+
+func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
+
+type queryResolver struct{ *Resolver }
+
+func (r *queryResolver) List(ctx context.Context) {}
+func (r *queryResolver) Get(ctx context.Context) {}
+`
+	noSign(t, map[string]string{"resolver.go": two}, "page_controller")
+}

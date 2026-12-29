@@ -387,8 +387,99 @@ func pageParams(sg *signFinder, fields *ast.FieldList, from *source, known map[s
 	}
 }
 
+// gqlgen: the root operations are the exported methods taking a context.Context first, on the
+// concrete types handed out by the Query, Mutation and Subscription accessors of *Resolver.
+// Only those types count: a field resolver embeds *Resolver too, and proves nothing by that alone.
+var gqlgenAccessors = map[string]bool{"Query": true, "Mutation": true, "Subscription": true}
+
+func gqlgenTypeName(e ast.Expr) string {
+	switch t := unwrapParen(e).(type) {
+	case *ast.StarExpr:
+		return gqlgenTypeName(t.X)
+	case *ast.UnaryExpr:
+		if t.Op == token.AND {
+			return gqlgenTypeName(t.X)
+		}
+	case *ast.CompositeLit:
+		return baseName(t.Type)
+	case *ast.CallExpr:
+		if id, ok := t.Fun.(*ast.Ident); ok && id.Name == "new" && len(t.Args) == 1 {
+			return gqlgenTypeName(t.Args[0])
+		}
+	}
+	return baseName(e)
+}
+
+func gqlgenRootTypes(sg *signFinder, from *source) map[string]bool {
+	roots := map[string]bool{}
+	for _, decl := range from.tree.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil || fn.Recv == nil || len(fn.Recv.List) == 0 || !gqlgenAccessors[fn.Name.Name] ||
+			baseName(fn.Recv.List[0].Type) != "Resolver" {
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if rs, ok := n.(*ast.ReturnStmt); ok {
+				for _, e := range rs.Results {
+					if name := gqlgenTypeName(e); name != "" && name != "nil" {
+						roots[name] = true
+					}
+				}
+			}
+			return true
+		})
+		if len(roots) == 0 && fn.Type.Results != nil && len(fn.Type.Results.List) > 0 {
+			if name := gqlgenTypeName(fn.Type.Results.List[0].Type); name != "" && sg.s.typeOf(name, from) != nil {
+				roots[name] = true
+			}
+		}
+	}
+	return roots
+}
+
+func gqlgenContextFirst(md methodInfo) bool {
+	if md.decl.Type == nil || md.decl.Type.Params == nil || len(md.decl.Type.Params.List) == 0 {
+		return false
+	}
+	sel, ok := unwrapParen(md.decl.Type.Params.List[0].Type).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && sel.Sel.Name == "Context" && md.from.imports[id.Name] == "context"
+}
+
+func pageGQLGen(sg *signFinder, routes map[string][]pageRoute) {
+	for _, from := range sg.s.sources {
+		known := false
+		for _, path := range from.imports {
+			if strings.HasPrefix(path, "github.com/99designs/gqlgen") {
+				known = true
+				break
+			}
+		}
+		if !known {
+			continue
+		}
+		for name := range gqlgenRootTypes(sg, from) {
+			t := sg.s.typeOf(name, from)
+			if t == nil {
+				continue
+			}
+			for i := range sg.methods[t] {
+				md := sg.methods[t][i]
+				if !ast.IsExported(md.name) || !gqlgenContextFirst(md) {
+					continue
+				}
+				routes["gqlgen"] = append(routes["gqlgen"], pageRoute{framework: "gqlgen", from: md.from, line: md.line, handler: sg.methodFullName(&md)})
+			}
+		}
+	}
+}
+
 func findPageController(sg *signFinder) {
 	routes := map[string][]pageRoute{}
+	pageGQLGen(sg, routes)
 	varsBySource := map[*source][]*varInfo{}
 	for _, vi := range sg.varList {
 		varsBySource[vi.from] = append(varsBySource[vi.from], vi)

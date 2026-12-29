@@ -147,3 +147,85 @@ def test_the_handler_is_the_last_argument_also_in_a_wrapper(tmp_path):
     }
     [(name, parts, line)] = found(tmp_path, files)
     assert (name, sorted(parts), line) == ('express', ['addShop', 'countShops', 'dropShop', 'listShops'], 7)
+
+
+def test_graphql_resolver_root_operations_are_page_controllers(tmp_path):
+    """@Query and its kin on a class marked @Resolver, the marks from the same module."""
+    text = """import { Resolver, Query, Mutation, Subscription } from '@nestjs/graphql';
+@Resolver()
+export class ShopResolver {
+  @Query()
+  list() { return []; }
+  @Mutation()
+  add() { return {}; }
+  @Subscription()
+  watch() { return {}; }
+}
+"""
+    assert found(tmp_path, {'src/shop.ts': text}) == [('nestjs-graphql', ['add', 'list', 'watch'], 4)]
+    type_graphql = """import { Resolver, Query } from 'type-graphql';
+@Resolver()
+export class ShopResolver {
+  @Query()
+  list() { return []; }
+  @Query()
+  get() { return {}; }
+  @Query()
+  search() { return []; }
+}
+"""
+    assert found(tmp_path / 'tg', {'src/shop.ts': type_graphql}) == [('type-graphql', ['get', 'list', 'search'], 4)]
+
+
+def test_graphql_field_resolvers_and_foreign_marks_are_no_page_controllers(tmp_path):
+    """A @ResolveField is a field of another type, and @Query of another library proves nothing."""
+    text = """import { Resolver, Query, ResolveField } from '@nestjs/graphql';
+@Resolver()
+export class ShopResolver {
+  @Query()
+  list() { return []; }
+  @ResolveField()
+  owner() { return null; }
+  @ResolveField()
+  price() { return 0; }
+}
+"""
+    assert found(tmp_path, {'src/shop.ts': text}) == []
+    foreign = """import { Resolver, Query } from 'my-graphql';
+@Resolver()
+export class ShopResolver {
+  @Query()
+  list() { return []; }
+  @Query()
+  get() { return {}; }
+  @Query()
+  search() { return []; }
+}
+"""
+    assert found(tmp_path / 'foreign', {'src/shop.ts': foreign}) == []
+    unmarked = """import { Query, Mutation, Subscription } from '@nestjs/graphql';
+export class ShopResolver {
+  @Query()
+  list() { return []; }
+  @Mutation()
+  add() { return {}; }
+  @Subscription()
+  watch() { return {}; }
+}
+"""
+    assert found(tmp_path / 'unmarked', {'src/shop.ts': unmarked}) == []
+    mixed = """import { Resolver, Query } from '@nestjs/graphql';
+import { Mutation } from 'type-graphql';
+@Resolver()
+export class ShopResolver {
+  @Query()
+  list() { return []; }
+  @Mutation()
+  add() { return {}; }
+  @Query()
+  search() { return []; }
+  @Query()
+  get() { return {}; }
+}
+"""
+    assert found(tmp_path / 'mixed', {'src/shop.ts': mixed}) == [('nestjs-graphql', ['get', 'list', 'search'], 5)]

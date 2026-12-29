@@ -95,3 +95,66 @@ app.MapPost("/plans", () => Results.Ok());'''
     assert rows and rows[0][0] == 'Microsoft.AspNetCore.Builder' and len(rows[0][1]) == 3
     two = text.replace('app.MapPost("/plans", () => Results.Ok());', '')
     assert found(tmp_path / 'two', 'cs', {'Program.cs': two}) == []
+
+
+def test_spring_graphql_mappings_are_page_controllers(tmp_path):
+    text = '''
+import org.springframework.graphql.data.method.annotation.*;
+import org.springframework.stereotype.Controller;
+@Controller public class BookController {
+  @QueryMapping public Object bookById() { return null; }
+  @QueryMapping public String greeting() { return ""; }
+  @MutationMapping public Object addBook() { return null; }
+}'''
+    assert found(tmp_path, 'java', {'A.java': text}) == [
+        ('Spring GraphQL', ['addBook', 'bookById', 'greeting'], 'A.java', 5)]
+
+
+def test_spring_graphql_needs_the_resolved_mark_and_three_roots(tmp_path):
+    text = '''
+import org.springframework.data.jpa.repository.Query;
+public class BookController {
+  @Query("select b") public Object bookById() { return null; }
+  @Query("select g") public String greeting() { return ""; }
+  @Query("select p") public Object project() { return null; }
+}'''
+    assert found(tmp_path / 'data', 'java', {'A.java': text}) == []
+    text = '''
+import org.springframework.graphql.data.method.annotation.*;
+public class BookController {
+  @QueryMapping public Object bookById() { return null; }
+  @QueryMapping public String greeting() { return ""; }
+  @SchemaMapping public Object author() { return null; }
+}'''
+    assert found(tmp_path / 'field', 'java', {'A.java': text}) == []
+
+
+def test_hotchocolate_marks_are_page_controllers(tmp_path):
+    text = '''
+using HotChocolate;
+public class ShopQuery {
+  [Query] public string List() { return ""; }
+  [Mutation] public string Add() { return ""; }
+  [Subscription] public string Watch() { return ""; }
+}'''
+    assert found(tmp_path, 'cs', {'A.cs': text}) == [
+        ('HotChocolate', ['Add', 'List', 'Watch'], 'A.cs', 4)]
+
+
+def test_hotchocolate_needs_the_resolved_mark_and_three_roots(tmp_path):
+    text = '''
+using MyApp;
+public class ShopQuery {
+  [Query] public string List() { return ""; }
+  [Mutation] public string Add() { return ""; }
+  [Subscription] public string Watch() { return ""; }
+}'''
+    assert found(tmp_path / 'other', 'cs', {'A.cs': text}) == []
+    text = '''
+using HotChocolate;
+public class ShopQuery {
+  [Query] public string List() { return ""; }
+  [Mutation] public string Add() { return ""; }
+  public string Watch() { return ""; }
+}'''
+    assert found(tmp_path / 'unmarked', 'cs', {'A.cs': text}) == []

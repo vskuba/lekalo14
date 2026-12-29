@@ -2,6 +2,8 @@
 
 The code says so itself: a route mark or a registration of the route with the framework, its import resolved.
 The name ending with Controller proves nothing. One find per framework, its parts are the handlers.
+GraphQL root operations are methods, not classes: @QueryMapping and its kin in Spring, and
+[Query] and its kin of HotChocolate, counted by their methods.
 """
 import re
 
@@ -37,6 +39,14 @@ METHOD_MARKS = {
     'HttpDelete': (('Microsoft.AspNetCore.Mvc',), 'ASP.NET Core'),
     'HttpPatch': (('Microsoft.AspNetCore.Mvc',), 'ASP.NET Core'),
 }
+GRAPHQL_METHOD_MARKS = {
+    'QueryMapping': (('org.springframework.graphql.data.method.annotation',), 'Spring GraphQL'),
+    'MutationMapping': (('org.springframework.graphql.data.method.annotation',), 'Spring GraphQL'),
+    'SubscriptionMapping': (('org.springframework.graphql.data.method.annotation',), 'Spring GraphQL'),
+    'Query': (('HotChocolate',), 'HotChocolate'),
+    'Mutation': (('HotChocolate',), 'HotChocolate'),
+    'Subscription': (('HotChocolate',), 'HotChocolate'),
+}
 # a class-level Path of Quarkus is a route of Quarkus, not of JAX-RS
 QUARKUS_ROOTS = ('io.quarkus',)
 ON_HANDLER = re.compile(r'^On(Get|Post|Put|Delete|Head|Patch|Options)\b')
@@ -57,6 +67,7 @@ def framework_of(marks, table):
 class PageControllerSign:
     def __init__(self):
         self.handlers = {}  # class -> (file, line, framework)
+        self.graphql = []  # (framework, class, method, file, line) of a GraphQL root operation
 
     def read(self, signs, one, source, space):
         if signs.language.types_of.get(one.node.type) != 'class' or is_abstract(one):
@@ -65,6 +76,11 @@ class PageControllerSign:
         method_frameworks = []
         for function in one.functions:
             if function.type != 'method_declaration':
+                continue
+            graphql = framework_of(resolved_marks(signs, function, source, space), GRAPHQL_METHOD_MARKS)
+            if graphql:
+                self.graphql.append((graphql, one.name, text(function.child_by_field_name('name')), source.rel,
+                                     function.start_point.row + 1))
                 continue
             found = framework_of(resolved_marks(signs, function, source, space), METHOD_MARKS)
             if found:
@@ -96,7 +112,19 @@ class PageControllerSign:
                 first = min((name for _, _, name in rows), key=lambda name: (types.all[name]['file'], self.handlers[name][1]))
                 add(types.all[first], 'page_controller', framework, self.handlers[first][0], self.handlers[first][1],
                     {name for _, _, name in rows})
+        self.join_graphql(signs, types, records)
         self.join_minimal_api(signs, types, records)
+
+    def join_graphql(self, signs, types, records):
+        """GraphQL root operations: three or more methods of the framework, in one find."""
+        by_framework = {}
+        for framework, name, method, rel, line in self.graphql:
+            if name in types.all:
+                by_framework.setdefault(framework, []).append((rel, line, name + '.' + method, name))
+        for framework, rows in sorted(by_framework.items()):
+            if len({part for _, _, part, _ in rows}) >= 3:
+                rel, line, _part, name = min(rows)
+                add(types.all[name], 'page_controller', framework, rel, line, {part for _, _, part, _ in rows})
 
     @staticmethod
     def join_minimal_api(signs, types, records):
