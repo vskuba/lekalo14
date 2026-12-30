@@ -868,24 +868,7 @@ class Signs {
     this.wrappers();
     this.visitors();
     for (const sign of this.signs || []) sign.join(this);
-    this.oneNamePerClass();
-  }
-
-  /** An active record is no domain model and no repository: its parts leave those groups. */
-  oneNamePerClass() {
-    const rows = new Set();
-    for (const record of this.records)
-      for (const group of record.groups || [])
-        if (group.kind === "active_record") for (const part of group.parts) rows.add(part);
-    if (!rows.size) return;
-    for (const record of this.records) {
-      if (!record.groups) continue;
-      record.groups = record.groups.filter(group => {
-        if (group.kind !== "domain_model" && group.kind !== "repository") return true;
-        group.parts = group.parts.filter(part => !rows.has(part));
-        return group.parts.length >= 3;
-      });
-    }
+    for (const sign of this.signs || []) if (typeof sign.settle === "function") sign.settle(this);
   }
 
   knownParts() {

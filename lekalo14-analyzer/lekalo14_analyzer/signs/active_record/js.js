@@ -88,6 +88,23 @@ class ActiveRecordSign {
         parts.map(one => one.part));
     }
   }
+
+  /** An active record is no domain model and no repository: its parts leave those groups. */
+  settle(signs) {
+    const rows = new Set();
+    for (const record of signs.records)
+      for (const group of record.groups || [])
+        if (group.kind === "active_record") for (const part of group.parts) rows.add(part);
+    if (!rows.size) return;
+    for (const record of signs.records) {
+      if (!record.groups) continue;
+      record.groups = record.groups.filter(group => {
+        if (group.kind !== "domain_model" && group.kind !== "repository") return true;
+        group.parts = group.parts.filter(part => !rows.has(part));
+        return group.parts.length >= 3;
+      });
+    }
+  }
 }
 
 module.exports = ActiveRecordSign;
