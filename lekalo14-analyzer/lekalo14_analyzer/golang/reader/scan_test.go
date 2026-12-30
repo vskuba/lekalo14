@@ -1,4 +1,4 @@
-package main
+package reader
 
 import (
 	"os"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func scanned(t *testing.T, files map[string]string) (map[string]*record, []string) {
+func scanned(t *testing.T, files map[string]string) (map[string]*Record, []string) {
 	t.Helper()
 	root := t.TempDir()
 	files["go.mod"] = "module example.com/shop\n"
@@ -20,8 +20,8 @@ func scanned(t *testing.T, files map[string]string) (map[string]*record, []strin
 			t.Fatal(err)
 		}
 	}
-	rows, _, bad := scan(root, []string{"."})
-	at := map[string]*record{}
+	rows, _, bad := Scan(root, []string{"."})
+	at := map[string]*Record{}
 	for _, one := range rows {
 		at[one.Name] = one
 	}

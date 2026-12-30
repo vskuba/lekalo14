@@ -1,5 +1,5 @@
 // Signs of design patterns in Go: the shapes of one language, read from the facts.
-package main
+package reader
 
 import (
 	"encoding/json"
@@ -11,7 +11,7 @@ import (
 )
 
 // group is one sign: what kind of pattern, where it shows, and which parts take part.
-type group struct {
+type Group struct {
 	Kind  string   `json:"kind"`
 	Name  string   `json:"name"`
 	File  string   `json:"file"`
@@ -19,18 +19,18 @@ type group struct {
 	Parts []string `json:"parts"`
 }
 
-// groupsByRecord holds the groups of every record by its full name while one scan runs.
-var groupsByRecord = map[string][]group{}
+// GroupsByRecord Holds the groups of every record by its full name while one scan runs.
+var GroupsByRecord = map[string][]Group{}
 
 // recordAlias hides the MarshalJSON of record from the embedded value.
-type recordAlias record
+type recordAlias Record
 
 // MarshalJSON writes the facts of a record and, when there are any, its groups.
-func (r record) MarshalJSON() ([]byte, error) {
+func (r Record) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		recordAlias
-		Groups []group `json:"groups,omitempty"`
-	}{recordAlias(r), groupsByRecord[r.Name]})
+		Groups []Group `json:"groups,omitempty"`
+	}{recordAlias(r), GroupsByRecord[r.Name]})
 }
 
 func sameStrings(a, b []string) bool {
@@ -45,7 +45,7 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
-func uniqueSorted(one []string) []string {
+func UniqueSorted(one []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(one))
 	for _, name := range one {
@@ -59,7 +59,7 @@ func uniqueSorted(one []string) []string {
 	return out
 }
 
-func dedupe(one []string) []string {
+func Dedupe(one []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(one))
 	for _, name := range one {
@@ -72,25 +72,25 @@ func dedupe(one []string) []string {
 	return out
 }
 
-func addGroup(record, kind, name, file string, line int, parts []string) {
+func AddGroup(record, kind, name, file string, line int, parts []string) {
 	if record == "" {
 		return
 	}
-	parts = uniqueSorted(parts)
+	parts = UniqueSorted(parts)
 	if len(parts) == 0 {
 		return
 	}
-	one := group{Kind: kind, Name: name, File: file, Line: line, Parts: parts}
-	for _, old := range groupsByRecord[record] {
+	one := Group{Kind: kind, Name: name, File: file, Line: line, Parts: parts}
+	for _, old := range GroupsByRecord[record] {
 		if old.Kind == one.Kind && old.Name == one.Name && sameStrings(old.Parts, one.Parts) {
 			return
 		}
 	}
-	groupsByRecord[record] = append(groupsByRecord[record], one)
+	GroupsByRecord[record] = append(GroupsByRecord[record], one)
 }
 
-func sortGroups() {
-	for record, list := range groupsByRecord {
+func SortGroups() {
+	for record, list := range GroupsByRecord {
 		sort.Slice(list, func(i, j int) bool {
 			if list[i].Kind != list[j].Kind {
 				return list[i].Kind < list[j].Kind
@@ -106,107 +106,77 @@ func sortGroups() {
 			}
 			return strings.Join(list[i].Parts, "\x00") < strings.Join(list[j].Parts, "\x00")
 		})
-		groupsByRecord[record] = list
+		GroupsByRecord[record] = list
 	}
 }
 
-type fieldInfo struct {
-	name     string
-	typ      ast.Expr
-	from     *source
-	info     *typeInfo // the type itself, a pointer to it unwrapped
-	direct   *typeInfo // only when the field has exactly that type, not a pointer or a slice
-	slice    bool
-	elem     *typeInfo // the type inside a slice or an array
-	pointer  bool
-	embedded bool
+type FieldInfo struct {
+	Name     string
+	Typ      ast.Expr
+	From     *Source
+	Info     *TypeInfo // the type itself, a pointer to it unwrapped
+	Direct   *TypeInfo // only when the field has exactly that type, not a pointer or a slice
+	Slice    bool
+	Elem     *TypeInfo // the type inside a slice or an array
+	Pointer  bool
+	Embedded bool
 }
 
-type methodInfo struct {
-	name       string
-	decl       *ast.FuncDecl
-	from       *source
-	line       int
-	recv       string
-	owner      *typeInfo
-	ownerShort string
+type MethodInfo struct {
+	Name       string
+	Decl       *ast.FuncDecl
+	From       *Source
+	Line       int
+	Recv       string
+	Owner      *TypeInfo
+	OwnerShort string
 }
 
-type funcInfo struct {
-	name  string
-	short string
-	decl  *ast.FuncDecl
-	from  *source
-	line  int
+type FuncInfo struct {
+	Name  string
+	Short string
+	Decl  *ast.FuncDecl
+	From  *Source
+	Line  int
 }
 
-type varInfo struct {
-	name  string
-	typ   ast.Expr
-	value ast.Expr
-	from  *source
-	line  int
+type VarInfo struct {
+	Name  string
+	Typ   ast.Expr
+	Value ast.Expr
+	From  *Source
+	Line  int
 }
 
-type bodyRef struct {
-	decl      *ast.FuncDecl
-	from      *source
-	line      int
-	short     string
-	fullName  string
-	recvType  *typeInfo
-	recvName  string
-	recvShort string
+type BodyRef struct {
+	Decl      *ast.FuncDecl
+	From      *Source
+	Line      int
+	Short     string
+	FullName  string
+	RecvType  *TypeInfo
+	RecvName  string
+	RecvShort string
 }
 
-type signFinder struct {
-	s          *scanner
-	byName     map[string]*typeInfo
-	structs    []*typeInfo
-	ifaces     []*typeInfo
-	fields     map[*typeInfo][]fieldInfo
-	methods    map[*typeInfo][]methodInfo
-	bodies     []*bodyRef
-	funcsByDir map[string]*funcInfo
-	vars       map[string]*varInfo
-	varList    []*varInfo
+type Facts struct {
+	S          *Scanner
+	ByName     map[string]*TypeInfo
+	Structs    []*TypeInfo
+	Ifaces     []*TypeInfo
+	Fields     map[*TypeInfo][]FieldInfo
+	Methods    map[*TypeInfo][]MethodInfo
+	Bodies     []*BodyRef
+	FuncsByDir map[string]*FuncInfo
+	Vars       map[string]*VarInfo
+	VarList    []*VarInfo
 }
 
-// signStep is one sign of the language: it reads its facts over all types and answers its groups.
-// A sign stands in its own file and enters itself into this list in its init(); the main file names no pattern.
-type signStep func(*signFinder)
-
-var goSigns []signStep
-
-func findSigns(s *scanner) {
-	groupsByRecord = map[string][]group{}
-	sg := &signFinder{
-		s:          s,
-		byName:     map[string]*typeInfo{},
-		fields:     map[*typeInfo][]fieldInfo{},
-		methods:    map[*typeInfo][]methodInfo{},
-		funcsByDir: map[string]*funcInfo{},
-		vars:       map[string]*varInfo{},
-	}
-	sg.build()
-	sg.decorators()
-	sg.middleware()
-	sg.composites()
-	sg.singletons()
-	sg.iterators()
-	sg.strategies()
-	sg.pipes()
-	sg.visitors()
-	sg.states()
-	sg.stateFunctions()
-	for _, one := range goSigns {
-		one(sg)
-	}
-	oneNamePerClass()
-	sortGroups()
+func ResetGroups() {
+	GroupsByRecord = map[string][]Group{}
 }
 
-func unwrapParen(e ast.Expr) ast.Expr {
+func UnwrapParen(e ast.Expr) ast.Expr {
 	for {
 		p, ok := e.(*ast.ParenExpr)
 		if !ok {
@@ -216,7 +186,7 @@ func unwrapParen(e ast.Expr) ast.Expr {
 	}
 }
 
-func countFields(f *ast.FieldList) int {
+func CountFields(f *ast.FieldList) int {
 	if f == nil {
 		return 0
 	}
@@ -231,7 +201,7 @@ func countFields(f *ast.FieldList) int {
 	return n
 }
 
-func firstFieldName(f *ast.FieldList) string {
+func FirstFieldName(f *ast.FieldList) string {
 	if f == nil || len(f.List) == 0 {
 		return ""
 	}
@@ -241,83 +211,83 @@ func firstFieldName(f *ast.FieldList) string {
 	return ""
 }
 
-func (sg *signFinder) typeInfoOf(e ast.Expr, from *source) *typeInfo {
-	e = unwrapParen(e)
+func (sg *Facts) TypeInfoOf(e ast.Expr, from *Source) *TypeInfo {
+	e = UnwrapParen(e)
 	for {
 		switch t := e.(type) {
 		case *ast.StarExpr:
-			e = unwrapParen(t.X)
+			e = UnwrapParen(t.X)
 		default:
 			goto done
 		}
 	}
 done:
-	name := baseName(e)
+	name := BaseName(e)
 	if name == "" {
 		return nil
 	}
-	return sg.s.typeOf(name, from)
+	return sg.S.TypeOf(name, from)
 }
 
-func (sg *signFinder) build() {
-	for _, t := range sg.s.types {
-		sg.byName[t.name] = t
-		switch st := t.spec.Type.(type) {
+func (sg *Facts) Build() {
+	for _, t := range sg.S.Types {
+		sg.ByName[t.Name] = t
+		switch st := t.Spec.Type.(type) {
 		case *ast.StructType:
-			sg.structs = append(sg.structs, t)
+			sg.Structs = append(sg.Structs, t)
 			for _, f := range st.Fields.List {
 				names := f.Names
 				embedded := len(names) == 0
 				if embedded {
-					names = []*ast.Ident{ast.NewIdent(baseName(f.Type))}
+					names = []*ast.Ident{ast.NewIdent(BaseName(f.Type))}
 				}
 				for _, n := range names {
 					if n == nil || n.Name == "" {
 						continue
 					}
-					info := sg.typeInfoOf(f.Type, t.from)
-					fi := fieldInfo{name: n.Name, typ: f.Type, from: t.from, info: info, embedded: embedded}
-					switch ft := unwrapParen(f.Type).(type) {
+					info := sg.TypeInfoOf(f.Type, t.From)
+					fi := FieldInfo{Name: n.Name, Typ: f.Type, From: t.From, Info: info, Embedded: embedded}
+					switch ft := UnwrapParen(f.Type).(type) {
 					case *ast.StarExpr:
-						fi.pointer = true
+						fi.Pointer = true
 					case *ast.ArrayType:
 						if ft.Len == nil {
-							fi.slice = true
+							fi.Slice = true
 						}
-						fi.elem = sg.typeInfoOf(ft.Elt, t.from)
+						fi.Elem = sg.TypeInfoOf(ft.Elt, t.From)
 					default:
-						fi.direct = info
+						fi.Direct = info
 					}
-					sg.fields[t] = append(sg.fields[t], fi)
+					sg.Fields[t] = append(sg.Fields[t], fi)
 				}
 			}
 		case *ast.InterfaceType:
-			sg.ifaces = append(sg.ifaces, t)
+			sg.Ifaces = append(sg.Ifaces, t)
 		}
 	}
-	sort.Slice(sg.structs, func(i, j int) bool { return sg.structs[i].name < sg.structs[j].name })
-	for _, from := range sg.s.sources {
-		for _, d := range from.tree.Decls {
+	sort.Slice(sg.Structs, func(i, j int) bool { return sg.Structs[i].Name < sg.Structs[j].Name })
+	for _, from := range sg.S.Sources {
+		for _, d := range from.Tree.Decls {
 			switch one := d.(type) {
 			case *ast.FuncDecl:
 				if one.Recv == nil {
-					fi := &funcInfo{name: from.module + "." + one.Name.Name, short: one.Name.Name, decl: one, from: from, line: sg.s.line(one.Pos())}
-					sg.funcsByDir[from.dir+"\x00"+one.Name.Name] = fi
-					sg.bodies = append(sg.bodies, &bodyRef{decl: one, from: from, line: fi.line, short: fi.short, fullName: fi.name})
+					fi := &FuncInfo{Name: from.Module + "." + one.Name.Name, Short: one.Name.Name, Decl: one, From: from, Line: sg.S.Line(one.Pos())}
+					sg.FuncsByDir[from.Dir+"\x00"+one.Name.Name] = fi
+					sg.Bodies = append(sg.Bodies, &BodyRef{Decl: one, From: from, Line: fi.Line, Short: fi.Short, FullName: fi.Name})
 					continue
 				}
-				recvShort := baseName(one.Recv.List[0].Type)
-				owner := sg.s.typeOf(recvShort, from)
+				recvShort := BaseName(one.Recv.List[0].Type)
+				owner := sg.S.TypeOf(recvShort, from)
 				recvName := ""
 				if len(one.Recv.List[0].Names) > 0 {
 					recvName = one.Recv.List[0].Names[0].Name
 				}
-				md := methodInfo{name: one.Name.Name, decl: one, from: from, line: sg.s.line(one.Pos()), recv: recvName, owner: owner, ownerShort: recvShort}
+				md := MethodInfo{Name: one.Name.Name, Decl: one, From: from, Line: sg.S.Line(one.Pos()), Recv: recvName, Owner: owner, OwnerShort: recvShort}
 				if owner != nil {
-					sg.methods[owner] = append(sg.methods[owner], md)
+					sg.Methods[owner] = append(sg.Methods[owner], md)
 				}
-				full := from.module + "." + recvShort + "." + one.Name.Name
-				sg.bodies = append(sg.bodies, &bodyRef{decl: one, from: from, line: md.line, short: one.Name.Name, fullName: full, recvType: owner, recvName: recvName, recvShort: recvShort})
+				full := from.Module + "." + recvShort + "." + one.Name.Name
+				sg.Bodies = append(sg.Bodies, &BodyRef{Decl: one, From: from, Line: md.Line, Short: one.Name.Name, FullName: full, RecvType: owner, RecvName: recvName, RecvShort: recvShort})
 			case *ast.GenDecl:
 				if one.Tok != token.VAR {
 					continue
@@ -325,41 +295,41 @@ func (sg *signFinder) build() {
 				for _, spec := range one.Specs {
 					vs := spec.(*ast.ValueSpec)
 					for i, n := range vs.Names {
-						vi := &varInfo{name: n.Name, typ: vs.Type, from: from, line: sg.s.line(n.Pos())}
+						vi := &VarInfo{Name: n.Name, Typ: vs.Type, From: from, Line: sg.S.Line(n.Pos())}
 						if len(vs.Values) == len(vs.Names) {
-							vi.value = vs.Values[i]
+							vi.Value = vs.Values[i]
 						}
-						sg.vars[from.dir+"\x00"+vi.name] = vi
-						sg.varList = append(sg.varList, vi)
+						sg.Vars[from.Dir+"\x00"+vi.Name] = vi
+						sg.VarList = append(sg.VarList, vi)
 					}
 				}
 			}
 		}
 	}
-	sort.Slice(sg.bodies, func(i, j int) bool {
-		if sg.bodies[i].from.rel != sg.bodies[j].from.rel {
-			return sg.bodies[i].from.rel < sg.bodies[j].from.rel
+	sort.Slice(sg.Bodies, func(i, j int) bool {
+		if sg.Bodies[i].From.Rel != sg.Bodies[j].From.Rel {
+			return sg.Bodies[i].From.Rel < sg.Bodies[j].From.Rel
 		}
-		return sg.bodies[i].line < sg.bodies[j].line
+		return sg.Bodies[i].Line < sg.Bodies[j].Line
 	})
 }
 
-func (sg *signFinder) lookupVar(from *source, name string) *varInfo {
-	return sg.vars[from.dir+"\x00"+name]
+func (sg *Facts) LookupVar(from *Source, name string) *VarInfo {
+	return sg.Vars[from.Dir+"\x00"+name]
 }
 
-func (sg *signFinder) methodByName(t *typeInfo, name string) *methodInfo {
+func (sg *Facts) MethodByName(t *TypeInfo, name string) *MethodInfo {
 	if t == nil {
 		return nil
 	}
-	for i := range sg.methods[t] {
-		if sg.methods[t][i].name == name {
-			return &sg.methods[t][i]
+	for i := range sg.Methods[t] {
+		if sg.Methods[t][i].Name == name {
+			return &sg.Methods[t][i]
 		}
 	}
-	for _, f := range sg.fields[t] {
-		if f.embedded && f.info != nil {
-			if md := sg.methodByName(f.info, name); md != nil {
+	for _, f := range sg.Fields[t] {
+		if f.Embedded && f.Info != nil {
+			if md := sg.MethodByName(f.Info, name); md != nil {
 				return md
 			}
 		}
@@ -367,12 +337,12 @@ func (sg *signFinder) methodByName(t *typeInfo, name string) *methodInfo {
 	return nil
 }
 
-func (sg *signFinder) methodFullName(md *methodInfo) string {
-	return md.from.module + "." + md.ownerShort + "." + md.name
+func (sg *Facts) MethodFullName(md *MethodInfo) string {
+	return md.From.Module + "." + md.OwnerShort + "." + md.Name
 }
 
-func (sg *signFinder) ifaceMethods(t *typeInfo) map[string]bool {
-	all, _ := sg.s.allMethods(t, map[*typeInfo]bool{})
+func (sg *Facts) IfaceMethods(t *TypeInfo) map[string]bool {
+	all, _ := sg.S.AllMethods(t, map[*TypeInfo]bool{})
 	out := map[string]bool{}
 	for n := range all {
 		out[n] = true
@@ -380,7 +350,7 @@ func (sg *signFinder) ifaceMethods(t *typeInfo) map[string]bool {
 	return out
 }
 
-func (sg *signFinder) isRaise(st ast.Stmt) bool {
+func (sg *Facts) IsRaise(st ast.Stmt) bool {
 	e, ok := st.(*ast.ExprStmt)
 	if !ok {
 		return false
@@ -393,8 +363,8 @@ func (sg *signFinder) isRaise(st ast.Stmt) bool {
 	return ok && id.Name == "panic"
 }
 
-func (sg *signFinder) isPlain(e ast.Expr) bool {
-	e = unwrapParen(e)
+func (sg *Facts) IsPlain(e ast.Expr) bool {
+	e = UnwrapParen(e)
 	if _, ok := e.(*ast.BasicLit); ok {
 		return true
 	}
@@ -402,7 +372,7 @@ func (sg *signFinder) isPlain(e ast.Expr) bool {
 	return ok && (id.Name == "nil" || id.Name == "true" || id.Name == "false")
 }
 
-func (sg *signFinder) holds(nodes []ast.Node, target *ast.CallExpr) bool {
+func (sg *Facts) Holds(nodes []ast.Node, target *ast.CallExpr) bool {
 	for _, n := range nodes {
 		found := false
 		ast.Inspect(n, func(x ast.Node) bool {
@@ -419,7 +389,7 @@ func (sg *signFinder) holds(nodes []ast.Node, target *ast.CallExpr) bool {
 	return false
 }
 
-func (sg *signFinder) passes(nodes []ast.Node, method string) bool {
+func (sg *Facts) Passes(nodes []ast.Node, method string) bool {
 	for _, n := range nodes {
 		found := false
 		ast.Inspect(n, func(x ast.Node) bool {
@@ -438,7 +408,7 @@ func (sg *signFinder) passes(nodes []ast.Node, method string) bool {
 	return false
 }
 
-func stmtNodes(list []ast.Stmt) []ast.Node {
+func StmtNodes(list []ast.Stmt) []ast.Node {
 	out := make([]ast.Node, len(list))
 	for i, one := range list {
 		out[i] = one
@@ -446,14 +416,14 @@ func stmtNodes(list []ast.Stmt) []ast.Node {
 	return out
 }
 
-func (sg *signFinder) isKept(e ast.Expr, recv string) bool {
-	e = unwrapParen(e)
+func (sg *Facts) IsKept(e ast.Expr, recv string) bool {
+	e = UnwrapParen(e)
 	for {
 		switch t := e.(type) {
 		case *ast.IndexExpr:
-			e = unwrapParen(t.X)
+			e = UnwrapParen(t.X)
 		case *ast.IndexListExpr:
-			e = unwrapParen(t.X)
+			e = UnwrapParen(t.X)
 		default:
 			goto done
 		}
@@ -467,32 +437,32 @@ done:
 	return ok && id.Name == recv
 }
 
-func (sg *signFinder) ifRest(ifs *ast.IfStmt, steps []ast.Stmt, i int) []ast.Node {
+func (sg *Facts) IfRest(ifs *ast.IfStmt, steps []ast.Stmt, i int) []ast.Node {
 	if ifs.Else != nil {
 		switch e := ifs.Else.(type) {
 		case *ast.BlockStmt:
 			if len(e.List) > 0 {
-				return stmtNodes(e.List)
+				return StmtNodes(e.List)
 			}
 		case *ast.IfStmt:
 			return []ast.Node{e}
 		}
 	}
 	if i+1 < len(steps) {
-		return stmtNodes(steps[i+1:])
+		return StmtNodes(steps[i+1:])
 	}
 	return nil
 }
 
-// wayOf says how a wrapper method treats the call it forwards, as in the Python signs.
-func (sg *signFinder) wayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method string) string {
+// WayOf says how a wrapper method treats the call it forwards, as in the Python signs.
+func (sg *Facts) WayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method string) string {
 	for i, step := range steps {
-		if ifs, ok := step.(*ast.IfStmt); ok && sg.holds(stmtNodes(ifs.Body.List), call) {
+		if ifs, ok := step.(*ast.IfStmt); ok && sg.Holds(StmtNodes(ifs.Body.List), call) {
 			keeps := false
 			ast.Inspect(ifs.Body, func(x ast.Node) bool {
 				if a, ok := x.(*ast.AssignStmt); ok && len(a.Lhs) > 0 && len(a.Rhs) > 0 {
 					for _, lhs := range a.Lhs {
-						if sg.isKept(lhs, recv) && sg.holds([]ast.Node{a.Rhs[0]}, call) {
+						if sg.IsKept(lhs, recv) && sg.Holds([]ast.Node{a.Rhs[0]}, call) {
 							keeps = true
 						}
 					}
@@ -510,26 +480,26 @@ func (sg *signFinder) wayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method s
 				}
 			}
 			alone := len(steps) == 1 && ifs.Else == nil && !tried
-			rest := sg.ifRest(ifs, steps, i)
+			rest := sg.IfRest(ifs, steps, i)
 			if keeps || alone {
 				return "proxy"
 			}
-			if sg.passes(rest, method) {
+			if sg.Passes(rest, method) {
 				return "decorator"
 			}
 			return "chain_of_responsibility"
 		}
-		if sg.holds([]ast.Node{step}, call) {
+		if sg.Holds([]ast.Node{step}, call) {
 			return "decorator"
 		}
 		var last ast.Stmt
-		if ifs, ok := step.(*ast.IfStmt); ok && !sg.passes([]ast.Node{ifs}, method) {
+		if ifs, ok := step.(*ast.IfStmt); ok && !sg.Passes([]ast.Node{ifs}, method) {
 			if n := len(ifs.Body.List); n > 0 {
 				last = ifs.Body.List[n-1]
 			}
 		}
 		if last != nil {
-			if sg.isRaise(last) {
+			if sg.IsRaise(last) {
 				return "proxy"
 			}
 			if ret, ok := last.(*ast.ReturnStmt); ok {
@@ -537,7 +507,7 @@ func (sg *signFinder) wayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method s
 					return "proxy"
 				}
 				lastVal := ret.Results[len(ret.Results)-1]
-				if sg.isPlain(lastVal) || sg.isKept(lastVal, recv) {
+				if sg.IsPlain(lastVal) || sg.IsKept(lastVal, recv) {
 					return "proxy"
 				}
 				return "chain_of_responsibility"
@@ -548,34 +518,34 @@ func (sg *signFinder) wayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method s
 }
 
 type signRow struct {
-	kind       string
-	iface      *typeInfo
-	structType *typeInfo
-	file       string
-	line       int
-	methods    map[string]bool
+	Kind       string
+	Iface      *TypeInfo
+	StructType *TypeInfo
+	File       string
+	Line       int
+	Methods    map[string]bool
 }
 
-func (sg *signFinder) decorators() {
+func (sg *Facts) decorators() {
 	type key struct {
-		st    *typeInfo
-		iface *typeInfo
+		st    *TypeInfo
+		iface *TypeInfo
 	}
 	per := map[key]*signRow{}
-	for _, t := range sg.structs {
-		r := sg.s.records[t.name]
+	for _, t := range sg.Structs {
+		r := sg.S.Records[t.Name]
 		if r == nil {
 			continue
 		}
 		for _, ifaceName := range r.Impl {
-			it := sg.byName[ifaceName]
-			if it == nil || !isInterface(it) {
+			it := sg.ByName[ifaceName]
+			if it == nil || !IsInterface(it) {
 				continue
 			}
 			fieldNames := map[string]bool{}
-			for _, f := range sg.fields[t] {
-				if f.direct == it {
-					fieldNames[f.name] = true
+			for _, f := range sg.Fields[t] {
+				if f.Direct == it {
+					fieldNames[f.Name] = true
 				}
 			}
 			if len(fieldNames) == 0 {
@@ -586,17 +556,17 @@ func (sg *signFinder) decorators() {
 			held := map[string]bool{}
 			var firstFile string
 			firstLine := 0
-			for _, md := range sg.methods[t] {
-				if md.decl.Body == nil || md.recv == "" {
+			for _, md := range sg.Methods[t] {
+				if md.Decl.Body == nil || md.Recv == "" {
 					continue
 				}
-				ast.Inspect(md.decl.Body, func(n ast.Node) bool {
+				ast.Inspect(md.Decl.Body, func(n ast.Node) bool {
 					call, ok := n.(*ast.CallExpr)
 					if !ok {
 						return true
 					}
 					sel, ok := call.Fun.(*ast.SelectorExpr)
-					if !ok || sel.Sel.Name != md.name {
+					if !ok || sel.Sel.Name != md.Name {
 						return true
 					}
 					fsel, ok := sel.X.(*ast.SelectorExpr)
@@ -604,15 +574,15 @@ func (sg *signFinder) decorators() {
 						return true
 					}
 					id, ok := fsel.X.(*ast.Ident)
-					if !ok || id.Name != md.recv || !fieldNames[fsel.Sel.Name] {
+					if !ok || id.Name != md.Recv || !fieldNames[fsel.Sel.Name] {
 						return true
 					}
 					held[fsel.Sel.Name] = true
-					same[md.name] = true
-					ways[sg.wayOf(md.decl.Body.List, call, md.recv, md.name)] = true
+					same[md.Name] = true
+					ways[sg.WayOf(md.Decl.Body.List, call, md.Recv, md.Name)] = true
 					if firstLine == 0 {
-						firstFile = md.from.rel
-						firstLine = sg.s.line(call.Pos())
+						firstFile = md.From.Rel
+						firstLine = sg.S.Line(call.Pos())
 					}
 					return true
 				})
@@ -620,7 +590,7 @@ func (sg *signFinder) decorators() {
 			if len(held) != 1 || len(ways) == 0 {
 				continue
 			}
-			can := sg.ifaceMethods(it)
+			can := sg.IfaceMethods(it)
 			if len(same) > 0 && 2*len(same) < len(can) {
 				continue
 			}
@@ -632,29 +602,29 @@ func (sg *signFinder) decorators() {
 					kind = "proxy"
 				}
 			}
-			per[key{t, it}] = &signRow{kind: kind, iface: it, structType: t, file: firstFile, line: firstLine, methods: same}
+			per[key{t, it}] = &signRow{Kind: kind, Iface: it, StructType: t, File: firstFile, Line: firstLine, Methods: same}
 		}
 	}
 	type gkey struct {
-		kind  string
-		iface *typeInfo
+		Kind  string
+		Iface *TypeInfo
 	}
 	groups := map[gkey][]*signRow{}
 	for _, row := range per {
-		groups[gkey{row.kind, row.iface}] = append(groups[gkey{row.kind, row.iface}], row)
+		groups[gkey{row.Kind, row.Iface}] = append(groups[gkey{row.Kind, row.Iface}], row)
 	}
 	for k, rows := range groups {
-		sort.Slice(rows, func(i, j int) bool { return rows[i].structType.name < rows[j].structType.name })
+		sort.Slice(rows, func(i, j int) bool { return rows[i].StructType.Name < rows[j].StructType.Name })
 		parts := make([]string, 0, len(rows))
 		for _, row := range rows {
-			parts = append(parts, row.structType.name)
+			parts = append(parts, row.StructType.Name)
 		}
 		first := rows[0]
-		addGroup(first.structType.name, k.kind, k.iface.name, first.file, first.line, parts)
+		AddGroup(first.StructType.Name, k.Kind, k.Iface.Name, first.File, first.Line, parts)
 	}
 }
 
-func (sg *signFinder) callsParam(body *ast.BlockStmt, param string) bool {
+func (sg *Facts) CallsParam(body *ast.BlockStmt, param string) bool {
 	if body == nil {
 		return false
 	}
@@ -679,7 +649,7 @@ func (sg *signFinder) callsParam(body *ast.BlockStmt, param string) bool {
 	return found
 }
 
-func (sg *signFinder) paramAssigned(body *ast.BlockStmt, param string) bool {
+func (sg *Facts) ParamAssigned(body *ast.BlockStmt, param string) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		if found {
@@ -709,19 +679,19 @@ func (sg *signFinder) paramAssigned(body *ast.BlockStmt, param string) bool {
 }
 
 func funcLitOf(e ast.Expr) *ast.FuncLit {
-	e = unwrapParen(e)
+	e = UnwrapParen(e)
 	if fl, ok := e.(*ast.FuncLit); ok {
 		return fl
 	}
 	if call, ok := e.(*ast.CallExpr); ok && len(call.Args) == 1 {
-		if fl, ok := unwrapParen(call.Args[0]).(*ast.FuncLit); ok {
+		if fl, ok := UnwrapParen(call.Args[0]).(*ast.FuncLit); ok {
 			return fl
 		}
 	}
 	return nil
 }
 
-func (sg *signFinder) funcLitCallsParam(fl *ast.FuncLit, param string) bool {
+func (sg *Facts) FuncLitCallsParam(fl *ast.FuncLit, param string) bool {
 	if fl == nil {
 		return false
 	}
@@ -762,21 +732,21 @@ func (sg *signFinder) funcLitCallsParam(fl *ast.FuncLit, param string) bool {
 	if shadow {
 		return false
 	}
-	return sg.callsParam(fl.Body, param)
+	return sg.CallsParam(fl.Body, param)
 }
 
-func (sg *signFinder) exprReturnsFuncCalling(e ast.Expr, param string, funcs map[string]*ast.FuncLit) bool {
-	e = unwrapParen(e)
+func (sg *Facts) ExprReturnsFuncCalling(e ast.Expr, param string, funcs map[string]*ast.FuncLit) bool {
+	e = UnwrapParen(e)
 	switch x := e.(type) {
 	case *ast.FuncLit:
-		return sg.funcLitCallsParam(x, param)
+		return sg.FuncLitCallsParam(x, param)
 	case *ast.Ident:
 		if fl := funcs[x.Name]; fl != nil {
-			return sg.funcLitCallsParam(fl, param)
+			return sg.FuncLitCallsParam(fl, param)
 		}
 	case *ast.CallExpr:
 		for _, arg := range x.Args {
-			if sg.exprReturnsFuncCalling(arg, param, funcs) {
+			if sg.ExprReturnsFuncCalling(arg, param, funcs) {
 				return true
 			}
 		}
@@ -784,8 +754,8 @@ func (sg *signFinder) exprReturnsFuncCalling(e ast.Expr, param string, funcs map
 	return false
 }
 
-func (sg *signFinder) returnsFuncCalling(decl *ast.FuncDecl, param string) bool {
-	if sg.paramAssigned(decl.Body, param) {
+func (sg *Facts) ReturnsFuncCalling(decl *ast.FuncDecl, param string) bool {
+	if sg.ParamAssigned(decl.Body, param) {
 		return false
 	}
 	funcs := map[string]*ast.FuncLit{}
@@ -842,7 +812,7 @@ func (sg *signFinder) returnsFuncCalling(decl *ast.FuncDecl, param string) bool 
 			return true
 		}
 		for _, res := range ret.Results {
-			if sg.exprReturnsFuncCalling(res, param, funcs) {
+			if sg.ExprReturnsFuncCalling(res, param, funcs) {
 				found = true
 				return false
 			}
@@ -852,68 +822,68 @@ func (sg *signFinder) returnsFuncCalling(decl *ast.FuncDecl, param string) bool 
 	return found
 }
 
-func (sg *signFinder) typeName(e ast.Expr, from *source) string {
-	if t := sg.typeInfoOf(e, from); t != nil {
-		return t.name
+func (sg *Facts) TypeName(e ast.Expr, from *Source) string {
+	if t := sg.TypeInfoOf(e, from); t != nil {
+		return t.Name
 	}
-	if sel, ok := unwrapParen(e).(*ast.SelectorExpr); ok {
+	if sel, ok := UnwrapParen(e).(*ast.SelectorExpr); ok {
 		if id, ok := sel.X.(*ast.Ident); ok {
-			if p, ok := from.imports[id.Name]; ok {
+			if p, ok := from.Imports[id.Name]; ok {
 				return p + "." + sel.Sel.Name
 			}
 		}
 	}
-	return sg.s.typeText(e, from)
+	return sg.S.TypeText(e, from)
 }
 
-func (sg *signFinder) middleware() {
-	byType := map[string][]*funcInfo{}
-	for _, b := range sg.bodies {
-		if b.decl.Recv != nil || b.decl.Body == nil {
+func (sg *Facts) middleware() {
+	byType := map[string][]*FuncInfo{}
+	for _, b := range sg.Bodies {
+		if b.Decl.Recv != nil || b.Decl.Body == nil {
 			continue
 		}
-		if countFields(b.decl.Type.Params) != 1 || countFields(b.decl.Type.Results) != 1 {
+		if CountFields(b.Decl.Type.Params) != 1 || CountFields(b.Decl.Type.Results) != 1 {
 			continue
 		}
-		param := firstFieldName(b.decl.Type.Params)
+		param := FirstFieldName(b.Decl.Type.Params)
 		if param == "" {
 			continue
 		}
-		pt := sg.typeName(b.decl.Type.Params.List[0].Type, b.from)
-		rt := sg.typeName(b.decl.Type.Results.List[0].Type, b.from)
+		pt := sg.TypeName(b.Decl.Type.Params.List[0].Type, b.From)
+		rt := sg.TypeName(b.Decl.Type.Results.List[0].Type, b.From)
 		if pt == "" || pt != rt {
 			continue
 		}
-		if !sg.returnsFuncCalling(b.decl, param) {
+		if !sg.ReturnsFuncCalling(b.Decl, param) {
 			continue
 		}
-		byType[pt] = append(byType[pt], &funcInfo{name: b.fullName, short: b.short, decl: b.decl, from: b.from, line: b.line})
+		byType[pt] = append(byType[pt], &FuncInfo{Name: b.FullName, Short: b.Short, Decl: b.Decl, From: b.From, Line: b.Line})
 	}
 	for typ, list := range byType {
 		if len(list) < 3 {
 			continue
 		}
-		sort.Slice(list, func(i, j int) bool { return list[i].name < list[j].name })
+		sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 		parts := make([]string, 0, len(list))
 		for _, fn := range list {
-			parts = append(parts, fn.name)
+			parts = append(parts, fn.Name)
 		}
 		first := list[0]
-		rec := sg.s.records[first.from.module]
+		rec := sg.S.Records[first.From.Module]
 		if rec == nil {
 			continue
 		}
-		addGroup(rec.Name, "decorator", typ, first.from.rel, first.line, parts)
+		AddGroup(rec.Name, "decorator", typ, first.From.Rel, first.Line, parts)
 	}
 }
 
-func (sg *signFinder) exprText(e ast.Expr) string {
+func (sg *Facts) ExprText(e ast.Expr) string {
 	var b strings.Builder
-	_ = printer.Fprint(&b, sg.s.fset, e)
+	_ = printer.Fprint(&b, sg.S.Fset, e)
 	return b.String()
 }
 
-func (sg *signFinder) bodyCallsOn(body ast.Node, name, method string) bool {
+func (sg *Facts) BodyCallsOn(body ast.Node, name, method string) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -933,7 +903,7 @@ func (sg *signFinder) bodyCallsOn(body ast.Node, name, method string) bool {
 	return found
 }
 
-func (sg *signFinder) bodyCallsOnIndex(body ast.Node, recv, field, method string) bool {
+func (sg *Facts) BodyCallsOnIndex(body ast.Node, recv, field, method string) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -961,37 +931,37 @@ func (sg *signFinder) bodyCallsOnIndex(body ast.Node, recv, field, method string
 	return found
 }
 
-func (sg *signFinder) composites() {
+func (sg *Facts) composites() {
 	type key struct {
-		st    *typeInfo
-		iface *typeInfo
+		st    *TypeInfo
+		iface *TypeInfo
 	}
 	per := map[key]*signRow{}
-	for _, t := range sg.structs {
-		r := sg.s.records[t.name]
+	for _, t := range sg.Structs {
+		r := sg.S.Records[t.Name]
 		if r == nil {
 			continue
 		}
 		for _, ifaceName := range r.Impl {
-			it := sg.byName[ifaceName]
-			if it == nil || !isInterface(it) {
+			it := sg.ByName[ifaceName]
+			if it == nil || !IsInterface(it) {
 				continue
 			}
 			sliceFields := map[string]bool{}
-			for _, f := range sg.fields[t] {
-				if f.slice && f.elem == it {
-					sliceFields[f.name] = true
+			for _, f := range sg.Fields[t] {
+				if f.Slice && f.Elem == it {
+					sliceFields[f.Name] = true
 				}
 			}
 			if len(sliceFields) == 0 {
 				continue
 			}
-			for _, md := range sg.methods[t] {
-				if md.decl.Body == nil || md.recv == "" {
+			for _, md := range sg.Methods[t] {
+				if md.Decl.Body == nil || md.Recv == "" {
 					continue
 				}
 				found := false
-				ast.Inspect(md.decl.Body, func(n ast.Node) bool {
+				ast.Inspect(md.Decl.Body, func(n ast.Node) bool {
 					rs, ok := n.(*ast.RangeStmt)
 					if !ok {
 						return true
@@ -1001,15 +971,15 @@ func (sg *signFinder) composites() {
 						return true
 					}
 					id, ok := fs.X.(*ast.Ident)
-					if !ok || id.Name != md.recv || !sliceFields[fs.Sel.Name] {
+					if !ok || id.Name != md.Recv || !sliceFields[fs.Sel.Name] {
 						return true
 					}
 					if rs.Value != nil {
-						if id, ok := rs.Value.(*ast.Ident); ok && sg.bodyCallsOn(rs.Body, id.Name, md.name) {
+						if id, ok := rs.Value.(*ast.Ident); ok && sg.BodyCallsOn(rs.Body, id.Name, md.Name) {
 							found = true
 							return false
 						}
-					} else if sg.bodyCallsOnIndex(rs.Body, md.recv, fs.Sel.Name, md.name) {
+					} else if sg.BodyCallsOnIndex(rs.Body, md.Recv, fs.Sel.Name, md.Name) {
 						found = true
 						return false
 					}
@@ -1018,50 +988,50 @@ func (sg *signFinder) composites() {
 				if found {
 					k := key{t, it}
 					if _, ok := per[k]; !ok {
-						per[k] = &signRow{kind: "composite", iface: it, structType: t, file: md.from.rel, line: md.line}
+						per[k] = &signRow{Kind: "composite", Iface: it, StructType: t, File: md.From.Rel, Line: md.Line}
 					}
 					break
 				}
 			}
 		}
 	}
-	groups := map[*typeInfo][]*signRow{}
+	groups := map[*TypeInfo][]*signRow{}
 	for _, row := range per {
-		groups[row.iface] = append(groups[row.iface], row)
+		groups[row.Iface] = append(groups[row.Iface], row)
 	}
 	for it, rows := range groups {
-		sort.Slice(rows, func(i, j int) bool { return rows[i].structType.name < rows[j].structType.name })
+		sort.Slice(rows, func(i, j int) bool { return rows[i].StructType.Name < rows[j].StructType.Name })
 		parts := make([]string, 0, len(rows))
 		for _, row := range rows {
-			parts = append(parts, row.structType.name)
+			parts = append(parts, row.StructType.Name)
 		}
 		first := rows[0]
-		addGroup(first.structType.name, "composite", it.name, first.file, first.line, parts)
+		AddGroup(first.StructType.Name, "composite", it.Name, first.File, first.Line, parts)
 	}
 }
 
-func (sg *signFinder) isSyncOnceExpr(e ast.Expr, from *source) bool {
-	e = unwrapParen(e)
+func (sg *Facts) IsSyncOnceExpr(e ast.Expr, from *Source) bool {
+	e = UnwrapParen(e)
 	for {
 		switch t := e.(type) {
 		case *ast.StarExpr:
-			e = unwrapParen(t.X)
+			e = UnwrapParen(t.X)
 		case *ast.UnaryExpr:
 			if t.Op != token.AND {
 				return false
 			}
-			e = unwrapParen(t.X)
+			e = UnwrapParen(t.X)
 		case *ast.CompositeLit:
 			if t.Type == nil {
 				return false
 			}
-			e = unwrapParen(t.Type)
+			e = UnwrapParen(t.Type)
 		case *ast.CallExpr:
 			id, ok := t.Fun.(*ast.Ident)
 			if !ok || id.Name != "new" || len(t.Args) != 1 {
 				return false
 			}
-			e = unwrapParen(t.Args[0])
+			e = UnwrapParen(t.Args[0])
 		default:
 			goto done
 		}
@@ -1075,27 +1045,27 @@ done:
 	if !ok {
 		return false
 	}
-	p, ok := from.imports[id.Name]
+	p, ok := from.Imports[id.Name]
 	return ok && p == "sync"
 }
 
-func (sg *signFinder) isSyncOnceVar(v *varInfo) bool {
-	if v.typ != nil {
-		return sg.isSyncOnceExpr(v.typ, v.from)
+func (sg *Facts) IsSyncOnceVar(v *VarInfo) bool {
+	if v.Typ != nil {
+		return sg.IsSyncOnceExpr(v.Typ, v.From)
 	}
-	return v.value != nil && sg.isSyncOnceExpr(v.value, v.from)
+	return v.Value != nil && sg.IsSyncOnceExpr(v.Value, v.From)
 }
 
-func (sg *signFinder) bodyRecordName(b *bodyRef) string {
-	if b.recvType != nil {
-		return b.from.module + "." + b.recvShort
+func (sg *Facts) BodyRecordName(b *BodyRef) string {
+	if b.RecvType != nil {
+		return b.From.Module + "." + b.RecvShort
 	}
-	return b.from.module
+	return b.From.Module
 }
 
-func (sg *signFinder) returnsVar(b *bodyRef, v *varInfo) bool {
+func (sg *Facts) ReturnsVar(b *BodyRef, v *VarInfo) bool {
 	found := false
-	ast.Inspect(b.decl.Body, func(n ast.Node) bool {
+	ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
 		if _, ok := n.(*ast.FuncLit); ok {
 			return false
 		}
@@ -1106,7 +1076,7 @@ func (sg *signFinder) returnsVar(b *bodyRef, v *varInfo) bool {
 		for _, res := range ret.Results {
 			ast.Inspect(res, func(x ast.Node) bool {
 				if id, ok := x.(*ast.Ident); ok {
-					if got := sg.lookupVar(b.from, id.Name); got == v {
+					if got := sg.LookupVar(b.From, id.Name); got == v {
 						found = true
 						return false
 					}
@@ -1119,18 +1089,18 @@ func (sg *signFinder) returnsVar(b *bodyRef, v *varInfo) bool {
 	return found
 }
 
-func (sg *signFinder) singletons() {
+func (sg *Facts) singletons() {
 	type hit struct {
-		v    *varInfo
-		from *source
-		line int
+		v    *VarInfo
+		From *Source
+		Line int
 	}
 	var hits []hit
-	for _, b := range sg.bodies {
-		if b.decl.Body == nil {
+	for _, b := range sg.Bodies {
+		if b.Decl.Body == nil {
 			continue
 		}
-		ast.Inspect(b.decl.Body, func(n ast.Node) bool {
+		ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
 				return true
@@ -1143,8 +1113,8 @@ func (sg *signFinder) singletons() {
 			if !ok {
 				return true
 			}
-			once := sg.lookupVar(b.from, id.Name)
-			if once == nil || !sg.isSyncOnceVar(once) {
+			once := sg.LookupVar(b.From, id.Name)
+			if once == nil || !sg.IsSyncOnceVar(once) {
 				return true
 			}
 			fl, ok := call.Args[0].(*ast.FuncLit)
@@ -1161,11 +1131,11 @@ func (sg *signFinder) singletons() {
 					if !ok {
 						continue
 					}
-					v := sg.lookupVar(b.from, vid.Name)
+					v := sg.LookupVar(b.From, vid.Name)
 					if v == nil || v == once {
 						continue
 					}
-					hits = append(hits, hit{v: v, from: b.from, line: sg.s.line(a.Pos())})
+					hits = append(hits, hit{v: v, From: b.From, Line: sg.S.Line(a.Pos())})
 				}
 				return true
 			})
@@ -1173,25 +1143,25 @@ func (sg *signFinder) singletons() {
 		})
 	}
 	type made struct {
-		v    *varInfo
-		from *source
-		line int
+		v    *VarInfo
+		From *Source
+		Line int
 	}
-	madeBy := map[*varInfo]*made{}
-	var order []*varInfo
+	madeBy := map[*VarInfo]*made{}
+	var order []*VarInfo
 	for _, h := range hits {
 		if _, ok := madeBy[h.v]; !ok {
-			madeBy[h.v] = &made{v: h.v, from: h.from, line: h.line}
+			madeBy[h.v] = &made{v: h.v, From: h.From, Line: h.Line}
 			order = append(order, h.v)
 		}
 	}
 	for _, v := range order {
-		var givers []*bodyRef
-		for _, b := range sg.bodies {
-			if b.decl.Body == nil || b.from.dir != v.from.dir {
+		var givers []*BodyRef
+		for _, b := range sg.Bodies {
+			if b.Decl.Body == nil || b.From.Dir != v.From.Dir {
 				continue
 			}
-			if sg.returnsVar(b, v) {
+			if sg.ReturnsVar(b, v) {
 				givers = append(givers, b)
 			}
 		}
@@ -1199,42 +1169,42 @@ func (sg *signFinder) singletons() {
 			continue
 		}
 		h := madeBy[v]
-		if t := sg.typeInfoOf(v.typ, v.from); t != nil && !isInterface(t) && sg.s.records[t.name] != nil {
-			addGroup(t.name, "singleton", t.name, h.from.rel, h.line, []string{t.name})
+		if t := sg.TypeInfoOf(v.Typ, v.From); t != nil && !IsInterface(t) && sg.S.Records[t.Name] != nil {
+			AddGroup(t.Name, "singleton", t.Name, h.From.Rel, h.Line, []string{t.Name})
 			continue
 		}
 		giver := givers[0]
-		name := giver.fullName
-		addGroup(sg.bodyRecordName(giver), "singleton", name, h.from.rel, h.line, []string{name})
+		name := giver.FullName
+		AddGroup(sg.BodyRecordName(giver), "singleton", name, h.From.Rel, h.Line, []string{name})
 	}
 }
 
-func (sg *signFinder) funcResult(fn *funcInfo) *typeInfo {
-	if fn == nil || fn.decl.Type.Results == nil || len(fn.decl.Type.Results.List) == 0 {
+func (sg *Facts) FuncResult(fn *FuncInfo) *TypeInfo {
+	if fn == nil || fn.Decl.Type.Results == nil || len(fn.Decl.Type.Results.List) == 0 {
 		return nil
 	}
-	return sg.typeInfoOf(fn.decl.Type.Results.List[0].Type, fn.from)
+	return sg.TypeInfoOf(fn.Decl.Type.Results.List[0].Type, fn.From)
 }
 
-func (sg *signFinder) methodResult(md *methodInfo) *typeInfo {
-	if md == nil || md.decl.Type.Results == nil || len(md.decl.Type.Results.List) == 0 {
+func (sg *Facts) MethodResult(md *MethodInfo) *TypeInfo {
+	if md == nil || md.Decl.Type.Results == nil || len(md.Decl.Type.Results.List) == 0 {
 		return nil
 	}
-	return sg.typeInfoOf(md.decl.Type.Results.List[0].Type, md.from)
+	return sg.TypeInfoOf(md.Decl.Type.Results.List[0].Type, md.From)
 }
 
-func (sg *signFinder) fieldType(t *typeInfo, name string) *typeInfo {
+func (sg *Facts) FieldType(t *TypeInfo, name string) *TypeInfo {
 	if t == nil {
 		return nil
 	}
-	for _, f := range sg.fields[t] {
-		if f.name == name {
-			return f.info
+	for _, f := range sg.Fields[t] {
+		if f.Name == name {
+			return f.Info
 		}
 	}
-	for _, f := range sg.fields[t] {
-		if f.embedded && f.info != nil {
-			if got := sg.fieldType(f.info, name); got != nil {
+	for _, f := range sg.Fields[t] {
+		if f.Embedded && f.Info != nil {
+			if got := sg.FieldType(f.Info, name); got != nil {
 				return got
 			}
 		}
@@ -1242,81 +1212,81 @@ func (sg *signFinder) fieldType(t *typeInfo, name string) *typeInfo {
 	return nil
 }
 
-func (sg *signFinder) inferType(e ast.Expr, env map[string]*typeInfo, from *source) *typeInfo {
+func (sg *Facts) InferType(e ast.Expr, env map[string]*TypeInfo, from *Source) *TypeInfo {
 	if e == nil {
 		return nil
 	}
-	e = unwrapParen(e)
+	e = UnwrapParen(e)
 	switch t := e.(type) {
 	case *ast.Ident:
 		return env[t.Name]
 	case *ast.StarExpr:
-		return sg.inferType(t.X, env, from)
+		return sg.InferType(t.X, env, from)
 	case *ast.UnaryExpr:
 		if t.Op == token.AND {
-			return sg.inferType(t.X, env, from)
+			return sg.InferType(t.X, env, from)
 		}
 	case *ast.CompositeLit:
-		return sg.typeInfoOf(t.Type, from)
+		return sg.TypeInfoOf(t.Type, from)
 	case *ast.SelectorExpr:
 		if id, ok := t.X.(*ast.Ident); ok {
-			if _, ok := from.imports[id.Name]; ok {
+			if _, ok := from.Imports[id.Name]; ok {
 				return nil
 			}
 			if base := env[id.Name]; base != nil {
-				return sg.fieldType(base, t.Sel.Name)
+				return sg.FieldType(base, t.Sel.Name)
 			}
 		}
-		if base := sg.inferType(t.X, env, from); base != nil {
-			return sg.fieldType(base, t.Sel.Name)
+		if base := sg.InferType(t.X, env, from); base != nil {
+			return sg.FieldType(base, t.Sel.Name)
 		}
 	case *ast.CallExpr:
 		if id, ok := t.Fun.(*ast.Ident); ok {
 			if id.Name == "new" && len(t.Args) == 1 {
-				return sg.typeInfoOf(t.Args[0], from)
+				return sg.TypeInfoOf(t.Args[0], from)
 			}
 			if id.Name == "make" {
 				return nil
 			}
-			if local := sg.s.typeOf(id.Name, from); local != nil {
+			if local := sg.S.TypeOf(id.Name, from); local != nil {
 				return local
 			}
-			if fn := sg.funcsByDir[from.dir+"\x00"+id.Name]; fn != nil {
-				return sg.funcResult(fn)
+			if fn := sg.FuncsByDir[from.Dir+"\x00"+id.Name]; fn != nil {
+				return sg.FuncResult(fn)
 			}
 			return nil
 		}
 		if sel, ok := t.Fun.(*ast.SelectorExpr); ok {
 			if id, ok := sel.X.(*ast.Ident); ok {
-				if p, ok := from.imports[id.Name]; ok {
-					if dir, local := sg.s.localDir(p); local {
-						if fn := sg.funcsByDir[dir+"\x00"+sel.Sel.Name]; fn != nil {
-							return sg.funcResult(fn)
+				if p, ok := from.Imports[id.Name]; ok {
+					if dir, local := sg.S.LocalDir(p); local {
+						if fn := sg.FuncsByDir[dir+"\x00"+sel.Sel.Name]; fn != nil {
+							return sg.FuncResult(fn)
 						}
 					}
 					return nil
 				}
 			}
-			if base := sg.inferType(sel.X, env, from); base != nil {
-				if md := sg.methodByName(base, sel.Sel.Name); md != nil {
-					return sg.methodResult(md)
+			if base := sg.InferType(sel.X, env, from); base != nil {
+				if md := sg.MethodByName(base, sel.Sel.Name); md != nil {
+					return sg.MethodResult(md)
 				}
 			}
 		}
 	case *ast.TypeAssertExpr:
-		return sg.typeInfoOf(t.Type, from)
+		return sg.TypeInfoOf(t.Type, from)
 	}
 	return nil
 }
 
-func (sg *signFinder) envOf(b *bodyRef) map[string]*typeInfo {
-	env := map[string]*typeInfo{}
-	if b.recvType != nil && b.recvName != "" {
-		env[b.recvName] = b.recvType
+func (sg *Facts) EnvOf(b *BodyRef) map[string]*TypeInfo {
+	env := map[string]*TypeInfo{}
+	if b.RecvType != nil && b.RecvName != "" {
+		env[b.RecvName] = b.RecvType
 	}
-	if b.decl.Type.Params != nil {
-		for _, p := range b.decl.Type.Params.List {
-			t := sg.typeInfoOf(p.Type, b.from)
+	if b.Decl.Type.Params != nil {
+		for _, p := range b.Decl.Type.Params.List {
+			t := sg.TypeInfoOf(p.Type, b.From)
 			if t == nil {
 				continue
 			}
@@ -1325,7 +1295,7 @@ func (sg *signFinder) envOf(b *bodyRef) map[string]*typeInfo {
 			}
 		}
 	}
-	set := func(id *ast.Ident, t *typeInfo) bool {
+	set := func(id *ast.Ident, t *TypeInfo) bool {
 		if id == nil || t == nil || env[id.Name] == t {
 			return false
 		}
@@ -1334,33 +1304,33 @@ func (sg *signFinder) envOf(b *bodyRef) map[string]*typeInfo {
 	}
 	for pass := 0; pass < 5; pass++ {
 		changed := false
-		ast.Inspect(b.decl.Body, func(n ast.Node) bool {
+		ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.AssignStmt:
 				if len(x.Lhs) == len(x.Rhs) {
 					for i, lhs := range x.Lhs {
 						if id, ok := lhs.(*ast.Ident); ok {
-							if set(id, sg.inferType(x.Rhs[i], env, b.from)) {
+							if set(id, sg.InferType(x.Rhs[i], env, b.From)) {
 								changed = true
 							}
 						}
 					}
 				} else if len(x.Rhs) == 1 && len(x.Lhs) > 0 {
 					if id, ok := x.Lhs[0].(*ast.Ident); ok {
-						if set(id, sg.inferType(x.Rhs[0], env, b.from)) {
+						if set(id, sg.InferType(x.Rhs[0], env, b.From)) {
 							changed = true
 						}
 					}
 				}
 			case *ast.ValueSpec:
 				for i, name := range x.Names {
-					var t *typeInfo
+					var t *TypeInfo
 					if x.Type != nil {
-						t = sg.typeInfoOf(x.Type, b.from)
+						t = sg.TypeInfoOf(x.Type, b.From)
 					} else if len(x.Values) == len(x.Names) {
-						t = sg.inferType(x.Values[i], env, b.from)
+						t = sg.InferType(x.Values[i], env, b.From)
 					} else if len(x.Values) == 1 && len(x.Names) > 1 && i == 0 {
-						t = sg.inferType(x.Values[0], env, b.from)
+						t = sg.InferType(x.Values[0], env, b.From)
 					}
 					if set(name, t) {
 						changed = true
@@ -1376,28 +1346,28 @@ func (sg *signFinder) envOf(b *bodyRef) map[string]*typeInfo {
 	return env
 }
 
-func (sg *signFinder) isNextMethod(md *methodInfo) bool {
-	if md == nil || md.name != "Next" || md.decl.Body == nil {
+func (sg *Facts) IsNextMethod(md *MethodInfo) bool {
+	if md == nil || md.Name != "Next" || md.Decl.Body == nil {
 		return false
 	}
-	if countFields(md.decl.Type.Params) != 0 || countFields(md.decl.Type.Results) != 1 {
+	if CountFields(md.Decl.Type.Params) != 0 || CountFields(md.Decl.Type.Results) != 1 {
 		return false
 	}
-	if md.decl.Type.Results == nil || len(md.decl.Type.Results.List) == 0 {
+	if md.Decl.Type.Results == nil || len(md.Decl.Type.Results.List) == 0 {
 		return false
 	}
-	return sg.s.typeText(md.decl.Type.Results.List[0].Type, md.from) == "bool"
+	return sg.S.TypeText(md.Decl.Type.Results.List[0].Type, md.From) == "bool"
 }
 
-func (sg *signFinder) isValueMethod(md *methodInfo) bool {
-	if md == nil || md.decl.Body == nil || md.recv == "" {
+func (sg *Facts) IsValueMethod(md *MethodInfo) bool {
+	if md == nil || md.Decl.Body == nil || md.Recv == "" {
 		return false
 	}
-	if countFields(md.decl.Type.Params) != 0 || countFields(md.decl.Type.Results) != 1 {
+	if CountFields(md.Decl.Type.Params) != 0 || CountFields(md.Decl.Type.Results) != 1 {
 		return false
 	}
 	found := false
-	ast.Inspect(md.decl.Body, func(n ast.Node) bool {
+	ast.Inspect(md.Decl.Body, func(n ast.Node) bool {
 		ret, ok := n.(*ast.ReturnStmt)
 		if !ok {
 			return true
@@ -1405,7 +1375,7 @@ func (sg *signFinder) isValueMethod(md *methodInfo) bool {
 		for _, res := range ret.Results {
 			ast.Inspect(res, func(x ast.Node) bool {
 				if sel, ok := x.(*ast.SelectorExpr); ok {
-					if id, ok := sel.X.(*ast.Ident); ok && id.Name == md.recv {
+					if id, ok := sel.X.(*ast.Ident); ok && id.Name == md.Recv {
 						found = true
 						return false
 					}
@@ -1418,25 +1388,25 @@ func (sg *signFinder) isValueMethod(md *methodInfo) bool {
 	return found
 }
 
-func (sg *signFinder) valueMethods(t *typeInfo) map[string]bool {
+func (sg *Facts) ValueMethods(t *TypeInfo) map[string]bool {
 	out := map[string]bool{}
-	for i := range sg.methods[t] {
-		md := &sg.methods[t][i]
-		if md.name != "Next" && sg.isValueMethod(md) {
-			out[md.name] = true
+	for i := range sg.Methods[t] {
+		md := &sg.Methods[t][i]
+		if md.Name != "Next" && sg.IsValueMethod(md) {
+			out[md.Name] = true
 		}
 	}
 	return out
 }
 
-func (sg *signFinder) isIterSeqType(e ast.Expr, from *source) bool {
-	e = unwrapParen(e)
+func (sg *Facts) IsIterSeqType(e ast.Expr, from *Source) bool {
+	e = UnwrapParen(e)
 	for {
 		switch t := e.(type) {
 		case *ast.IndexExpr:
-			e = unwrapParen(t.X)
+			e = UnwrapParen(t.X)
 		case *ast.IndexListExpr:
-			e = unwrapParen(t.X)
+			e = UnwrapParen(t.X)
 		default:
 			goto done
 		}
@@ -1450,27 +1420,27 @@ done:
 	if !ok {
 		return false
 	}
-	p, ok := from.imports[id.Name]
+	p, ok := from.Imports[id.Name]
 	return ok && p == "iter"
 }
 
-func (sg *signFinder) methodReturnsIterSeq(md *methodInfo) bool {
-	if md == nil || md.decl.Type.Results == nil {
+func (sg *Facts) MethodReturnsIterSeq(md *MethodInfo) bool {
+	if md == nil || md.Decl.Type.Results == nil {
 		return false
 	}
-	for _, r := range md.decl.Type.Results.List {
-		if sg.isIterSeqType(r.Type, md.from) {
+	for _, r := range md.Decl.Type.Results.List {
+		if sg.IsIterSeqType(r.Type, md.From) {
 			return true
 		}
 	}
 	return false
 }
 
-func (sg *signFinder) nextCall(e ast.Expr) *ast.CallExpr {
+func (sg *Facts) NextCall(e ast.Expr) *ast.CallExpr {
 	if e == nil {
 		return nil
 	}
-	c, ok := unwrapParen(e).(*ast.CallExpr)
+	c, ok := UnwrapParen(e).(*ast.CallExpr)
 	if !ok {
 		return nil
 	}
@@ -1481,74 +1451,74 @@ func (sg *signFinder) nextCall(e ast.Expr) *ast.CallExpr {
 	return c
 }
 
-func (sg *signFinder) nextCallStmt(st ast.Stmt) *ast.CallExpr {
+func (sg *Facts) NextCallStmt(st ast.Stmt) *ast.CallExpr {
 	e, ok := st.(*ast.ExprStmt)
 	if !ok {
 		return nil
 	}
-	return sg.nextCall(e.X)
+	return sg.NextCall(e.X)
 }
 
-func (sg *signFinder) allTypes() []*typeInfo {
-	out := make([]*typeInfo, 0, len(sg.s.types))
-	for _, t := range sg.s.types {
+func (sg *Facts) AllTypes() []*TypeInfo {
+	out := make([]*TypeInfo, 0, len(sg.S.Types))
+	for _, t := range sg.S.Types {
 		out = append(out, t)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
-func (sg *signFinder) iterators() {
-	found := map[*typeInfo]*methodInfo{}
-	for _, t := range sg.allTypes() {
-		if isInterface(t) {
+func (sg *Facts) iterators() {
+	found := map[*TypeInfo]*MethodInfo{}
+	for _, t := range sg.AllTypes() {
+		if IsInterface(t) {
 			continue
 		}
-		for i := range sg.methods[t] {
-			md := &sg.methods[t][i]
-			if sg.methodReturnsIterSeq(md) {
+		for i := range sg.Methods[t] {
+			md := &sg.Methods[t][i]
+			if sg.MethodReturnsIterSeq(md) {
 				if _, ok := found[t]; !ok {
 					found[t] = md
 				}
 			}
 		}
 	}
-	candidates := map[*typeInfo]*methodInfo{}
-	values := map[*typeInfo]map[string]bool{}
-	for _, t := range sg.allTypes() {
-		if isInterface(t) {
+	candidates := map[*TypeInfo]*MethodInfo{}
+	values := map[*TypeInfo]map[string]bool{}
+	for _, t := range sg.AllTypes() {
+		if IsInterface(t) {
 			continue
 		}
-		md := sg.methodByName(t, "Next")
-		if !sg.isNextMethod(md) {
+		md := sg.MethodByName(t, "Next")
+		if !sg.IsNextMethod(md) {
 			continue
 		}
-		vals := sg.valueMethods(t)
+		vals := sg.ValueMethods(t)
 		if len(vals) == 0 {
 			continue
 		}
 		candidates[t] = md
 		values[t] = vals
 	}
-	for _, b := range sg.bodies {
-		if b.decl.Body == nil || len(candidates) == 0 {
+	for _, b := range sg.Bodies {
+		if b.Decl.Body == nil || len(candidates) == 0 {
 			continue
 		}
-		env := sg.envOf(b)
-		ast.Inspect(b.decl.Body, func(n ast.Node) bool {
+		env := sg.EnvOf(b)
+		ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
 			fs, ok := n.(*ast.ForStmt)
 			if !ok {
 				return true
 			}
-			call := sg.nextCall(fs.Cond)
+			call := sg.NextCall(fs.Cond)
 			if call == nil {
-				call = sg.nextCallStmt(fs.Post)
+				call = sg.NextCallStmt(fs.Post)
 			}
 			if call == nil {
 				return true
 			}
 			sel := call.Fun.(*ast.SelectorExpr)
-			t := sg.inferType(sel.X, env, b.from)
+			t := sg.InferType(sel.X, env, b.From)
 			if t == nil {
 				return true
 			}
@@ -1556,7 +1526,7 @@ func (sg *signFinder) iterators() {
 			if !ok {
 				return true
 			}
-			key := sg.exprText(sel.X)
+			key := sg.ExprText(sel.X)
 			used := false
 			ast.Inspect(fs.Body, func(x ast.Node) bool {
 				c, ok := x.(*ast.CallExpr)
@@ -1564,7 +1534,7 @@ func (sg *signFinder) iterators() {
 					return true
 				}
 				s, ok := c.Fun.(*ast.SelectorExpr)
-				if !ok || !values[t][s.Sel.Name] || sg.exprText(s.X) != key {
+				if !ok || !values[t][s.Sel.Name] || sg.ExprText(s.X) != key {
 					return true
 				}
 				used = true
@@ -1579,76 +1549,76 @@ func (sg *signFinder) iterators() {
 		})
 	}
 	for t, md := range found {
-		addGroup(t.name, "iterator", t.name, md.from.rel, md.line, []string{t.name})
+		AddGroup(t.Name, "iterator", t.Name, md.From.Rel, md.Line, []string{t.Name})
 	}
 }
 
-func (sg *signFinder) resolveFuncValue(e ast.Expr, from *source) string {
-	e = unwrapParen(e)
+func (sg *Facts) ResolveFuncValue(e ast.Expr, from *Source) string {
+	e = UnwrapParen(e)
 	switch t := e.(type) {
 	case *ast.Ident:
-		if fn := sg.funcsByDir[from.dir+"\x00"+t.Name]; fn != nil {
-			return fn.name
+		if fn := sg.FuncsByDir[from.Dir+"\x00"+t.Name]; fn != nil {
+			return fn.Name
 		}
 	case *ast.SelectorExpr:
 		id, ok := t.X.(*ast.Ident)
 		if !ok {
 			return ""
 		}
-		p, ok := from.imports[id.Name]
+		p, ok := from.Imports[id.Name]
 		if !ok {
 			return ""
 		}
-		dir, local := sg.s.localDir(p)
+		dir, local := sg.S.LocalDir(p)
 		if !local {
 			return ""
 		}
-		if fn := sg.funcsByDir[dir+"\x00"+t.Sel.Name]; fn != nil {
-			return fn.name
+		if fn := sg.FuncsByDir[dir+"\x00"+t.Sel.Name]; fn != nil {
+			return fn.Name
 		}
 	}
 	return ""
 }
 
 type tableInfo struct {
-	name  string
-	vi    *varInfo
-	parts []string
+	Name  string
+	Vi    *VarInfo
+	Parts []string
 }
 
-func (sg *signFinder) resolveTable(e ast.Expr, from *source, tables map[string]*tableInfo) *tableInfo {
-	e = unwrapParen(e)
+func (sg *Facts) ResolveTable(e ast.Expr, from *Source, tables map[string]*tableInfo) *tableInfo {
+	e = UnwrapParen(e)
 	switch t := e.(type) {
 	case *ast.Ident:
-		vi := sg.lookupVar(from, t.Name)
+		vi := sg.LookupVar(from, t.Name)
 		if vi == nil {
 			return nil
 		}
-		return tables[vi.from.module+"."+vi.name]
+		return tables[vi.From.Module+"."+vi.Name]
 	case *ast.SelectorExpr:
 		id, ok := t.X.(*ast.Ident)
 		if !ok {
 			return nil
 		}
-		p, ok := from.imports[id.Name]
+		p, ok := from.Imports[id.Name]
 		if !ok {
 			return nil
 		}
-		dir, local := sg.s.localDir(p)
+		dir, local := sg.S.LocalDir(p)
 		if !local {
 			return nil
 		}
-		vi := sg.vars[dir+"\x00"+t.Sel.Name]
+		vi := sg.Vars[dir+"\x00"+t.Sel.Name]
 		if vi == nil {
 			return nil
 		}
-		return tables[vi.from.module+"."+vi.name]
+		return tables[vi.From.Module+"."+vi.Name]
 	}
 	return nil
 }
 
-func isConstantKey(e ast.Expr) bool {
-	e = unwrapParen(e)
+func IsConstantKey(e ast.Expr) bool {
+	e = UnwrapParen(e)
 	if _, ok := e.(*ast.BasicLit); ok {
 		return true
 	}
@@ -1658,22 +1628,22 @@ func isConstantKey(e ast.Expr) bool {
 	return false
 }
 
-func (sg *signFinder) strategies() {
+func (sg *Facts) strategies() {
 	tables := map[string]*tableInfo{}
-	for _, vi := range sg.varList {
-		cl, ok := unwrapParen(vi.value).(*ast.CompositeLit)
+	for _, vi := range sg.VarList {
+		cl, ok := UnwrapParen(vi.Value).(*ast.CompositeLit)
 		if !ok {
 			continue
 		}
 		typ := cl.Type
 		if typ == nil {
-			typ = vi.typ
+			typ = vi.Typ
 		}
 		if typ == nil {
 			continue
 		}
 		var values []ast.Expr
-		switch unwrapParen(typ).(type) {
+		switch UnwrapParen(typ).(type) {
 		case *ast.MapType:
 			for _, elt := range cl.Elts {
 				kv, ok := elt.(*ast.KeyValueExpr)
@@ -1694,10 +1664,10 @@ func (sg *signFinder) strategies() {
 		valid := true
 		var parts []string
 		for _, one := range values {
-			if _, ok := unwrapParen(one).(*ast.FuncLit); ok {
+			if _, ok := UnwrapParen(one).(*ast.FuncLit); ok {
 				continue
 			}
-			name := sg.resolveFuncValue(one, vi.from)
+			name := sg.ResolveFuncValue(one, vi.From)
 			if name == "" {
 				valid = false
 				break
@@ -1707,31 +1677,31 @@ func (sg *signFinder) strategies() {
 		if !valid {
 			continue
 		}
-		parts = uniqueSorted(parts)
+		parts = UniqueSorted(parts)
 		if len(parts) < 3 {
 			continue
 		}
-		tables[vi.from.module+"."+vi.name] = &tableInfo{name: vi.from.module + "." + vi.name, vi: vi, parts: parts}
+		tables[vi.From.Module+"."+vi.Name] = &tableInfo{Name: vi.From.Module + "." + vi.Name, Vi: vi, Parts: parts}
 	}
 	type site struct {
-		from *source
-		line int
+		From *Source
+		Line int
 	}
 	first := map[*tableInfo]*site{}
-	record := func(t *tableInfo, from *source, line int) {
+	record := func(t *tableInfo, from *Source, line int) {
 		if t == nil {
 			return
 		}
 		if _, ok := first[t]; !ok {
-			first[t] = &site{from: from, line: line}
+			first[t] = &site{From: from, Line: line}
 		}
 	}
-	for _, b := range sg.bodies {
-		if b.decl.Body == nil {
+	for _, b := range sg.Bodies {
+		if b.Decl.Body == nil {
 			continue
 		}
 		aliases := map[string]*tableInfo{}
-		ast.Inspect(b.decl.Body, func(n ast.Node) bool {
+		ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.AssignStmt:
 				if len(x.Lhs) == len(x.Rhs) {
@@ -1741,8 +1711,8 @@ func (sg *signFinder) strategies() {
 							continue
 						}
 						var t *tableInfo
-						if idx, ok := unwrapParen(x.Rhs[i]).(*ast.IndexExpr); ok && !isConstantKey(idx.Index) {
-							t = sg.resolveTable(idx.X, b.from, tables)
+						if idx, ok := UnwrapParen(x.Rhs[i]).(*ast.IndexExpr); ok && !IsConstantKey(idx.Index) {
+							t = sg.ResolveTable(idx.X, b.From, tables)
 						}
 						if t != nil {
 							aliases[id.Name] = t
@@ -1753,8 +1723,8 @@ func (sg *signFinder) strategies() {
 				} else if len(x.Rhs) == 1 && len(x.Lhs) > 0 {
 					if id, ok := x.Lhs[0].(*ast.Ident); ok {
 						var t *tableInfo
-						if idx, ok := unwrapParen(x.Rhs[0]).(*ast.IndexExpr); ok && !isConstantKey(idx.Index) {
-							t = sg.resolveTable(idx.X, b.from, tables)
+						if idx, ok := UnwrapParen(x.Rhs[0]).(*ast.IndexExpr); ok && !IsConstantKey(idx.Index) {
+							t = sg.ResolveTable(idx.X, b.From, tables)
 						}
 						if t != nil {
 							aliases[id.Name] = t
@@ -1767,12 +1737,12 @@ func (sg *signFinder) strategies() {
 				for i, name := range x.Names {
 					var t *tableInfo
 					if len(x.Values) == len(x.Names) {
-						if idx, ok := unwrapParen(x.Values[i]).(*ast.IndexExpr); ok && !isConstantKey(idx.Index) {
-							t = sg.resolveTable(idx.X, b.from, tables)
+						if idx, ok := UnwrapParen(x.Values[i]).(*ast.IndexExpr); ok && !IsConstantKey(idx.Index) {
+							t = sg.ResolveTable(idx.X, b.From, tables)
 						}
 					} else if len(x.Values) == 1 && len(x.Names) > 1 && i == 0 {
-						if idx, ok := unwrapParen(x.Values[0]).(*ast.IndexExpr); ok && !isConstantKey(idx.Index) {
-							t = sg.resolveTable(idx.X, b.from, tables)
+						if idx, ok := UnwrapParen(x.Values[0]).(*ast.IndexExpr); ok && !IsConstantKey(idx.Index) {
+							t = sg.ResolveTable(idx.X, b.From, tables)
 						}
 					}
 					if t != nil {
@@ -1782,59 +1752,59 @@ func (sg *signFinder) strategies() {
 					}
 				}
 			case *ast.CallExpr:
-				if idx, ok := unwrapParen(x.Fun).(*ast.IndexExpr); ok {
-					if !isConstantKey(idx.Index) {
-						record(sg.resolveTable(idx.X, b.from, tables), b.from, sg.s.line(x.Pos()))
+				if idx, ok := UnwrapParen(x.Fun).(*ast.IndexExpr); ok {
+					if !IsConstantKey(idx.Index) {
+						record(sg.ResolveTable(idx.X, b.From, tables), b.From, sg.S.Line(x.Pos()))
 					}
-				} else if id, ok := unwrapParen(x.Fun).(*ast.Ident); ok {
-					record(aliases[id.Name], b.from, sg.s.line(x.Pos()))
+				} else if id, ok := UnwrapParen(x.Fun).(*ast.Ident); ok {
+					record(aliases[id.Name], b.From, sg.S.Line(x.Pos()))
 				}
 			}
 			return true
 		})
 	}
 	for t, at := range first {
-		rec := sg.s.records[at.from.module]
+		rec := sg.S.Records[at.From.Module]
 		if rec == nil {
 			continue
 		}
-		addGroup(rec.Name, "strategy", t.name, at.from.rel, at.line, t.parts)
+		AddGroup(rec.Name, "strategy", t.Name, at.From.Rel, at.Line, t.Parts)
 	}
 }
 
-func (sg *signFinder) calleeName(call *ast.CallExpr, from *source, env map[string]*typeInfo) string {
-	switch f := unwrapParen(call.Fun).(type) {
+func (sg *Facts) CalleeName(call *ast.CallExpr, from *Source, env map[string]*TypeInfo) string {
+	switch f := UnwrapParen(call.Fun).(type) {
 	case *ast.Ident:
-		if fn := sg.funcsByDir[from.dir+"\x00"+f.Name]; fn != nil {
-			return fn.name
+		if fn := sg.FuncsByDir[from.Dir+"\x00"+f.Name]; fn != nil {
+			return fn.Name
 		}
 	case *ast.SelectorExpr:
 		if id, ok := f.X.(*ast.Ident); ok {
 			if _, local := env[id.Name]; local {
 				if base := env[id.Name]; base != nil {
-					if md := sg.methodByName(base, f.Sel.Name); md != nil {
-						return sg.methodFullName(md)
+					if md := sg.MethodByName(base, f.Sel.Name); md != nil {
+						return sg.MethodFullName(md)
 					}
 				}
-			} else if p, ok := from.imports[id.Name]; ok {
-				if dir, local := sg.s.localDir(p); local {
-					if fn := sg.funcsByDir[dir+"\x00"+f.Sel.Name]; fn != nil {
-						return fn.name
+			} else if p, ok := from.Imports[id.Name]; ok {
+				if dir, local := sg.S.LocalDir(p); local {
+					if fn := sg.FuncsByDir[dir+"\x00"+f.Sel.Name]; fn != nil {
+						return fn.Name
 					}
 				}
 				return ""
 			}
 		}
-		if base := sg.inferType(f.X, env, from); base != nil {
-			if md := sg.methodByName(base, f.Sel.Name); md != nil {
-				return sg.methodFullName(md)
+		if base := sg.InferType(f.X, env, from); base != nil {
+			if md := sg.MethodByName(base, f.Sel.Name); md != nil {
+				return sg.MethodFullName(md)
 			}
 		}
 	}
 	return ""
 }
 
-func (sg *signFinder) endsFlow(list []ast.Stmt) bool {
+func (sg *Facts) EndsFlow(list []ast.Stmt) bool {
 	if len(list) == 0 {
 		return false
 	}
@@ -1843,35 +1813,35 @@ func (sg *signFinder) endsFlow(list []ast.Stmt) bool {
 	case *ast.ReturnStmt, *ast.BranchStmt:
 		return true
 	}
-	return sg.isRaise(last)
+	return sg.IsRaise(last)
 }
 
-func (sg *signFinder) pipes() {
-	for _, b := range sg.bodies {
-		if b.decl.Body == nil {
+func (sg *Facts) pipes() {
+	for _, b := range sg.Bodies {
+		if b.Decl.Body == nil {
 			continue
 		}
-		env := sg.envOf(b)
+		env := sg.EnvOf(b)
 		kept := map[string][]string{}
 		var through func(ast.Expr, string) []string
 		through = func(e ast.Expr, name string) []string {
-			call, ok := unwrapParen(e).(*ast.CallExpr)
+			call, ok := UnwrapParen(e).(*ast.CallExpr)
 			if !ok {
 				return nil
 			}
 			var inner []string
 			hasName := false
 			for _, arg := range call.Args {
-				if id, ok := unwrapParen(arg).(*ast.Ident); ok && id.Name == name {
+				if id, ok := UnwrapParen(arg).(*ast.Ident); ok && id.Name == name {
 					hasName = true
 				}
-				if c, ok := unwrapParen(arg).(*ast.CallExpr); ok && len(inner) == 0 {
+				if c, ok := UnwrapParen(arg).(*ast.CallExpr); ok && len(inner) == 0 {
 					if ch := through(c, name); len(ch) > 0 {
 						inner = ch
 					}
 				}
 			}
-			callee := sg.calleeName(call, b.from, env)
+			callee := sg.CalleeName(call, b.From, env)
 			if callee == "" {
 				return nil
 			}
@@ -1885,7 +1855,7 @@ func (sg *signFinder) pipes() {
 			for _, step := range stmts {
 				switch x := step.(type) {
 				case *ast.IfStmt:
-					if x.Else == nil && !sg.endsFlow(x.Body.List) {
+					if x.Else == nil && !sg.EndsFlow(x.Body.List) {
 						read(x.Body.List)
 					}
 				case *ast.AssignStmt:
@@ -1905,43 +1875,43 @@ func (sg *signFinder) pipes() {
 				}
 			}
 		}
-		read(b.decl.Body.List)
+		read(b.Decl.Body.List)
 		for _, steps := range kept {
-			if len(uniqueSorted(steps)) < 2 {
+			if len(UniqueSorted(steps)) < 2 {
 				continue
 			}
-			all := uniqueSorted(steps)
+			all := UniqueSorted(steps)
 			var parts []string
 			for _, one := range all {
-				if one != b.fullName {
+				if one != b.FullName {
 					parts = append(parts, one)
 				}
 			}
 			if len(parts) < 3 {
 				continue
 			}
-			addGroup(sg.bodyRecordName(b), "pipes_and_filters", b.fullName, b.from.rel, b.line, parts)
+			AddGroup(sg.BodyRecordName(b), "pipes_and_filters", b.FullName, b.From.Rel, b.Line, parts)
 		}
 	}
 	sg.channelPipes()
 }
 
-func (sg *signFinder) isStage(b *bodyRef) bool {
-	if b.decl.Body == nil {
+func (sg *Facts) IsStage(b *BodyRef) bool {
+	if b.Decl.Body == nil {
 		return false
 	}
-	if countFields(b.decl.Type.Params) != 1 || countFields(b.decl.Type.Results) != 1 {
+	if CountFields(b.Decl.Type.Params) != 1 || CountFields(b.Decl.Type.Results) != 1 {
 		return false
 	}
-	p, ok := unwrapParen(b.decl.Type.Params.List[0].Type).(*ast.ChanType)
+	p, ok := UnwrapParen(b.Decl.Type.Params.List[0].Type).(*ast.ChanType)
 	if !ok {
 		return false
 	}
-	r, ok := unwrapParen(b.decl.Type.Results.List[0].Type).(*ast.ChanType)
+	r, ok := UnwrapParen(b.Decl.Type.Results.List[0].Type).(*ast.ChanType)
 	if !ok {
 		return false
 	}
-	return sg.s.typeText(p.Value, b.from) == sg.s.typeText(r.Value, b.from)
+	return sg.S.TypeText(p.Value, b.From) == sg.S.TypeText(r.Value, b.From)
 }
 
 func cloneChains(in map[string][]string) map[string][]string {
@@ -1961,12 +1931,12 @@ func contains(one []string, name string) bool {
 	return false
 }
 
-func (sg *signFinder) channelChain(b *bodyRef, stages map[string]bool, strict bool) []string {
-	typeEnv := sg.envOf(b)
+func (sg *Facts) ChannelChain(b *BodyRef, stages map[string]bool, strict bool) []string {
+	typeEnv := sg.EnvOf(b)
 	chEnv := map[string][]string{}
-	if b.decl.Type.Params != nil {
-		for _, p := range b.decl.Type.Params.List {
-			if _, ok := unwrapParen(p.Type).(*ast.ChanType); !ok {
+	if b.Decl.Type.Params != nil {
+		for _, p := range b.Decl.Type.Params.List {
+			if _, ok := UnwrapParen(p.Type).(*ast.ChanType); !ok {
 				continue
 			}
 			for _, n := range p.Names {
@@ -1976,20 +1946,20 @@ func (sg *signFinder) channelChain(b *bodyRef, stages map[string]bool, strict bo
 	}
 	best := []string{}
 	consider := func(chain []string) {
-		if len(uniqueSorted(chain)) > len(uniqueSorted(best)) {
+		if len(UniqueSorted(chain)) > len(UniqueSorted(best)) {
 			best = append([]string{}, chain...)
 		}
 	}
 	var chainFrom func(ast.Expr, map[string][]string) ([]string, bool)
 	chainFrom = func(e ast.Expr, env map[string][]string) ([]string, bool) {
-		e = unwrapParen(e)
+		e = UnwrapParen(e)
 		switch x := e.(type) {
 		case *ast.Ident:
 			if c, ok := env[x.Name]; ok {
 				return append([]string{}, c...), true
 			}
 		case *ast.CallExpr:
-			callee := sg.calleeName(x, b.from, typeEnv)
+			callee := sg.CalleeName(x, b.From, typeEnv)
 			if callee == "" || !stages[callee] {
 				return nil, false
 			}
@@ -2026,7 +1996,7 @@ func (sg *signFinder) channelChain(b *bodyRef, stages map[string]bool, strict bo
 						if c, ok := chainFrom(x.Rhs[i], env); ok {
 							env[id.Name] = c
 							consider(c)
-						} else if rid, ok := unwrapParen(x.Rhs[i]).(*ast.Ident); ok {
+						} else if rid, ok := UnwrapParen(x.Rhs[i]).(*ast.Ident); ok {
 							if c, ok := env[rid.Name]; ok {
 								env[id.Name] = append([]string{}, c...)
 								consider(c)
@@ -2073,7 +2043,7 @@ func (sg *signFinder) channelChain(b *bodyRef, stages map[string]bool, strict bo
 								delete(env, n.Name)
 							}
 						} else if vs.Type != nil {
-							if _, ok := unwrapParen(vs.Type).(*ast.ChanType); ok {
+							if _, ok := UnwrapParen(vs.Type).(*ast.ChanType); ok {
 								env[n.Name] = nil
 							}
 						}
@@ -2150,17 +2120,17 @@ func (sg *signFinder) channelChain(b *bodyRef, stages map[string]bool, strict bo
 			}
 		}
 	}
-	walk(b.decl.Body.List, chEnv)
+	walk(b.Decl.Body.List, chEnv)
 	return best
 }
 
-func (sg *signFinder) channelPipes() {
+func (sg *Facts) channelPipes() {
 	stages := map[string]bool{}
-	stageBodies := map[string]*bodyRef{}
-	for _, b := range sg.bodies {
-		if sg.isStage(b) {
-			stages[b.fullName] = true
-			stageBodies[b.fullName] = b
+	stageBodies := map[string]*BodyRef{}
+	for _, b := range sg.Bodies {
+		if sg.IsStage(b) {
+			stages[b.FullName] = true
+			stageBodies[b.FullName] = b
 		}
 	}
 	if len(stages) < 3 {
@@ -2178,7 +2148,7 @@ func (sg *signFinder) channelPipes() {
 		}
 		visiting[name] = true
 		b := stageBodies[name]
-		body := sg.channelChain(b, stages, true)
+		body := sg.ChannelChain(b, stages, true)
 		chain := append([]string{name}, body...)
 		if len(body) > 0 {
 			last := body[len(body)-1]
@@ -2190,46 +2160,46 @@ func (sg *signFinder) channelPipes() {
 			}
 		}
 		visiting[name] = false
-		chain = dedupe(chain)
+		chain = Dedupe(chain)
 		memo[name] = chain
 		return chain
 	}
 	for name, b := range stageBodies {
-		chain := dedupe(stageChain(name))
+		chain := Dedupe(stageChain(name))
 		if len(chain) < 3 {
 			continue
 		}
-		addGroup(sg.bodyRecordName(b), "pipes_and_filters", name, b.from.rel, b.line, chain)
+		AddGroup(sg.BodyRecordName(b), "pipes_and_filters", name, b.From.Rel, b.Line, chain)
 	}
-	for _, b := range sg.bodies {
-		if _, ok := stageBodies[b.fullName]; ok {
+	for _, b := range sg.Bodies {
+		if _, ok := stageBodies[b.FullName]; ok {
 			continue
 		}
-		chain := dedupe(sg.channelChain(b, stages, false))
+		chain := Dedupe(sg.ChannelChain(b, stages, false))
 		if len(chain) < 3 {
 			continue
 		}
-		addGroup(sg.bodyRecordName(b), "pipes_and_filters", b.fullName, b.from.rel, b.line, chain)
+		AddGroup(sg.BodyRecordName(b), "pipes_and_filters", b.FullName, b.From.Rel, b.Line, chain)
 	}
 }
 
-func (sg *signFinder) isStruct(t *typeInfo) bool {
+func (sg *Facts) IsStruct(t *TypeInfo) bool {
 	if t == nil {
 		return false
 	}
-	_, ok := t.spec.Type.(*ast.StructType)
+	_, ok := t.Spec.Type.(*ast.StructType)
 	return ok
 }
 
-func (sg *signFinder) visitors() {
-	found := map[*typeInfo]bool{}
-	for _, b := range sg.bodies {
-		if b.decl.Body == nil || b.recvType == nil || b.recvName == "" || !sg.isStruct(b.recvType) {
+func (sg *Facts) visitors() {
+	found := map[*TypeInfo]bool{}
+	for _, b := range sg.Bodies {
+		if b.Decl.Body == nil || b.RecvType == nil || b.RecvName == "" || !sg.IsStruct(b.RecvType) {
 			continue
 		}
 		params := map[string]bool{}
-		if b.decl.Type.Params != nil {
-			for _, p := range b.decl.Type.Params.List {
+		if b.Decl.Type.Params != nil {
+			for _, p := range b.Decl.Type.Params.List {
 				for _, n := range p.Names {
 					params[n.Name] = true
 				}
@@ -2238,7 +2208,7 @@ func (sg *signFinder) visitors() {
 		if len(params) == 0 {
 			continue
 		}
-		ast.Inspect(b.decl.Body, func(n ast.Node) bool {
+		ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok || len(call.Args) == 0 {
 				return true
@@ -2255,34 +2225,34 @@ func (sg *signFinder) visitors() {
 			if !ok || !params[id.Name] {
 				return true
 			}
-			arg := unwrapParen(call.Args[0])
+			arg := UnwrapParen(call.Args[0])
 			if un, ok := arg.(*ast.UnaryExpr); ok && un.Op == token.AND {
-				arg = unwrapParen(un.X)
+				arg = UnwrapParen(un.X)
 			}
 			self, ok := arg.(*ast.Ident)
-			if !ok || self.Name != b.recvName {
+			if !ok || self.Name != b.RecvName {
 				return true
 			}
-			if !found[b.recvType] {
-				found[b.recvType] = true
-				addGroup(b.recvType.name, "visitor", b.recvType.name, b.from.rel, sg.s.line(call.Pos()), []string{b.recvType.name})
+			if !found[b.RecvType] {
+				found[b.RecvType] = true
+				AddGroup(b.RecvType.Name, "visitor", b.RecvType.Name, b.From.Rel, sg.S.Line(call.Pos()), []string{b.RecvType.Name})
 			}
 			return false
 		})
 	}
 }
 
-func (sg *signFinder) states() {
-	for _, it := range sg.ifaces {
-		var impls []*typeInfo
-		implSet := map[*typeInfo]bool{}
-		for _, t := range sg.structs {
-			r := sg.s.records[t.name]
+func (sg *Facts) states() {
+	for _, it := range sg.Ifaces {
+		var impls []*TypeInfo
+		implSet := map[*TypeInfo]bool{}
+		for _, t := range sg.Structs {
+			r := sg.S.Records[t.Name]
 			if r == nil {
 				continue
 			}
 			for _, one := range r.Impl {
-				if one == it.name {
+				if one == it.Name {
 					impls = append(impls, t)
 					implSet[t] = true
 					break
@@ -2293,14 +2263,14 @@ func (sg *signFinder) states() {
 			continue
 		}
 		type ctxField struct {
-			ctx   *typeInfo
-			field string
+			Ctx   *TypeInfo
+			Field string
 		}
 		var contexts []ctxField
-		for _, c := range sg.structs {
-			for _, f := range sg.fields[c] {
-				if f.direct == it {
-					contexts = append(contexts, ctxField{ctx: c, field: f.name})
+		for _, c := range sg.Structs {
+			for _, f := range sg.Fields[c] {
+				if f.Direct == it {
+					contexts = append(contexts, ctxField{Ctx: c, Field: f.Name})
 				}
 			}
 		}
@@ -2308,37 +2278,37 @@ func (sg *signFinder) states() {
 			continue
 		}
 		for _, cf := range contexts {
-			setters := map[*typeInfo]bool{}
-			assigned := map[*typeInfo]bool{}
-			var firstFrom *source
+			setters := map[*TypeInfo]bool{}
+			assigned := map[*TypeInfo]bool{}
+			var firstFrom *Source
 			firstLine := 0
-			for _, b := range sg.bodies {
-				if b.decl.Body == nil || b.recvType == nil || !implSet[b.recvType] {
+			for _, b := range sg.Bodies {
+				if b.Decl.Body == nil || b.RecvType == nil || !implSet[b.RecvType] {
 					continue
 				}
-				env := sg.envOf(b)
-				ast.Inspect(b.decl.Body, func(n ast.Node) bool {
+				env := sg.EnvOf(b)
+				ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
 					a, ok := n.(*ast.AssignStmt)
 					if !ok || len(a.Lhs) != len(a.Rhs) {
 						return true
 					}
 					for i, lhs := range a.Lhs {
 						sel, ok := lhs.(*ast.SelectorExpr)
-						if !ok || sel.Sel.Name != cf.field {
+						if !ok || sel.Sel.Name != cf.Field {
 							continue
 						}
-						if sg.inferType(sel.X, env, b.from) != cf.ctx {
+						if sg.InferType(sel.X, env, b.From) != cf.Ctx {
 							continue
 						}
-						val := sg.inferType(a.Rhs[i], env, b.from)
+						val := sg.InferType(a.Rhs[i], env, b.From)
 						if val == nil || !implSet[val] {
 							continue
 						}
-						setters[b.recvType] = true
+						setters[b.RecvType] = true
 						assigned[val] = true
 						if firstLine == 0 {
-							firstFrom = b.from
-							firstLine = sg.s.line(a.Pos())
+							firstFrom = b.From
+							firstLine = sg.S.Line(a.Pos())
 						}
 					}
 					return true
@@ -2349,16 +2319,16 @@ func (sg *signFinder) states() {
 			}
 			parts := make([]string, 0, len(impls))
 			for _, t := range impls {
-				parts = append(parts, t.name)
+				parts = append(parts, t.Name)
 			}
-			rec := sg.s.records[cf.ctx.name]
+			rec := sg.S.Records[cf.Ctx.Name]
 			if rec == nil {
-				rec = sg.s.records[it.name]
+				rec = sg.S.Records[it.Name]
 			}
 			if rec == nil {
 				continue
 			}
-			addGroup(rec.Name, "state", it.name, firstFrom.rel, firstLine, parts)
+			AddGroup(rec.Name, "state", it.Name, firstFrom.Rel, firstLine, parts)
 		}
 	}
 }
@@ -2367,12 +2337,12 @@ func (sg *signFinder) states() {
 
 // the kinds a type of a field, a parameter or an answer can be.
 const (
-	kindPlain     = iota // a basic type, an error, a date, an identifier: data, not a thing
-	kindObject           // a struct, here or in a library, or a pointer to one
-	kindInterface        // an interface with methods
-	kindFunc             // a function type, named or plain
-	kindContainer        // a slice, an array, a map, a channel
-	kindUnknown          // the empty interface, or a type the reader does not see
+	KindPlain     = iota // a basic type, an error, a date, an identifier: data, not a thing
+	KindObject           // a struct, here or in a library, or a pointer to one
+	KindInterface        // an interface with methods
+	KindFunc             // a function type, named or plain
+	KindContainer        // a slice, an array, a map, a channel
+	KindUnknown          // the empty interface, or a type the reader does not see
 )
 
 var basicNames = map[string]bool{"string": true, "bool": true, "byte": true, "rune": true, "error": true,
@@ -2385,89 +2355,89 @@ var carrierPaths = map[string]bool{"time": true, "errors": true, "context": true
 	"io/ioutil": true, "os": true, "log": true, "log/slog": true, "bytes": true, "strings": true, "sync": true,
 	"sync/atomic": true, "math/big": true, "regexp": true}
 
-func isCarrierPath(p string) bool {
+func IsCarrierPath(p string) bool {
 	return carrierPaths[p] || strings.HasPrefix(p, "net/") || strings.HasSuffix(p, "/time") || strings.HasSuffix(p, "/errors") ||
 		strings.Contains(p, "/log/") || strings.Contains(p, "/uuid") || strings.HasSuffix(p, "/log") ||
 		strings.HasSuffix(p, "/logger") || strings.Contains(p, "/zap") || strings.Contains(p, "/logrus") ||
 		strings.Contains(p, "/zerolog")
 }
 
-// kindOf says what the type of an expression is: an object, an interface, a function, data or a container.
-func (sg *signFinder) kindOf(e ast.Expr, from *source, depth int) int {
-	e = unwrapParen(e)
+// KindOf says what the type of an expression is: an object, an interface, a function, data or a container.
+func (sg *Facts) KindOf(e ast.Expr, from *Source, depth int) int {
+	e = UnwrapParen(e)
 	if star, ok := e.(*ast.StarExpr); ok {
-		e = unwrapParen(star.X)
+		e = UnwrapParen(star.X)
 	}
 	switch t := e.(type) {
 	case *ast.ArrayType, *ast.MapType, *ast.ChanType, *ast.Ellipsis:
-		return kindContainer
+		return KindContainer
 	case *ast.FuncType:
-		return kindFunc
+		return KindFunc
 	case *ast.InterfaceType:
 		for _, m := range t.Methods.List {
 			if _, ok := m.Type.(*ast.FuncType); ok {
-				return kindInterface
+				return KindInterface
 			}
 		}
-		return kindUnknown // interface{} and any carry anything
+		return KindUnknown // interface{} and any carry anything
 	case *ast.IndexExpr:
-		return sg.kindOf(t.X, from, depth)
+		return sg.KindOf(t.X, from, depth)
 	case *ast.IndexListExpr:
-		return sg.kindOf(t.X, from, depth)
+		return sg.KindOf(t.X, from, depth)
 	case *ast.Ident:
 		if basicNames[t.Name] {
 			if t.Name == "any" {
-				return kindUnknown
+				return KindUnknown
 			}
-			return kindPlain
+			return KindPlain
 		}
 		if depth > 4 {
-			return kindUnknown
+			return KindUnknown
 		}
-		if one := sg.s.typeOf(t.Name, from); one != nil {
-			return sg.kindOfSpec(one, depth+1)
+		if one := sg.S.TypeOf(t.Name, from); one != nil {
+			return sg.KindOfSpec(one, depth+1)
 		}
-		return kindUnknown
+		return KindUnknown
 	case *ast.SelectorExpr:
 		id, ok := t.X.(*ast.Ident)
 		if !ok {
-			return kindUnknown
+			return KindUnknown
 		}
-		p, known := from.imports[id.Name]
+		p, known := from.Imports[id.Name]
 		if !known {
-			return kindUnknown
+			return KindUnknown
 		}
-		if dir, local := sg.s.localDir(p); local {
-			if one := sg.s.types[dir+"\x00"+t.Sel.Name]; one != nil {
-				return sg.kindOfSpec(one, depth+1)
+		if dir, local := sg.S.LocalDir(p); local {
+			if one := sg.S.Types[dir+"\x00"+t.Sel.Name]; one != nil {
+				return sg.KindOfSpec(one, depth+1)
 			}
-			return kindUnknown
+			return KindUnknown
 		}
-		if isCarrierPath(p) {
-			return kindPlain
+		if IsCarrierPath(p) {
+			return KindPlain
 		}
-		return kindObject
+		return KindObject
 	}
-	return kindUnknown
+	return KindUnknown
 }
 
-func (sg *signFinder) kindOfSpec(one *typeInfo, depth int) int {
+func (sg *Facts) KindOfSpec(one *TypeInfo, depth int) int {
 	if depth > 4 {
-		return kindUnknown
+		return KindUnknown
 	}
-	switch t := one.spec.Type.(type) {
+	switch t := one.Spec.Type.(type) {
 	case *ast.StructType:
-		return kindObject
+		return KindObject
 	case *ast.InterfaceType:
-		return sg.kindOf(t, one.from, depth+1)
+		return sg.KindOf(t, one.From, depth+1)
 	case *ast.FuncType:
-		return kindFunc
+		return KindFunc
 	}
-	return sg.kindOf(one.spec.Type, one.from, depth+1)
+	return sg.KindOf(one.Spec.Type, one.From, depth+1)
 }
 
 // paramsOf names the parameters of a function or method.
-func paramsOf(decl *ast.FuncDecl) map[string]bool {
+func ParamsOf(decl *ast.FuncDecl) map[string]bool {
 	out := map[string]bool{}
 	if decl.Type.Params == nil {
 		return out
@@ -2480,41 +2450,41 @@ func paramsOf(decl *ast.FuncDecl) map[string]bool {
 	return out
 }
 
-func (sg *signFinder) isPointerRecv(md *methodInfo) bool {
-	if md.decl.Recv == nil || len(md.decl.Recv.List) == 0 {
+func (sg *Facts) IsPointerRecv(md *MethodInfo) bool {
+	if md.Decl.Recv == nil || len(md.Decl.Recv.List) == 0 {
 		return false
 	}
-	_, ok := unwrapParen(md.decl.Recv.List[0].Type).(*ast.StarExpr)
+	_, ok := UnwrapParen(md.Decl.Recv.List[0].Type).(*ast.StarExpr)
 	return ok
 }
 
-// heldKey names the type of one kept thing: the innermost element behind slices, maps and pointers.
-func (sg *signFinder) heldKey(e ast.Expr, from *source) string {
+// HeldKey names the type of one kept thing: the innermost element behind slices, maps and pointers.
+func (sg *Facts) HeldKey(e ast.Expr, from *Source) string {
 	for {
-		e = unwrapParen(e)
-		if elt, ok := sliceOf(e); ok {
+		e = UnwrapParen(e)
+		if elt, ok := SliceOf(e); ok {
 			e = elt
 			continue
 		}
-		if _, val, ok := mapOf(e); ok {
+		if _, val, ok := MapOf(e); ok {
 			e = val
 			continue
 		}
 		if star, ok := e.(*ast.StarExpr); ok {
-			e = unwrapParen(star.X)
+			e = UnwrapParen(star.X)
 			continue
 		}
 		break
 	}
-	if one := sg.typeInfoOf(e, from); one != nil {
-		return one.name
+	if one := sg.TypeInfoOf(e, from); one != nil {
+		return one.Name
 	}
-	return sg.exprText(e)
+	return sg.ExprText(e)
 }
 
 // mapOf gives the key and value types of a map field.
-func mapOf(e ast.Expr) (key, val ast.Expr, ok bool) {
-	m, ok := unwrapParen(e).(*ast.MapType)
+func MapOf(e ast.Expr) (key, val ast.Expr, ok bool) {
+	m, ok := UnwrapParen(e).(*ast.MapType)
 	if !ok {
 		return nil, nil, false
 	}
@@ -2522,8 +2492,8 @@ func mapOf(e ast.Expr) (key, val ast.Expr, ok bool) {
 }
 
 // sliceOf gives the element type of a slice field.
-func sliceOf(e ast.Expr) (elt ast.Expr, ok bool) {
-	a, is := unwrapParen(e).(*ast.ArrayType)
+func SliceOf(e ast.Expr) (elt ast.Expr, ok bool) {
+	a, is := UnwrapParen(e).(*ast.ArrayType)
 	if !is || a.Len != nil {
 		return nil, false
 	}
@@ -2531,7 +2501,7 @@ func sliceOf(e ast.Expr) (elt ast.Expr, ok bool) {
 }
 
 // funcResults lists the types a function gives back.
-func funcResults(decl *ast.FuncDecl) []ast.Expr {
+func FuncResults(decl *ast.FuncDecl) []ast.Expr {
 	var out []ast.Expr
 	if decl.Type.Results == nil {
 		return out
@@ -2548,17 +2518,17 @@ func funcResults(decl *ast.FuncDecl) []ast.Expr {
 	return out
 }
 
-// belowTypes names the structs of this project that answer an interface.
-func (sg *signFinder) belowTypes(iface *typeInfo) []string {
+// BelowTypes names the structs of this project that answer an interface.
+func (sg *Facts) BelowTypes(iface *TypeInfo) []string {
 	var out []string
-	for _, t := range sg.structs {
-		r := sg.s.records[t.name]
+	for _, t := range sg.Structs {
+		r := sg.S.Records[t.Name]
 		if r == nil {
 			continue
 		}
 		for _, one := range r.Impl {
-			if one == iface.name {
-				out = append(out, t.name)
+			if one == iface.Name {
+				out = append(out, t.Name)
 				break
 			}
 		}
@@ -2568,7 +2538,7 @@ func (sg *signFinder) belowTypes(iface *typeInfo) []string {
 }
 
 // isNilCheck asks whether an expression tests a value against nil.
-func isNilCheck(b *ast.BinaryExpr) (ast.Expr, bool) {
+func IsNilCheck(b *ast.BinaryExpr) (ast.Expr, bool) {
 	if b.Op != token.EQL && b.Op != token.NEQ {
 		return nil, false
 	}
@@ -2581,43 +2551,43 @@ func isNilCheck(b *ast.BinaryExpr) (ast.Expr, bool) {
 	return nil, false
 }
 
-func (sg *signFinder) stateFunctions() {
-	for _, t := range sg.s.types {
-		ft, ok := t.spec.Type.(*ast.FuncType)
+func (sg *Facts) stateFunctions() {
+	for _, t := range sg.S.Types {
+		ft, ok := t.Spec.Type.(*ast.FuncType)
 		if !ok {
 			continue
 		}
-		if countFields(ft.Params) != 1 || countFields(ft.Results) != 1 {
+		if CountFields(ft.Params) != 1 || CountFields(ft.Results) != 1 {
 			continue
 		}
-		ptr, ok := unwrapParen(ft.Params.List[0].Type).(*ast.StarExpr)
+		ptr, ok := UnwrapParen(ft.Params.List[0].Type).(*ast.StarExpr)
 		if !ok {
 			continue
 		}
-		context := sg.typeInfoOf(ptr.X, t.from)
+		context := sg.TypeInfoOf(ptr.X, t.From)
 		if context == nil {
 			continue
 		}
-		res, ok := unwrapParen(ft.Results.List[0].Type).(*ast.Ident)
-		if !ok || res.Name != t.spec.Name.Name {
+		res, ok := UnwrapParen(ft.Results.List[0].Type).(*ast.Ident)
+		if !ok || res.Name != t.Spec.Name.Name {
 			continue
 		}
-		var fns []*bodyRef
-		for _, b := range sg.bodies {
-			if b.decl.Recv != nil || b.from.dir != t.from.dir {
+		var fns []*BodyRef
+		for _, b := range sg.Bodies {
+			if b.Decl.Recv != nil || b.From.Dir != t.From.Dir {
 				continue
 			}
-			if countFields(b.decl.Type.Params) != 1 || countFields(b.decl.Type.Results) != 1 {
+			if CountFields(b.Decl.Type.Params) != 1 || CountFields(b.Decl.Type.Results) != 1 {
 				continue
 			}
-			p, ok := unwrapParen(b.decl.Type.Params.List[0].Type).(*ast.StarExpr)
+			p, ok := UnwrapParen(b.Decl.Type.Params.List[0].Type).(*ast.StarExpr)
 			if !ok {
 				continue
 			}
-			if sg.s.typeText(p.X, b.from) != sg.s.typeText(ptr.X, t.from) {
+			if sg.S.TypeText(p.X, b.From) != sg.S.TypeText(ptr.X, t.From) {
 				continue
 			}
-			if sg.s.typeText(b.decl.Type.Results.List[0].Type, b.from) != sg.s.typeText(ft.Results.List[0].Type, t.from) {
+			if sg.S.TypeText(b.Decl.Type.Results.List[0].Type, b.From) != sg.S.TypeText(ft.Results.List[0].Type, t.From) {
 				continue
 			}
 			fns = append(fns, b)
@@ -2627,45 +2597,22 @@ func (sg *signFinder) stateFunctions() {
 		}
 		parts := make([]string, 0, len(fns))
 		for _, b := range fns {
-			parts = append(parts, b.fullName)
+			parts = append(parts, b.FullName)
 		}
-		addGroup(t.name, "state", t.name, t.from.rel, sg.s.line(t.spec.Pos()), parts)
+		AddGroup(t.Name, "state", t.Name, t.From.Rel, sg.S.Line(t.Spec.Pos()), parts)
 	}
 }
 
-
-// An active record is no domain model and no repository: its parts leave those groups.
-func oneNamePerClass() {
-	rows := map[string]bool{}
-	for _, groups := range groupsByRecord {
-		for _, g := range groups {
-			if g.Kind == "active_record" {
-				for _, part := range g.Parts {
-					rows[part] = true
-				}
-			}
-		}
-	}
-	if len(rows) == 0 {
-		return
-	}
-	for name, groups := range groupsByRecord {
-		kept := groups[:0]
-		for _, g := range groups {
-			if g.Kind == "domain_model" || g.Kind == "repository" {
-				parts := make([]string, 0, len(g.Parts))
-				for _, part := range g.Parts {
-					if !rows[part] {
-						parts = append(parts, part)
-					}
-				}
-				if len(parts) < 3 {
-					continue
-				}
-				g.Parts = parts
-			}
-			kept = append(kept, g)
-		}
-		groupsByRecord[name] = kept
-	}
+// legacy runs the sign methods that still live in this file until they move to their pattern packages.
+func (sg *Facts) legacy() {
+	sg.decorators()
+	sg.middleware()
+	sg.composites()
+	sg.singletons()
+	sg.iterators()
+	sg.strategies()
+	sg.pipes()
+	sg.visitors()
+	sg.states()
+	sg.stateFunctions()
 }

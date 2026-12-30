@@ -1,11 +1,10 @@
-package main
+package adapter
 
 import (
 	"go/ast"
+	"lekalo14/analyzer/golang/reader"
 	"sort"
 )
-
-func init() { goSigns = append(goSigns, findAdapter) }
 
 // Adapter: a type answers a contract of this project and keeps exactly one foreign library
 // object; at least half of the contract methods it writes pass a parameter to the kept object
@@ -13,16 +12,16 @@ func init() { goSigns = append(goSigns, findAdapter) }
 // class is not the adapted object, and a class that also answers the kept object's interface
 // forwards it, it does not adapt it.
 
-func findAdapter(sg *signFinder) {
+func findAdapter(sg *reader.Facts) {
 	type row struct {
-		structType *typeInfo
-		iface      *typeInfo
-		file       string
-		line       int
+		StructType *reader.TypeInfo
+		Iface      *reader.TypeInfo
+		File       string
+		Line       int
 	}
-	rows := map[*typeInfo][]row{} // by contract
-	for _, t := range sg.structs {
-		r := sg.s.records[t.name]
+	rows := map[*reader.TypeInfo][]row{} // by contract
+	for _, t := range sg.Structs {
+		r := sg.S.Records[t.Name]
 		if r == nil {
 			continue
 		}
@@ -31,61 +30,61 @@ func findAdapter(sg *signFinder) {
 			continue
 		}
 		for _, ifaceName := range r.Impl {
-			it := sg.byName[ifaceName]
-			if it == nil || !isInterface(it) || len(sg.ifaceMethods(it)) == 0 {
+			it := sg.ByName[ifaceName]
+			if it == nil || !reader.IsInterface(it) || len(sg.IfaceMethods(it)) == 0 {
 				continue
 			}
 			// the class must not already answer the kept object's interface
-			if keptInfo := sg.typeInfoOf(kept.typ, kept.from); keptInfo != nil && isInterface(keptInfo) {
-				if has(r.Impl, keptInfo.name) {
+			if keptInfo := sg.TypeInfoOf(kept.Typ, kept.From); keptInfo != nil && reader.IsInterface(keptInfo) {
+				if reader.Has(r.Impl, keptInfo.Name) {
 					continue
 				}
 			}
-			contract := sg.ifaceMethods(it)
+			contract := sg.IfaceMethods(it)
 			forwarded := 0
 			total := 0
 			firstFile, firstLine := "", 0
-			for i := range sg.methods[t] {
-				md := &sg.methods[t][i]
-				if md.decl.Body == nil || md.recv == "" || !contract[md.name] {
+			for i := range sg.Methods[t] {
+				md := &sg.Methods[t][i]
+				if md.Decl.Body == nil || md.Recv == "" || !contract[md.Name] {
 					continue
 				}
 				total++
-				if adapterForwards(md, kept.name) {
+				if adapterForwards(md, kept.Name) {
 					forwarded++
 					if firstFile == "" {
-						firstFile, firstLine = md.from.rel, sg.s.line(md.decl.Pos())
+						firstFile, firstLine = md.From.Rel, sg.S.Line(md.Decl.Pos())
 					}
 				}
 			}
 			if total == 0 || 2*forwarded < total {
 				continue
 			}
-			rows[it] = append(rows[it], row{structType: t, iface: it, file: firstFile, line: firstLine})
+			rows[it] = append(rows[it], row{StructType: t, Iface: it, File: firstFile, Line: firstLine})
 		}
 	}
 	for it, list := range rows {
-		sort.Slice(list, func(i, j int) bool { return list[i].structType.name < list[j].structType.name })
+		sort.Slice(list, func(i, j int) bool { return list[i].StructType.Name < list[j].StructType.Name })
 		parts := make([]string, 0, len(list))
 		for _, one := range list {
-			parts = append(parts, one.structType.name)
+			parts = append(parts, one.StructType.Name)
 		}
 		first := list[0]
-		addGroup(first.structType.name, "adapter", it.name, first.file, first.line, parts)
+		reader.AddGroup(first.StructType.Name, "adapter", it.Name, first.File, first.Line, parts)
 	}
 }
 
 // adapterKeptField names the one foreign library object the class keeps, or nil.
-func adapterKeptField(sg *signFinder, t *typeInfo) *fieldInfo {
-	var found *fieldInfo
-	for i := range sg.fields[t] {
-		f := &sg.fields[t][i]
-		if f.embedded {
+func adapterKeptField(sg *reader.Facts, t *reader.TypeInfo) *reader.FieldInfo {
+	var found *reader.FieldInfo
+	for i := range sg.Fields[t] {
+		f := &sg.Fields[t][i]
+		if f.Embedded {
 			continue
 		}
-		typ := unwrapParen(f.typ)
+		typ := reader.UnwrapParen(f.Typ)
 		if star, ok := typ.(*ast.StarExpr); ok {
-			typ = unwrapParen(star.X)
+			typ = reader.UnwrapParen(star.X)
 		}
 		sel, ok := typ.(*ast.SelectorExpr)
 		if !ok {
@@ -95,17 +94,17 @@ func adapterKeptField(sg *signFinder, t *typeInfo) *fieldInfo {
 		if !ok {
 			continue
 		}
-		p, known := f.from.imports[id.Name]
+		p, known := f.From.Imports[id.Name]
 		if !known {
 			continue
 		}
-		if _, local := sg.s.localDir(p); local {
+		if _, local := sg.S.LocalDir(p); local {
 			continue // an object of this project, not a foreign library
 		}
-		if isCarrierPath(p) {
+		if reader.IsCarrierPath(p) {
 			continue // a date, a stream, a logger, an identifier: carried, not adapted
 		}
-		if sg.kindOf(f.typ, f.from, 0) != kindObject {
+		if sg.KindOf(f.Typ, f.From, 0) != reader.KindObject {
 			continue
 		}
 		if found != nil {
@@ -118,27 +117,27 @@ func adapterKeptField(sg *signFinder, t *typeInfo) *fieldInfo {
 
 // adapterForwards answers whether a contract method passes a parameter to the kept object
 // and returns its answer.
-func adapterForwards(md *methodInfo, field string) bool {
-	params := paramsOf(md.decl)
+func adapterForwards(md *reader.MethodInfo, field string) bool {
+	params := reader.ParamsOf(md.Decl)
 	locals := map[string]bool{}
-	for _, st := range flattenStmts(md.decl.Body) {
+	for _, st := range reader.FlattenStmts(md.Decl.Body) {
 		switch x := st.(type) {
 		case *ast.AssignStmt:
 			if len(x.Lhs) == 1 && len(x.Rhs) == 1 {
-				if id, ok := unwrapParen(x.Lhs[0]).(*ast.Ident); ok {
-					if call, ok := unwrapParen(x.Rhs[0]).(*ast.CallExpr); ok && isKeptCall(call, md.recv, field) && callHasParam(call, params) {
+				if id, ok := reader.UnwrapParen(x.Lhs[0]).(*ast.Ident); ok {
+					if call, ok := reader.UnwrapParen(x.Rhs[0]).(*ast.CallExpr); ok && isKeptCall(call, md.Recv, field) && callHasParam(call, params) {
 						locals[id.Name] = true
 					}
 				}
 			}
 		case *ast.ReturnStmt:
 			for _, res := range x.Results {
-				if call, ok := unwrapParen(res).(*ast.CallExpr); ok && isKeptCall(call, md.recv, field) {
+				if call, ok := reader.UnwrapParen(res).(*ast.CallExpr); ok && isKeptCall(call, md.Recv, field) {
 					if callHasParam(call, params) {
 						return true
 					}
 				}
-				if id, ok := unwrapParen(res).(*ast.Ident); ok && locals[id.Name] {
+				if id, ok := reader.UnwrapParen(res).(*ast.Ident); ok && locals[id.Name] {
 					return true
 				}
 			}
@@ -148,11 +147,11 @@ func adapterForwards(md *methodInfo, field string) bool {
 }
 
 func isKeptCall(call *ast.CallExpr, recv, field string) bool {
-	sel, ok := unwrapParen(call.Fun).(*ast.SelectorExpr)
+	sel, ok := reader.UnwrapParen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
-	base, ok := unwrapParen(sel.X).(*ast.SelectorExpr)
+	base, ok := reader.UnwrapParen(sel.X).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
@@ -179,3 +178,12 @@ func callHasParam(call *ast.CallExpr, params map[string]bool) bool {
 	}
 	return found
 }
+
+type sign struct{}
+
+// New makes the sign of this pattern.
+func New() reader.Sign { return &sign{} }
+
+func (*sign) Read(*reader.Facts) {}
+
+func (*sign) Join(f *reader.Facts) { findAdapter(f) }

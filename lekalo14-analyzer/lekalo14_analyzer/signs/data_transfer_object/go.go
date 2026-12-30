@@ -1,13 +1,12 @@
-package main
+package datatransferobject
 
 import (
 	"go/ast"
 	"go/token"
+	"lekalo14/analyzer/golang/reader"
 	"sort"
 	"strings"
 )
-
-func init() { goSigns = append(goSigns, findDataTransferObject) }
 
 // Data Transfer Object: three or more structs only carry data over a border and hold no work.
 // The proof is a request bound by a framework or a serialiser, never the name of the struct.
@@ -29,28 +28,28 @@ var dtoBinders = map[string]map[string]bool{
 	},
 }
 
-func dtoExprType(sg *signFinder, e ast.Expr, from *source) *typeInfo {
-	e = unwrapParen(e)
+func dtoExprType(sg *reader.Facts, e ast.Expr, from *reader.Source) *reader.TypeInfo {
+	e = reader.UnwrapParen(e)
 	switch x := e.(type) {
 	case *ast.CompositeLit:
-		return sg.typeInfoOf(x.Type, from)
+		return sg.TypeInfoOf(x.Type, from)
 	case *ast.UnaryExpr:
 		if x.Op == token.AND {
 			return dtoExprType(sg, x.X, from)
 		}
 	case *ast.CallExpr:
 		if id, ok := x.Fun.(*ast.Ident); ok && id.Name == "new" && len(x.Args) == 1 {
-			return sg.typeInfoOf(x.Args[0], from)
+			return sg.TypeInfoOf(x.Args[0], from)
 		}
-		if t := sg.typeInfoOf(x.Fun, from); t != nil {
+		if t := sg.TypeInfoOf(x.Fun, from); t != nil {
 			return t
 		}
 	}
 	return nil
 }
 
-func dtoImport(from *source, path string) bool {
-	for _, one := range from.imports {
+func dtoImport(from *reader.Source, path string) bool {
+	for _, one := range from.Imports {
 		if one == path {
 			return true
 		}
@@ -58,8 +57,8 @@ func dtoImport(from *source, path string) bool {
 	return false
 }
 
-func dtoRequestType(e ast.Expr, from *source) bool {
-	e = unwrapParen(e)
+func dtoRequestType(e ast.Expr, from *reader.Source) bool {
+	e = reader.UnwrapParen(e)
 	if star, ok := e.(*ast.StarExpr); ok {
 		return dtoRequestType(star.X, from)
 	}
@@ -68,23 +67,23 @@ func dtoRequestType(e ast.Expr, from *source) bool {
 		return false
 	}
 	id, ok := sel.X.(*ast.Ident)
-	return ok && from.imports[id.Name] == "net/http"
+	return ok && from.Imports[id.Name] == "net/http"
 }
 
-func dtoIsRequestBody(e ast.Expr, from *source, requests map[string]bool) bool {
-	e = unwrapParen(e)
+func dtoIsRequestBody(e ast.Expr, from *reader.Source, requests map[string]bool) bool {
+	e = reader.UnwrapParen(e)
 	sel, ok := e.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Body" {
 		return false
 	}
-	id, ok := unwrapParen(sel.X).(*ast.Ident)
+	id, ok := reader.UnwrapParen(sel.X).(*ast.Ident)
 	return ok && requests[id.Name]
 }
 
-func dtoArgType(sg *signFinder, e ast.Expr, from *source, localTypes map[string]*typeInfo) *typeInfo {
-	e = unwrapParen(e)
+func dtoArgType(sg *reader.Facts, e ast.Expr, from *reader.Source, localTypes map[string]*reader.TypeInfo) *reader.TypeInfo {
+	e = reader.UnwrapParen(e)
 	if unary, ok := e.(*ast.UnaryExpr); ok && unary.Op == token.AND {
-		e = unwrapParen(unary.X)
+		e = reader.UnwrapParen(unary.X)
 	}
 	if id, ok := e.(*ast.Ident); ok {
 		return localTypes[id.Name]
@@ -92,20 +91,20 @@ func dtoArgType(sg *signFinder, e ast.Expr, from *source, localTypes map[string]
 	return dtoExprType(sg, e, from)
 }
 
-func dtoCarrier(sg *signFinder, t *typeInfo) bool {
-	if t == nil || t.spec == nil {
+func dtoCarrier(sg *reader.Facts, t *reader.TypeInfo) bool {
+	if t == nil || t.Spec == nil {
 		return false
 	}
-	if _, ok := t.spec.Type.(*ast.StructType); !ok {
+	if _, ok := t.Spec.Type.(*ast.StructType); !ok {
 		return false
 	}
-	if sg.byName[t.name] != t {
+	if sg.ByName[t.Name] != t {
 		return false
 	}
-	return len(sg.methods[t]) == 0
+	return len(sg.Methods[t]) == 0
 }
 
-func dtoBindMethod(from *source, method string) string {
+func dtoBindMethod(from *reader.Source, method string) string {
 	for _, framework := range []string{"gin", "echo", "fiber"} {
 		if !dtoBinders[framework][method] {
 			continue
@@ -130,8 +129,8 @@ func dtoBindMethod(from *source, method string) string {
 	return ""
 }
 
-func dtoContextFramework(e ast.Expr, from *source) string {
-	e = unwrapParen(e)
+func dtoContextFramework(e ast.Expr, from *reader.Source) string {
+	e = reader.UnwrapParen(e)
 	if star, ok := e.(*ast.StarExpr); ok {
 		return dtoContextFramework(star.X, from)
 	}
@@ -143,7 +142,7 @@ func dtoContextFramework(e ast.Expr, from *source) string {
 	if !ok {
 		return ""
 	}
-	path := from.imports[id.Name]
+	path := from.Imports[id.Name]
 	switch {
 	case path == "github.com/gin-gonic/gin" && sel.Sel.Name == "Context":
 		return "gin"
@@ -155,7 +154,7 @@ func dtoContextFramework(e ast.Expr, from *source) string {
 	return ""
 }
 
-func dtoDecoderCall(call *ast.CallExpr, from *source, decoders map[string]bool, requests map[string]bool) bool {
+func dtoDecoderCall(call *ast.CallExpr, from *reader.Source, decoders map[string]bool, requests map[string]bool) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != "Decode" || len(call.Args) == 0 {
 		return false
@@ -172,7 +171,7 @@ func dtoDecoderCall(call *ast.CallExpr, from *source, decoders map[string]bool, 
 		return false
 	}
 	id, ok := fun.X.(*ast.Ident)
-	return ok && from.imports[id.Name] == "encoding/json" && dtoIsRequestBody(inner.Args[0], from, requests)
+	return ok && from.Imports[id.Name] == "encoding/json" && dtoIsRequestBody(inner.Args[0], from, requests)
 }
 
 func dtoDecodeArg(call *ast.CallExpr) ast.Expr {
@@ -182,22 +181,22 @@ func dtoDecodeArg(call *ast.CallExpr) ast.Expr {
 	return nil
 }
 
-func findDataTransferObject(sg *signFinder) {
-	found := map[string]map[*typeInfo]int{} // framework -> struct -> its line
-	add := func(framework string, t *typeInfo) {
+func findDataTransferObject(sg *reader.Facts) {
+	found := map[string]map[*reader.TypeInfo]int{} // framework -> struct -> its line
+	add := func(framework string, t *reader.TypeInfo) {
 		if !dtoCarrier(sg, t) {
 			return
 		}
 		if found[framework] == nil {
-			found[framework] = map[*typeInfo]int{}
+			found[framework] = map[*reader.TypeInfo]int{}
 		}
 		if _, seen := found[framework][t]; !seen {
-			found[framework][t] = sg.s.line(t.spec.Pos())
+			found[framework][t] = sg.S.Line(t.Spec.Pos())
 		}
 	}
-	for _, from := range sg.s.sources {
+	for _, from := range sg.S.Sources {
 		knownFramework := false
-		for _, path := range from.imports {
+		for _, path := range from.Imports {
 			if strings.HasPrefix(path, "github.com/gin-gonic/gin") || strings.HasPrefix(path, "github.com/labstack/echo") ||
 				strings.HasPrefix(path, "github.com/gofiber/fiber") || path == "encoding/json" {
 				knownFramework = true
@@ -207,12 +206,12 @@ func findDataTransferObject(sg *signFinder) {
 		if !knownFramework {
 			continue
 		}
-		for _, decl := range from.tree.Decls {
+		for _, decl := range from.Tree.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
 			if !ok || fn.Body == nil {
 				continue
 			}
-			localTypes := map[string]*typeInfo{}
+			localTypes := map[string]*reader.TypeInfo{}
 			contexts := map[string]string{}
 			requests := map[string]bool{}
 			decoders := map[string]bool{}
@@ -221,7 +220,7 @@ func findDataTransferObject(sg *signFinder) {
 					return
 				}
 				for _, field := range fields.List {
-					t := sg.typeInfoOf(field.Type, from)
+					t := sg.TypeInfoOf(field.Type, from)
 					ctx := dtoContextFramework(field.Type, from)
 					isRequest := dtoRequestType(field.Type, from)
 					if t == nil && ctx == "" && !isRequest {
@@ -257,7 +256,7 @@ func findDataTransferObject(sg *signFinder) {
 						delete(requests, name.Name)
 						delete(decoders, name.Name)
 						if x.Type != nil {
-							if t := sg.typeInfoOf(x.Type, from); t != nil {
+							if t := sg.TypeInfoOf(x.Type, from); t != nil {
 								localTypes[name.Name] = t
 							}
 							if ctx := dtoContextFramework(x.Type, from); ctx != "" {
@@ -273,10 +272,10 @@ func findDataTransferObject(sg *signFinder) {
 						if t := dtoExprType(sg, x.Values[i], from); t != nil {
 							localTypes[name.Name] = t
 						}
-						if call, ok := unwrapParen(x.Values[i]).(*ast.CallExpr); ok {
+						if call, ok := reader.UnwrapParen(x.Values[i]).(*ast.CallExpr); ok {
 							sel, ok := call.Fun.(*ast.SelectorExpr)
 							if ok && sel.Sel.Name == "NewDecoder" && len(call.Args) > 0 {
-								if id, ok := sel.X.(*ast.Ident); ok && from.imports[id.Name] == "encoding/json" &&
+								if id, ok := sel.X.(*ast.Ident); ok && from.Imports[id.Name] == "encoding/json" &&
 									dtoIsRequestBody(call.Args[0], from, requests) {
 									decoders[name.Name] = true
 								}
@@ -288,7 +287,7 @@ func findDataTransferObject(sg *signFinder) {
 						return true
 					}
 					for i, left := range x.Lhs {
-						id, ok := unwrapParen(left).(*ast.Ident)
+						id, ok := reader.UnwrapParen(left).(*ast.Ident)
 						if !ok || id.Name == "_" {
 							continue
 						}
@@ -299,10 +298,10 @@ func findDataTransferObject(sg *signFinder) {
 						if t := dtoExprType(sg, x.Rhs[i], from); t != nil {
 							localTypes[id.Name] = t
 						}
-						if call, ok := unwrapParen(x.Rhs[i]).(*ast.CallExpr); ok {
+						if call, ok := reader.UnwrapParen(x.Rhs[i]).(*ast.CallExpr); ok {
 							sel, ok := call.Fun.(*ast.SelectorExpr)
 							if ok && sel.Sel.Name == "NewDecoder" && len(call.Args) > 0 {
-								if pkg, ok := sel.X.(*ast.Ident); ok && from.imports[pkg.Name] == "encoding/json" &&
+								if pkg, ok := sel.X.(*ast.Ident); ok && from.Imports[pkg.Name] == "encoding/json" &&
 									dtoIsRequestBody(call.Args[0], from, requests) {
 									decoders[id.Name] = true
 								}
@@ -322,7 +321,7 @@ func findDataTransferObject(sg *signFinder) {
 					}
 					framework := dtoBindMethod(from, sel.Sel.Name)
 					if framework != "" {
-						receiver, ok := unwrapParen(sel.X).(*ast.Ident)
+						receiver, ok := reader.UnwrapParen(sel.X).(*ast.Ident)
 						if !ok || contexts[receiver.Name] != framework {
 							return true
 						}
@@ -340,27 +339,36 @@ func findDataTransferObject(sg *signFinder) {
 			continue
 		}
 		type row struct {
-			t    *typeInfo
-			line int
+			t    *reader.TypeInfo
+			Line int
 		}
 		list := make([]row, 0, len(carriers))
 		for t, line := range carriers {
-			list = append(list, row{t: t, line: line})
+			list = append(list, row{t: t, Line: line})
 		}
 		sort.Slice(list, func(i, j int) bool {
-			if list[i].t.from.rel != list[j].t.from.rel {
-				return list[i].t.from.rel < list[j].t.from.rel
+			if list[i].t.From.Rel != list[j].t.From.Rel {
+				return list[i].t.From.Rel < list[j].t.From.Rel
 			}
-			if list[i].line != list[j].line {
-				return list[i].line < list[j].line
+			if list[i].Line != list[j].Line {
+				return list[i].Line < list[j].Line
 			}
-			return list[i].t.name < list[j].t.name
+			return list[i].t.Name < list[j].t.Name
 		})
 		parts := make([]string, 0, len(list))
 		for _, one := range list {
-			parts = append(parts, one.t.name)
+			parts = append(parts, one.t.Name)
 		}
 		first := list[0]
-		addGroup(first.t.name, "data_transfer_object", framework, first.t.from.rel, first.line, parts)
+		reader.AddGroup(first.t.Name, "data_transfer_object", framework, first.t.From.Rel, first.Line, parts)
 	}
 }
+
+type sign struct{}
+
+// New makes the sign of this pattern.
+func New() reader.Sign { return &sign{} }
+
+func (*sign) Read(*reader.Facts) {}
+
+func (*sign) Join(f *reader.Facts) { findDataTransferObject(f) }

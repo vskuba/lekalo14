@@ -39,7 +39,7 @@ READERS = {
     'py': {'kind': 'module', 'module': 'lekalo14_analyzer.scan_py', 'missing': None},
     'js': {'kind': 'script', 'path': 'js/scan_js.js', 'executable': 'node',
            'missing': 'Node.js is missing: install node'},
-    'go': {'kind': 'go', 'path': 'golang/scan_go.go', 'executable': 'go',
+    'go': {'kind': 'go', 'path': 'golang/main.go', 'executable': 'go',
            'missing': 'Go is missing: install go'},
     'java': {'kind': 'tree', 'grammar': 'tree_sitter_java',
              'missing': 'the tree-sitter reader is missing: install lekalo14-analyzer with its grammars'},
@@ -113,7 +113,8 @@ def _read_language(language, root, files, folder):
         return Reading(language, missing=READERS[language]['missing'])
     folder.mkdir()
     facts, items, logic = (folder / name for name in ('facts.json', 'items.json', 'logic.json'))
-    reader = _run(_reader_command(language, root, facts, _folders(files, language) if files else ['.']))
+    reader = _run(_reader_command(language, root, facts, _folders(files, language) if files else ['.']),
+                  _reader_env(language))
     if reader.returncode:
         return Reading(language, missing=_stopped(language, 'reader', reader))
     reading = Reading(language, _files_read(reader))
@@ -174,13 +175,19 @@ def _reader_command(language, root, facts, folders):
         return [reader['executable'], str(PACKAGE_DIR / reader['path']),
                 str(root), str(facts), *folders]
     if kind == 'go':
-        folder = PACKAGE_DIR / 'golang'
-        sources = sorted(str(one) for one in folder.glob('*.go') if not one.name.endswith('_test.go'))
-        return ['go', 'run', *sources, str(root), str(facts), *folders]
+        return ['go', '-C', str(PACKAGE_DIR), 'run', '-buildvcs=false', './golang',
+                str(Path(root).resolve()), str(Path(facts).resolve()), *folders]
     if kind == 'module':
         return [*PYTHON, '-m', reader['module'], str(root), str(facts), *folders]
     return [*PYTHON, '-m', 'lekalo14_analyzer.trees.scan_tree', language,
             str(root), str(facts), *folders]
+
+
+def _reader_env(language):
+    """The environment of the reader: Go stays out of a workspace file of the project."""
+    if language == 'go':
+        return dict(os.environ, GOWORK='off')
+    return None
 
 
 def _reader_ready(language, root):

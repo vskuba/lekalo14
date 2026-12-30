@@ -140,3 +140,15 @@ def test_a_language_without_its_reader_is_named_beside_the_others(tmp_path, plai
     assert page_add(plain_map, tmp_path / 'proj') == ['the analyzer read 2 Python files', 'Node.js is missing: install node']
     assert block(plain_map, 'logic-languages') == {'py': {'files': 2}, 'js': {'missing': 'Node.js is missing: install node'}}
     assert 'id="logic-data-js"' not in plain_map.read_text(encoding='utf-8')
+
+def test_the_go_reader_runs_from_the_package_without_a_workspace(tmp_path):
+    """The Go reader is named as a package, with absolute root and facts, and no workspace file."""
+    from lekalo14_analyzer import page
+    root = tmp_path / 'shop'
+    root.mkdir()
+    facts = tmp_path / 'facts.json'
+    command = page._reader_command('go', root, facts, ['cmd', 'pkg'])
+    assert command == ['go', '-C', str(page.PACKAGE_DIR), 'run', '-buildvcs=false', './golang',
+                       str(root.resolve()), str(facts.resolve()), 'cmd', 'pkg']
+    assert page._reader_env('go')['GOWORK'] == 'off'
+    assert page._reader_env('py') is None

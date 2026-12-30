@@ -1,13 +1,10 @@
 // Mechanical facts of a Go project: types, functions, links. Reads only, standard library only.
 //
-//	go run scan_go.go ROOT OUT DIR [DIR ...]
-//
 // The methods of one type may stand in many files, so a type has one record for every file with its methods.
 // Whether a type keeps an interface of the project is read from the methods and their signatures, as the compiler does.
-package main
+package reader
 
 import (
-	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -22,7 +19,7 @@ import (
 	"strings"
 )
 
-type record struct {
+type Record struct {
 	Name    string                    `json:"name"`
 	Kind    string                    `json:"kind"`
 	File    string                    `json:"file"`
@@ -41,50 +38,52 @@ type record struct {
 	Hits    map[string][][2]any       `json:"hits"`
 }
 
-type source struct {
-	rel, dir, module string
-	tree             *ast.File
-	imports          map[string]string // the name in the file -> the path
+type Source struct {
+	Rel     string
+	Dir     string
+	Module  string
+	Tree    *ast.File
+	Imports map[string]string // the name in the file -> the path
 }
 
-type typeInfo struct {
-	name    string // the record of the file that declares it
-	spec    *ast.TypeSpec
-	from    *source
-	methods map[string]string // name -> signature
-	embeds  []string          // names of types inside, `pkg.T` or `T`
+type TypeInfo struct {
+	Name    string // the record of the file that declares it
+	Spec    *ast.TypeSpec
+	From    *Source
+	Methods map[string]string // name -> signature
+	Embeds  []string          // names of types inside, `pkg.T` or `T`
 }
 
-type scanner struct {
-	root    string
-	fset    *token.FileSet
-	module  string
-	sources []*source
-	types   map[string]*typeInfo // dir + "\x00" + name
-	funcs   map[string]string    // dir + "\x00" + name -> module record
-	records map[string]*record
-	order   []string
+type Scanner struct {
+	Root    string
+	Fset    *token.FileSet
+	Module  string
+	Sources []*Source
+	Types   map[string]*TypeInfo // dir + "\x00" + name
+	Funcs   map[string]string    // dir + "\x00" + name -> module record
+	Records map[string]*Record
+	Order   []string
 }
 
 var generated = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
 var skipped = map[string]bool{"vendor": true, "node_modules": true, "testdata": true}
 
-func newRecord(name, kind string, from *source) *record {
-	return &record{Name: name, Kind: kind, File: from.rel, Unit: from.dir, Ext: []string{}, Impl: []string{}, Uses: map[string]int{}, Ctor: []string{}, New: []string{},
+func newRecord(name, kind string, from *Source) *Record {
+	return &Record{Name: name, Kind: kind, File: from.Rel, Unit: from.Dir, Ext: []string{}, Impl: []string{}, Uses: map[string]int{}, Ctor: []string{}, New: []string{},
 		Methods: map[string]int{}, Crit: map[string]map[string]int{}, Span: map[string][2]int{}, Params: map[string]int{}, Hits: map[string][][2]any{}}
 }
 
-func (s *scanner) record(name, kind string, from *source) *record {
-	if r := s.records[name]; r != nil {
+func (s *Scanner) rec(name, kind string, from *Source) *Record {
+	if r := s.Records[name]; r != nil {
 		return r
 	}
 	r := newRecord(name, kind, from)
-	s.records[name] = r
-	s.order = append(s.order, name)
+	s.Records[name] = r
+	s.Order = append(s.Order, name)
 	return r
 }
 
-func (s *scanner) line(p token.Pos) int { return s.fset.Position(p).Line }
+func (s *Scanner) Line(p token.Pos) int { return s.Fset.Position(p).Line }
 
 func importName(p string) string {
 	base := path.Base(p)
@@ -97,32 +96,32 @@ func importName(p string) string {
 }
 
 // localDir answers the folder of a package of this project, and whether it is one.
-func (s *scanner) localDir(importPath string) (string, bool) {
-	if s.module == "" || (importPath != s.module && !strings.HasPrefix(importPath, s.module+"/")) {
+func (s *Scanner) LocalDir(importPath string) (string, bool) {
+	if s.Module == "" || (importPath != s.Module && !strings.HasPrefix(importPath, s.Module+"/")) {
 		return "", false
 	}
-	return strings.TrimPrefix(strings.TrimPrefix(importPath, s.module), "/"), true
+	return strings.TrimPrefix(strings.TrimPrefix(importPath, s.Module), "/"), true
 }
 
 func dotted(rel string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(strings.TrimSuffix(rel, ".go"), ".", "_"), "/", ".")
 }
 
-func (s *scanner) read(dirs []string) (files int, bad []string) {
+func (s *Scanner) Read(dirs []string) (files int, bad []string) {
 	seen := map[string]bool{}
 	for _, one := range dirs {
-		_ = filepath.WalkDir(filepath.Join(s.root, one), func(full string, d os.DirEntry, err error) error {
+		_ = filepath.WalkDir(filepath.Join(s.Root, one), func(full string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			name := d.Name()
 			if d.IsDir() {
-				if full != s.root && (skipped[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				if full != s.Root && (skipped[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			rel, _ := filepath.Rel(s.root, full)
+			rel, _ := filepath.Rel(s.Root, full)
 			rel = filepath.ToSlash(rel)
 			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || seen[rel] {
 				return nil
@@ -136,7 +135,7 @@ func (s *scanner) read(dirs []string) (files int, bad []string) {
 				return nil
 			}
 			files++
-			tree, err := parser.ParseFile(s.fset, rel, text, parser.SkipObjectResolution)
+			tree, err := parser.ParseFile(s.Fset, rel, text, parser.SkipObjectResolution)
 			if err != nil {
 				bad = append(bad, rel+": "+err.Error())
 				return nil
@@ -145,16 +144,16 @@ func (s *scanner) read(dirs []string) (files int, bad []string) {
 			if dir == "." {
 				dir = ""
 			}
-			one := &source{rel: rel, dir: dir, module: dotted(rel), tree: tree, imports: map[string]string{}}
+			one := &Source{Rel: rel, Dir: dir, Module: dotted(rel), Tree: tree, Imports: map[string]string{}}
 			for _, i := range tree.Imports {
 				p, _ := strconv.Unquote(i.Path.Value)
 				if i.Name != nil {
-					one.imports[i.Name.Name] = p
+					one.Imports[i.Name.Name] = p
 				} else {
-					one.imports[importName(p)] = p
+					one.Imports[importName(p)] = p
 				}
 			}
-			s.sources = append(s.sources, one)
+			s.Sources = append(s.Sources, one)
 			return nil
 		})
 	}
@@ -162,13 +161,13 @@ func (s *scanner) read(dirs []string) (files int, bad []string) {
 }
 
 // signature writes the types of a function with the full paths of their packages and without the names of the values.
-func (s *scanner) signature(f *ast.FuncType, from *source) string {
+func (s *Scanner) signature(f *ast.FuncType, from *Source) string {
 	list := func(l *ast.FieldList) string {
 		var out []string
 		if l != nil {
 			for _, one := range l.List {
 				for i := 0; i < max(1, len(one.Names)); i++ {
-					out = append(out, s.typeText(one.Type, from))
+					out = append(out, s.TypeText(one.Type, from))
 				}
 			}
 		}
@@ -177,11 +176,11 @@ func (s *scanner) signature(f *ast.FuncType, from *source) string {
 	return list(f.Params) + list(f.Results)
 }
 
-func (s *scanner) typeText(e ast.Expr, from *source) string {
+func (s *Scanner) TypeText(e ast.Expr, from *Source) string {
 	switch t := e.(type) {
 	case *ast.Ident:
-		if s.types[from.dir+"\x00"+t.Name] != nil {
-			return from.dir + "/" + t.Name
+		if s.Types[from.Dir+"\x00"+t.Name] != nil {
+			return from.Dir + "/" + t.Name
 		}
 		if t.Name == "any" {
 			return "interface{}"
@@ -189,43 +188,43 @@ func (s *scanner) typeText(e ast.Expr, from *source) string {
 		return t.Name
 	case *ast.SelectorExpr:
 		if x, ok := t.X.(*ast.Ident); ok {
-			if p, ok := from.imports[x.Name]; ok {
-				if dir, local := s.localDir(p); local {
+			if p, ok := from.Imports[x.Name]; ok {
+				if dir, local := s.LocalDir(p); local {
 					return dir + "/" + t.Sel.Name
 				}
 				return p + "/" + t.Sel.Name
 			}
 		}
 	case *ast.StarExpr:
-		return "*" + s.typeText(t.X, from)
+		return "*" + s.TypeText(t.X, from)
 	case *ast.ArrayType:
 		if t.Len == nil {
-			return "[]" + s.typeText(t.Elt, from)
+			return "[]" + s.TypeText(t.Elt, from)
 		}
 	case *ast.Ellipsis:
-		return "..." + s.typeText(t.Elt, from)
+		return "..." + s.TypeText(t.Elt, from)
 	case *ast.MapType:
-		return "map[" + s.typeText(t.Key, from) + "]" + s.typeText(t.Value, from)
+		return "map[" + s.TypeText(t.Key, from) + "]" + s.TypeText(t.Value, from)
 	case *ast.ChanType:
-		return fmt.Sprintf("chan%d %s", t.Dir, s.typeText(t.Value, from))
+		return fmt.Sprintf("chan%d %s", t.Dir, s.TypeText(t.Value, from))
 	case *ast.FuncType:
 		return "func" + s.signature(t, from)
 	}
 	var b strings.Builder
-	_ = printer.Fprint(&b, s.fset, e)
+	_ = printer.Fprint(&b, s.Fset, e)
 	return b.String()
 }
 
-func baseName(e ast.Expr) string {
+func BaseName(e ast.Expr) string {
 	switch t := e.(type) {
 	case *ast.StarExpr:
-		return baseName(t.X)
+		return BaseName(t.X)
 	case *ast.ParenExpr:
-		return baseName(t.X)
+		return BaseName(t.X)
 	case *ast.IndexExpr:
-		return baseName(t.X)
+		return BaseName(t.X)
 	case *ast.IndexListExpr:
-		return baseName(t.X)
+		return BaseName(t.X)
 	case *ast.Ident:
 		return t.Name
 	case *ast.SelectorExpr:
@@ -236,58 +235,58 @@ func baseName(e ast.Expr) string {
 	return ""
 }
 
-func (s *scanner) typeOf(name string, from *source) *typeInfo {
+func (s *Scanner) TypeOf(name string, from *Source) *TypeInfo {
 	if pkg, one, ok := strings.Cut(name, "."); ok {
-		if dir, local := s.localDir(from.imports[pkg]); local {
-			return s.types[dir+"\x00"+one]
+		if dir, local := s.LocalDir(from.Imports[pkg]); local {
+			return s.Types[dir+"\x00"+one]
 		}
 		return nil
 	}
-	return s.types[from.dir+"\x00"+name]
+	return s.Types[from.Dir+"\x00"+name]
 }
 
-func (s *scanner) declare() {
-	for _, from := range s.sources {
-		for _, d := range from.tree.Decls {
+func (s *Scanner) declare() {
+	for _, from := range s.Sources {
+		for _, d := range from.Tree.Decls {
 			g, ok := d.(*ast.GenDecl)
 			if !ok || g.Tok != token.TYPE {
 				continue
 			}
 			for _, one := range g.Specs {
 				t := one.(*ast.TypeSpec)
-				s.types[from.dir+"\x00"+t.Name.Name] = &typeInfo{name: from.module + "." + t.Name.Name, spec: t, from: from, methods: map[string]string{}}
+				s.Types[from.Dir+"\x00"+t.Name.Name] = &TypeInfo{Name: from.Module + "." + t.Name.Name, Spec: t, From: from, Methods: map[string]string{}}
 			}
 		}
 	}
-	for _, from := range s.sources {
-		for _, d := range from.tree.Decls {
+	for _, from := range s.Sources {
+		for _, d := range from.Tree.Decls {
 			f, ok := d.(*ast.FuncDecl)
 			if !ok {
 				continue
 			}
 			if f.Recv == nil {
-				s.funcs[from.dir+"\x00"+f.Name.Name] = from.module
-			} else if t := s.types[from.dir+"\x00"+baseName(f.Recv.List[0].Type)]; t != nil {
-				t.methods[f.Name.Name] = s.signature(f.Type, from)
+				s.Funcs[from.Dir+"\x00"+f.Name.Name] = from.Module
+			} else if t := s.Types[from.Dir+"\x00"+BaseName(f.Recv.List[0].Type)]; t != nil {
+				t.Methods[f.Name.Name] = s.signature(f.Type, from)
 			}
 		}
 	}
-	for _, t := range s.types {
-		switch e := t.spec.Type.(type) {
+	for _, t := range s.Types {
+		switch e := t.Spec.Type.(type) {
 		case *ast.StructType:
 			for _, f := range e.Fields.List {
 				if len(f.Names) == 0 {
-					t.embeds = append(t.embeds, baseName(f.Type))
+					t.Embeds = append(t.Embeds, BaseName(f.Type))
 				}
 			}
 		case *ast.InterfaceType:
 			for _, f := range e.Methods.List {
 				if m, ok := f.Type.(*ast.FuncType); ok {
 					for _, n := range f.Names {
-						t.methods[n.Name] = s.signature(m, t.from)
+						t.Methods[n.Name] = s.signature(m, t.From)
 					}
-				} else if n := baseName(f.Type); n != "" {
-					t.embeds = append(t.embeds, n)
+				} else if n := BaseName(f.Type); n != "" {
+					t.Embeds = append(t.Embeds, n)
 				}
 			}
 		}
@@ -295,79 +294,79 @@ func (s *scanner) declare() {
 }
 
 // allMethods holds the methods of the types inside too; whole is false when one of them is from another project.
-func (s *scanner) allMethods(t *typeInfo, seen map[*typeInfo]bool) (all map[string]string, whole bool) {
+func (s *Scanner) AllMethods(t *TypeInfo, seen map[*TypeInfo]bool) (all map[string]string, whole bool) {
 	all, whole = map[string]string{}, true
 	if seen[t] {
 		return
 	}
 	seen[t] = true
-	for _, e := range t.embeds {
-		inner := s.typeOf(e, t.from)
+	for _, e := range t.Embeds {
+		inner := s.TypeOf(e, t.From)
 		if inner == nil {
 			whole = false
 			continue
 		}
-		got, ok := s.allMethods(inner, seen)
+		got, ok := s.AllMethods(inner, seen)
 		whole = whole && ok
 		for n, sig := range got {
 			all[n] = sig
 		}
 	}
-	for n, sig := range t.methods {
+	for n, sig := range t.Methods {
 		all[n] = sig
 	}
 	return
 }
 
-func isInterface(t *typeInfo) bool { _, ok := t.spec.Type.(*ast.InterfaceType); return ok }
+func IsInterface(t *TypeInfo) bool { _, ok := t.Spec.Type.(*ast.InterfaceType); return ok }
 
-func (s *scanner) contracts() {
+func (s *Scanner) contracts() {
 	var keys []string
-	for k := range s.types {
+	for k := range s.Types {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		t := s.types[k]
-		r := s.records[t.name]
+		t := s.Types[k]
+		r := s.Records[t.Name]
 		if r == nil {
 			continue
 		}
-		for _, e := range t.embeds {
-			if inner := s.typeOf(e, t.from); inner != nil {
+		for _, e := range t.Embeds {
+			if inner := s.TypeOf(e, t.From); inner != nil {
 				// a struct inside a struct is a part, not a parent: it cannot call back what the outer one redefines
-				if isInterface(inner) && isInterface(t) {
-					r.Ext = append(r.Ext, inner.name)
-				} else if isInterface(inner) {
-					r.Impl = append(r.Impl, inner.name)
+				if IsInterface(inner) && IsInterface(t) {
+					r.Ext = append(r.Ext, inner.Name)
+				} else if IsInterface(inner) {
+					r.Impl = append(r.Impl, inner.Name)
 				} else {
-					r.Uses[inner.name]++
+					r.Uses[inner.Name]++
 				}
 			}
 		}
-		if isInterface(t) {
+		if IsInterface(t) {
 			continue
 		}
-		mine, _ := s.allMethods(t, map[*typeInfo]bool{})
+		mine, _ := s.AllMethods(t, map[*TypeInfo]bool{})
 		for _, k2 := range keys {
-			i := s.types[k2]
-			if !isInterface(i) {
+			i := s.Types[k2]
+			if !IsInterface(i) {
 				continue
 			}
-			wanted, whole := s.allMethods(i, map[*typeInfo]bool{})
+			wanted, whole := s.AllMethods(i, map[*TypeInfo]bool{})
 			// an interface with a part we cannot see, or without methods, proves nothing
 			keeps := whole && len(wanted) > 0
 			for n, sig := range wanted {
 				keeps = keeps && mine[n] == sig
 			}
-			if keeps && !has(r.Impl, i.name) {
-				r.Impl = append(r.Impl, i.name)
+			if keeps && !Has(r.Impl, i.Name) {
+				r.Impl = append(r.Impl, i.Name)
 			}
 		}
 	}
 }
 
-func has(all []string, one string) bool {
+func Has(all []string, one string) bool {
 	for _, x := range all {
 		if x == one {
 			return true
@@ -470,7 +469,7 @@ func asksForError(e ast.Expr) bool {
 }
 
 // endsInError: the first thing the branch does is to stop with a new error.
-func (s *scanner) endsInError(b *ast.BlockStmt) bool {
+func (s *Scanner) endsInError(b *ast.BlockStmt) bool {
 	if len(b.List) == 0 {
 		return false
 	}
@@ -508,9 +507,9 @@ func hasText(e ast.Expr) bool {
 }
 
 type body struct {
-	s        *scanner
-	from     *source
-	r        *record
+	s        *Scanner
+	from     *Source
+	r        *Record
 	method   string
 	receiver string
 	self     string
@@ -520,7 +519,7 @@ type body struct {
 
 func (b *body) hit(id string, p token.Pos) {
 	r, m := b.r, b.method
-	r.Hits[m] = append(r.Hits[m], [2]any{id, b.s.line(p)})
+	r.Hits[m] = append(r.Hits[m], [2]any{id, b.s.Line(p)})
 	if r.Crit[m] == nil {
 		r.Crit[m] = map[string]int{}
 	}
@@ -560,7 +559,7 @@ func (b *body) call(c *ast.CallExpr) {
 		name, at := f.Sel.Name, f.Sel.Pos()
 		b.anyCall(name, at)
 		if x, ok := f.X.(*ast.Ident); ok {
-			if p, known := b.from.imports[x.Name]; known && !b.local[x.Name] {
+			if p, known := b.from.Imports[x.Name]; known && !b.local[x.Name] {
 				for _, one := range packageCalls {
 					if one.re.MatchString(p + "." + name) {
 						hit(one.id, at)
@@ -654,8 +653,8 @@ func (b *body) walk(n ast.Node) {
 			b.hit("map", t.Pos())
 		}
 		if t.Type != nil {
-			if one := b.s.typeOf(baseName(t.Type), b.from); one != nil && !has(b.r.New, one.name) {
-				b.r.New = append(b.r.New, one.name)
+			if one := b.s.TypeOf(BaseName(t.Type), b.from); one != nil && !Has(b.r.New, one.Name) {
+				b.r.New = append(b.r.New, one.Name)
 			}
 		}
 	case *ast.DeferStmt:
@@ -674,7 +673,7 @@ func (b *body) walk(n ast.Node) {
 		b.call(t)
 	case *ast.SelectorExpr:
 		if x, ok := t.X.(*ast.Ident); ok && !b.local[x.Name] {
-			if p, known := b.from.imports[x.Name]; known {
+			if p, known := b.from.Imports[x.Name]; known {
 				b.useOf(p, t.Sel.Name)
 				return
 			}
@@ -688,9 +687,9 @@ func (b *body) walk(n ast.Node) {
 		}
 	case *ast.Ident:
 		if !b.local[t.Name] {
-			if one := b.s.types[b.from.dir+"\x00"+t.Name]; one != nil {
-				b.use(one.name)
-			} else if module, ok := b.s.funcs[b.from.dir+"\x00"+t.Name]; ok {
+			if one := b.s.Types[b.from.Dir+"\x00"+t.Name]; one != nil {
+				b.use(one.Name)
+			} else if module, ok := b.s.Funcs[b.from.Dir+"\x00"+t.Name]; ok {
 				b.use(module)
 			}
 		}
@@ -719,12 +718,12 @@ func (b *body) walk(n ast.Node) {
 }
 
 func (b *body) useOf(importPath, name string) {
-	dir, local := b.s.localDir(importPath)
+	dir, local := b.s.LocalDir(importPath)
 	if !local {
 		b.use(strings.ReplaceAll(importPath, ".", "_") + "." + name)
-	} else if one := b.s.types[dir+"\x00"+name]; one != nil {
-		b.use(one.name)
-	} else if module, ok := b.s.funcs[dir+"\x00"+name]; ok {
+	} else if one := b.s.Types[dir+"\x00"+name]; one != nil {
+		b.use(one.Name)
+	} else if module, ok := b.s.Funcs[dir+"\x00"+name]; ok {
 		b.use(module)
 	}
 }
@@ -744,18 +743,18 @@ func children(n ast.Node) (out []ast.Node) {
 	return
 }
 
-func (s *scanner) facts() {
-	for _, from := range s.sources {
-		home := s.record(from.module, "module", from)
-		home.Lines = s.fset.File(from.tree.Pos()).LineCount()
-		take := func(r *record, name string, span ast.Node, nodes []ast.Node, receiver string, f *ast.FuncType) {
+func (s *Scanner) facts() {
+	for _, from := range s.Sources {
+		home := s.rec(from.Module, "module", from)
+		home.Lines = s.Fset.File(from.Tree.Pos()).LineCount()
+		take := func(r *Record, name string, span ast.Node, nodes []ast.Node, receiver string, f *ast.FuncType) {
 			method, i := name, 2
 			for _, used := r.Span[method]; used; _, used = r.Span[method] {
 				method = fmt.Sprintf("%s %d", name, i)
 				i++
 			}
 			r.Methods[method] = 0
-			r.Span[method] = [2]int{s.line(span.Pos()), s.line(span.End())}
+			r.Span[method] = [2]int{s.Line(span.Pos()), s.Line(span.End())}
 			b := &body{s: s, from: from, r: r, method: method, receiver: receiver, self: name, local: map[string]bool{}}
 			if f != nil {
 				r.Params[method] = f.Params.NumFields()
@@ -770,7 +769,7 @@ func (s *scanner) facts() {
 			}
 		}
 		var values []ast.Node
-		for _, d := range from.tree.Decls {
+		for _, d := range from.Tree.Decls {
 			switch t := d.(type) {
 			case *ast.GenDecl:
 				if t.Tok == token.VAR || t.Tok == token.CONST {
@@ -781,14 +780,14 @@ func (s *scanner) facts() {
 				}
 				for _, one := range t.Specs {
 					spec := one.(*ast.TypeSpec)
-					info := s.types[from.dir+"\x00"+spec.Name.Name]
+					info := s.Types[from.Dir+"\x00"+spec.Name.Name]
 					kind := "class"
-					if isInterface(info) {
+					if IsInterface(info) {
 						kind = "interface"
 					}
-					r := s.record(info.name, kind, from)
+					r := s.rec(info.Name, kind, from)
 					r.Kind = kind
-					r.Lines += s.line(spec.End()) - s.line(spec.Pos()) + 1
+					r.Lines += s.Line(spec.End()) - s.Line(spec.Pos()) + 1
 					if i, ok := spec.Type.(*ast.InterfaceType); ok {
 						for _, f := range i.Methods.List {
 							for _, n := range f.Names {
@@ -807,7 +806,7 @@ func (s *scanner) facts() {
 						i++
 					}
 					r.Methods[method] = 0
-					r.Span[method] = [2]int{s.line(spec.Pos()), s.line(spec.End())}
+					r.Span[method] = [2]int{s.Line(spec.Pos()), s.Line(spec.End())}
 					(&body{s: s, from: from, r: r, method: method, self: spec.Name.Name, local: map[string]bool{}}).walk(spec.Type)
 				}
 			case *ast.FuncDecl:
@@ -815,22 +814,22 @@ func (s *scanner) facts() {
 					take(home, t.Name.Name, t, []ast.Node{t.Type, orNil(t.Body)}, "", t.Type)
 					continue
 				}
-				name := baseName(t.Recv.List[0].Type)
+				name := BaseName(t.Recv.List[0].Type)
 				receiver := ""
 				if len(t.Recv.List[0].Names) > 0 {
 					receiver = t.Recv.List[0].Names[0].Name
 				}
-				r := s.record(from.module+"."+name, "class", from)
-				r.Lines += s.line(t.End()) - s.line(t.Pos()) + 1
-				if info := s.types[from.dir+"\x00"+name]; info != nil && info.name != r.Name {
-					r.Uses[info.name]++
+				r := s.rec(from.Module+"."+name, "class", from)
+				r.Lines += s.Line(t.End()) - s.Line(t.Pos()) + 1
+				if info := s.Types[from.Dir+"\x00"+name]; info != nil && info.Name != r.Name {
+					r.Uses[info.Name]++
 				}
 				take(r, t.Name.Name, t, []ast.Node{t.Type, orNil(t.Body)}, receiver, t.Type)
 			}
 		}
 		if len(values) > 0 {
 			before := home.Dec
-			take(home, "top level", from.tree, values, "", nil)
+			take(home, "top level", from.Tree, values, "", nil)
 			if home.Dec == before {
 				delete(home.Span, "top level")
 				delete(home.Methods, "top level")
@@ -847,39 +846,30 @@ func orNil(b *ast.BlockStmt) ast.Node {
 	return b
 }
 
-func scan(root string, dirs []string) (out []*record, files int, bad []string) {
-	s := &scanner{root: root, fset: token.NewFileSet(), types: map[string]*typeInfo{}, funcs: map[string]string{}, records: map[string]*record{}}
+// NewScanner makes a scanner for a project at root and reads its module name.
+func NewScanner(root string) *Scanner {
+	s := &Scanner{Root: root, Fset: token.NewFileSet(), Types: map[string]*TypeInfo{}, Funcs: map[string]string{}, Records: map[string]*Record{}}
 	if text, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
 		if m := regexp.MustCompile(`(?m)^module\s+(\S+)`).FindSubmatch(text); m != nil {
-			s.module = string(m[1])
+			s.Module = string(m[1])
 		}
 	}
-	files, bad = s.read(dirs)
+	return s
+}
+
+// Run reads the sources, declares their types and collects the facts of their bodies.
+func (s *Scanner) Run(dirs []string) (files int, bad []string) {
+	files, bad = s.Read(dirs)
 	s.declare()
 	s.facts()
-	findSigns(s)
-	for _, name := range s.order {
-		out = append(out, s.records[name])
-	}
 	return
 }
 
-func main() {
-	if len(os.Args) < 4 {
-		fmt.Fprintln(os.Stderr, "usage: scan_go ROOT OUT DIR [DIR ...]")
-		os.Exit(2)
+// RecordsList holds the records in the order the scanner made them.
+func (s *Scanner) RecordsList() []*Record {
+	out := make([]*Record, 0, len(s.Order))
+	for _, name := range s.Order {
+		out = append(out, s.Records[name])
 	}
-	records, files, bad := scan(os.Args[1], os.Args[3:])
-	text, err := json.Marshal(records)
-	if err == nil {
-		err = os.WriteFile(os.Args[2], text, 0o644)
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	fmt.Printf("%d files, %d records, bad %d\n", files, len(records), len(bad))
-	for _, one := range bad {
-		fmt.Println(one)
-	}
+	return out
 }

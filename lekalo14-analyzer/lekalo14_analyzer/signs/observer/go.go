@@ -1,12 +1,11 @@
-package main
+package observer
 
 import (
 	"go/ast"
 	"go/token"
+	"lekalo14/analyzer/golang/reader"
 	"sort"
 )
-
-func init() { goSigns = append(goSigns, findObserver) }
 
 // Observer: a type keeps a list, or a map of lists, of objects or functions that others hand to it;
 // one method puts its own parameter into it, another method walks the list and calls every kept one,
@@ -15,7 +14,7 @@ func init() { goSigns = append(goSigns, findObserver) }
 // pipeline, not a subject.
 
 type observerLoop struct {
-	from    *source
+	From    *reader.Source
 	callPos token.Pos       // where the first kept one is called
 	start   token.Pos       // where the loop begins
 	end     token.Pos       // where the loop ends
@@ -26,7 +25,7 @@ type observerLoop struct {
 }
 
 type observerClass struct {
-	owner    *typeInfo
+	Owner    *reader.TypeInfo
 	lists    map[string]ast.Expr   // field -> the type of one kept thing
 	maps     map[string]bool       // fields that are maps of lists
 	puts     map[string][]ast.Expr // field -> types of the parameters put in
@@ -35,13 +34,13 @@ type observerClass struct {
 	siblings map[string][]string // a field of the same objects invalidates its lists
 }
 
-func findObserver(sg *signFinder) {
+func findObserver(sg *reader.Facts) {
 	findObserverMapTypes(sg)
 	findObserverSingleFunc(sg)
 	// read: one class at a time: which fields keep, which methods put, call or read.
 	var classes []*observerClass
-	for _, t := range sg.structs {
-		if sg.s.records[t.name] == nil {
+	for _, t := range sg.Structs {
+		if sg.S.Records[t.Name] == nil {
 			continue
 		}
 		if oc := readObserver(sg, t); oc != nil {
@@ -61,8 +60,8 @@ func findObserver(sg *signFinder) {
 			}
 			loops := append([]observerLoop{}, oc.loops[name]...)
 			sort.Slice(loops, func(i, j int) bool {
-				if loops[i].from.rel != loops[j].from.rel {
-					return loops[i].from.rel < loops[j].from.rel
+				if loops[i].From.Rel != loops[j].From.Rel {
+					return loops[i].From.Rel < loops[j].From.Rel
 				}
 				return loops[i].callPos < loops[j].callPos
 			})
@@ -73,57 +72,57 @@ func findObserver(sg *signFinder) {
 				if loop.madeUse {
 					continue // an object built here and handed on is a build, not a notice
 				}
-				parts := []string{oc.owner.name}
+				parts := []string{oc.Owner.Name}
 				for _, cand := range append(append([]ast.Expr{}, oc.puts[name]...), oc.lists[name]) {
-					if iface := sg.interfaceOf(cand, oc.owner.from); iface != nil {
-						parts = append(parts, sg.belowTypes(iface)...)
+					if iface := sg.InterfaceOf(cand, oc.Owner.From); iface != nil {
+						parts = append(parts, sg.BelowTypes(iface)...)
 						break
 					}
 				}
-				addGroup(oc.owner.name, "observer", oc.owner.name, loop.from.rel, sg.s.line(loop.callPos), parts)
+				reader.AddGroup(oc.Owner.Name, "observer", oc.Owner.Name, loop.From.Rel, sg.S.Line(loop.callPos), parts)
 				break
 			}
 		}
 	}
 }
 
-func readObserver(sg *signFinder, t *typeInfo) *observerClass {
+func readObserver(sg *reader.Facts, t *reader.TypeInfo) *observerClass {
 	lists := map[string]ast.Expr{}
 	maps := map[string]bool{}
-	for _, f := range sg.fields[t] {
-		if f.embedded {
+	for _, f := range sg.Fields[t] {
+		if f.Embedded {
 			continue
 		}
-		elt := keptElt(f.typ)
+		elt := keptElt(f.Typ)
 		if elt == nil {
 			continue
 		}
-		switch sg.kindOf(elt, f.from, 0) {
-		case kindObject, kindInterface, kindFunc:
-			lists[f.name] = elt
-			_, isMap := unwrapParen(f.typ).(*ast.MapType)
-			maps[f.name] = isMap
+		switch sg.KindOf(elt, f.From, 0) {
+		case reader.KindObject, reader.KindInterface, reader.KindFunc:
+			lists[f.Name] = elt
+			_, isMap := reader.UnwrapParen(f.Typ).(*ast.MapType)
+			maps[f.Name] = isMap
 		}
 	}
 	if len(lists) == 0 {
 		return nil
 	}
-	oc := &observerClass{owner: t, lists: lists, maps: maps, puts: map[string][]ast.Expr{},
+	oc := &observerClass{Owner: t, lists: lists, maps: maps, puts: map[string][]ast.Expr{},
 		reads: map[string]bool{}, loops: map[string][]observerLoop{}, siblings: map[string][]string{}}
 	for name, elt := range lists {
-		key := sg.heldKey(elt, t.from)
-		for _, f := range sg.fields[t] {
-			if f.embedded || f.name == name {
+		key := sg.HeldKey(elt, t.From)
+		for _, f := range sg.Fields[t] {
+			if f.Embedded || f.Name == name {
 				continue
 			}
-			if sg.heldKey(f.typ, t.from) == key {
-				oc.siblings[f.name] = append(oc.siblings[f.name], name)
+			if sg.HeldKey(f.Typ, t.From) == key {
+				oc.siblings[f.Name] = append(oc.siblings[f.Name], name)
 			}
 		}
 	}
-	for i := range sg.methods[t] {
-		md := &sg.methods[t][i]
-		if md.decl.Body == nil || md.recv == "" {
+	for i := range sg.Methods[t] {
+		md := &sg.Methods[t][i]
+		if md.Decl.Body == nil || md.Recv == "" {
 			continue
 		}
 		readObserverMethod(sg, oc, md)
@@ -133,12 +132,12 @@ func readObserver(sg *signFinder, t *typeInfo) *observerClass {
 
 // keptElt gives the type of one kept thing of a list field: `[]T` or a map of lists `map[K][]T`.
 func keptElt(e ast.Expr) ast.Expr {
-	e = unwrapParen(e)
-	if elt, ok := sliceOf(e); ok {
+	e = reader.UnwrapParen(e)
+	if elt, ok := reader.SliceOf(e); ok {
 		return elt
 	}
-	if _, val, ok := mapOf(e); ok {
-		if elt, ok := sliceOf(val); ok {
+	if _, val, ok := reader.MapOf(e); ok {
+		if elt, ok := reader.SliceOf(val); ok {
 			return elt
 		}
 	}
@@ -147,29 +146,17 @@ func keptElt(e ast.Expr) ast.Expr {
 
 // stripIndexes walks out of `s.f[key]` to the field itself.
 func stripIndexes(e ast.Expr) ast.Expr {
-	e = unwrapParen(e)
+	e = reader.UnwrapParen(e)
 	for {
 		switch t := e.(type) {
 		case *ast.IndexExpr:
-			e = unwrapParen(t.X)
+			e = reader.UnwrapParen(t.X)
 		case *ast.IndexListExpr:
-			e = unwrapParen(t.X)
+			e = reader.UnwrapParen(t.X)
 		default:
 			return e
 		}
 	}
-}
-
-// interfaceOf names the contract of this project an expression of a type stands for.
-func (sg *signFinder) interfaceOf(e ast.Expr, from *source) *typeInfo {
-	one := sg.typeInfoOf(e, from)
-	if one == nil || !isInterface(one) {
-		return nil
-	}
-	if len(sg.ifaceMethods(one)) == 0 {
-		return nil // the empty interface carries anything, it is no contract
-	}
-	return one
 }
 
 // isNilExpr says an expression is the word nil.
@@ -178,29 +165,14 @@ func isAppend(c *ast.CallExpr) bool {
 	return ok && id.Name == "append"
 }
 
-// paramType gives the declared type of one parameter of a method.
-func paramType(md *methodInfo, name string) ast.Expr {
-	if md.decl.Type.Params == nil {
-		return nil
-	}
-	for _, p := range md.decl.Type.Params.List {
-		for _, n := range p.Names {
-			if n.Name == name {
-				return p.Type
-			}
-		}
-	}
-	return nil
-}
-
 func isNilExpr(e ast.Expr) bool {
-	id, ok := unwrapParen(e).(*ast.Ident)
+	id, ok := reader.UnwrapParen(e).(*ast.Ident)
 	return ok && id.Name == "nil"
 }
 
 // readObserverMethod writes down what one method does with the kept lists of its class.
-func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
-	recv, params := md.recv, paramsOf(md.decl)
+func readObserverMethod(sg *reader.Facts, oc *observerClass, md *reader.MethodInfo) {
+	recv, params := md.Recv, reader.ParamsOf(md.Decl)
 	copies := map[string]string{} // a local holding a kept list: name -> field
 	listBase := func(e ast.Expr) (string, bool) {
 		switch y := stripIndexes(e).(type) {
@@ -220,7 +192,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 		return "", false
 	}
 	whole := func(e ast.Expr) bool { // the list itself, not one entry of it
-		switch unwrapParen(e).(type) {
+		switch reader.UnwrapParen(e).(type) {
 		case *ast.IndexExpr, *ast.IndexListExpr:
 			return false
 		}
@@ -283,7 +255,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 		if e == nil {
 			return
 		}
-		switch x := unwrapParen(e).(type) {
+		switch x := reader.UnwrapParen(e).(type) {
 		case *ast.CallExpr:
 			if id, ok := x.Fun.(*ast.Ident); ok && (id.Name == "len" || id.Name == "cap") && len(x.Args) == 1 {
 				return // the size of the list is not the data of its objects
@@ -343,7 +315,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 			siblingOf(x)
 			mark(x.X, false)
 		case *ast.BinaryExpr:
-			if one, is := isNilCheck(x); is {
+			if one, is := reader.IsNilCheck(x); is {
 				mark(one, true) // `s.f == nil` asks the list itself, not its objects
 				return
 			}
@@ -449,7 +421,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 						writesPlain[field] = true
 						continue
 					}
-					call, isCall := unwrapParen(x.Rhs[0]).(*ast.CallExpr)
+					call, isCall := reader.UnwrapParen(x.Rhs[0]).(*ast.CallExpr)
 					if !isCall || !isAppend(call) || len(call.Args) < 2 {
 						writesPlain[field] = true // an emptied or replaced list
 						continue
@@ -459,13 +431,13 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 						writesPlain[field] = true
 						continue
 					}
-					if whole(lhs) && !sg.isPointerRecv(md) {
+					if whole(lhs) && !sg.IsPointerRecv(md) {
 						continue // a write to a copy of the receiver keeps nothing, and reads nothing
 					}
 					for _, arg := range call.Args[1:] {
 						name := ""
 						if ell, is := arg.(*ast.Ellipsis); is {
-							arg = unwrapParen(ell.Elt)
+							arg = reader.UnwrapParen(ell.Elt)
 						}
 						if id, is := arg.(*ast.Ident); is && params[id.Name] {
 							name = id.Name
@@ -474,7 +446,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 							markAll(arg) // a kept thing that is not a parameter: the list fills itself
 							continue
 						}
-						if typ := paramType(md, name); typ != nil {
+						if typ := reader.ParamType(md, name); typ != nil {
 							puts[field] = append(puts[field], typ)
 						}
 					}
@@ -576,7 +548,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 			}
 		}
 	}
-	stmts(md.decl.Body.List)
+	stmts(md.Decl.Body.List)
 
 	// merge the facts of this method: a plain write where a notice walks drains the list;
 	// an identity walk only serves a remove method, and that one writes the field.
@@ -591,7 +563,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 				if at >= list[i].start || !list[i].handed[name] {
 					continue
 				}
-				if usedAfter(md.decl.Body, name, list[i].end) {
+				if usedAfter(md.Decl.Body, name, list[i].end) {
 					list[i].madeUse = true
 					break
 				}
@@ -613,7 +585,7 @@ func readObserverMethod(sg *signFinder, oc *observerClass, md *methodInfo) {
 }
 
 // builtMade names the locals a method fills with a newly made thing, and where the write stands.
-func builtMade(md *methodInfo) map[string]token.Pos {
+func builtMade(md *reader.MethodInfo) map[string]token.Pos {
 	made := map[string]token.Pos{}
 	var walk func(list []ast.Stmt)
 	walk = func(list []ast.Stmt) {
@@ -645,7 +617,7 @@ func builtMade(md *methodInfo) map[string]token.Pos {
 			}
 		}
 	}
-	walk(md.decl.Body.List)
+	walk(md.Decl.Body.List)
 	return made
 }
 
@@ -695,7 +667,7 @@ func (lf *loopFacts) expr(e ast.Expr, ctx int) {
 	if e == nil {
 		return
 	}
-	switch x := unwrapParen(e).(type) {
+	switch x := reader.UnwrapParen(e).(type) {
 	case *ast.Ident:
 		if x.Name == lf.item {
 			lf.use(ctx)
@@ -754,7 +726,7 @@ func oneOf(other ast.Expr) int {
 	if isNilExpr(other) {
 		return 0
 	}
-	if id, ok := unwrapParen(other).(*ast.Ident); ok && id.Name != "_" {
+	if id, ok := reader.UnwrapParen(other).(*ast.Ident); ok && id.Name != "_" {
 		return 1
 	}
 	return 3
@@ -770,8 +742,8 @@ func (lf *loopFacts) stmts(list []ast.Stmt) {
 				continue
 			}
 			isItem := false
-			if sel, is := unwrapParen(call.Fun).(*ast.SelectorExpr); is {
-				if id, is := unwrapParen(sel.X).(*ast.Ident); is && id.Name == lf.item {
+			if sel, is := reader.UnwrapParen(call.Fun).(*ast.SelectorExpr); is {
+				if id, is := reader.UnwrapParen(sel.X).(*ast.Ident); is && id.Name == lf.item {
 					lf.calls++
 					if lf.method == "" {
 						lf.method = sel.Sel.Name
@@ -783,7 +755,7 @@ func (lf *loopFacts) stmts(list []ast.Stmt) {
 				} else {
 					lf.expr(sel.X, 3)
 				}
-			} else if id, is := unwrapParen(call.Fun).(*ast.Ident); is && id.Name == lf.item {
+			} else if id, is := reader.UnwrapParen(call.Fun).(*ast.Ident); is && id.Name == lf.item {
 				lf.calls++
 				if lf.at == token.NoPos {
 					lf.at = call.Pos()
@@ -811,7 +783,7 @@ func (lf *loopFacts) stmts(list []ast.Stmt) {
 			}
 		case *ast.IfStmt:
 			onlyBranch := len(x.Body.List) == 1
-			if b, is := unwrapParen(x.Cond).(*ast.BinaryExpr); is && (b.Op == token.EQL || b.Op == token.NEQ) {
+			if b, is := reader.UnwrapParen(x.Cond).(*ast.BinaryExpr); is && (b.Op == token.EQL || b.Op == token.NEQ) {
 				lItem := isItemIdent(b.X, lf.item)
 				rItem := isItemIdent(b.Y, lf.item)
 				other := b.X
@@ -864,28 +836,28 @@ func (lf *loopFacts) other(n ast.Node) {
 }
 
 func isItemIdent(e ast.Expr, item string) bool {
-	id, ok := unwrapParen(e).(*ast.Ident)
+	id, ok := reader.UnwrapParen(e).(*ast.Ident)
 	return ok && id.Name == item
 }
 
 func isIdentExpr(e ast.Expr) bool {
-	_, ok := unwrapParen(e).(*ast.Ident)
+	_, ok := reader.UnwrapParen(e).(*ast.Ident)
 	return ok
 }
 
 // localReceiver says the call goes to a local of the loop: a parameter or a named value,
 // never a field of the class, a package or a call — only a plain word counts.
 func localReceiver(call *ast.CallExpr) bool {
-	sel, ok := unwrapParen(call.Fun).(*ast.SelectorExpr)
+	sel, ok := reader.UnwrapParen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
-	_, is := unwrapParen(sel.X).(*ast.Ident)
+	_, is := reader.UnwrapParen(sel.X).(*ast.Ident)
 	return is
 }
 
 // rangeLoopOf classifies one `for _, item := range list` walk.
-func rangeLoopOf(md *methodInfo, x *ast.RangeStmt, fieldRef func(ast.Expr) (string, bool)) (observerLoop, loopClass) {
+func rangeLoopOf(md *reader.MethodInfo, x *ast.RangeStmt, fieldRef func(ast.Expr) (string, bool)) (observerLoop, loopClass) {
 	_ = fieldRef
 	if x.Body == nil {
 		return observerLoop{}, loopNone
@@ -900,7 +872,7 @@ func rangeLoopOf(md *methodInfo, x *ast.RangeStmt, fieldRef func(ast.Expr) (stri
 }
 
 // indexLoopOf classifies one `for i ... { v := list[i]; call on v }` walk over a slice field.
-func indexLoopOf(md *methodInfo, x *ast.ForStmt, fieldRef func(ast.Expr) (string, bool),
+func indexLoopOf(md *reader.MethodInfo, x *ast.ForStmt, fieldRef func(ast.Expr) (string, bool),
 	oc *observerClass) (string, observerLoop, ast.Stmt, loopClass) {
 	if x.Body == nil || len(x.Body.List) == 0 {
 		return "", observerLoop{}, nil, loopNone
@@ -914,7 +886,7 @@ func indexLoopOf(md *methodInfo, x *ast.ForStmt, fieldRef func(ast.Expr) (string
 		if !is || len(a.Lhs) != 1 || len(a.Rhs) != 1 || a.Tok != token.DEFINE {
 			continue
 		}
-		idx, is := unwrapParen(a.Rhs[0]).(*ast.IndexExpr)
+		idx, is := reader.UnwrapParen(a.Rhs[0]).(*ast.IndexExpr)
 		if !is {
 			continue
 		}
@@ -956,11 +928,11 @@ func sliceField(oc *observerClass, field string) bool {
 	return !oc.maps[field]
 }
 
-func loopOf(lf *loopFacts, md *methodInfo, start, end token.Pos) (observerLoop, loopClass) {
+func loopOf(lf *loopFacts, md *reader.MethodInfo, start, end token.Pos) (observerLoop, loopClass) {
 	switch {
 	case lf.notify && lf.calls > 0:
-		return observerLoop{from: md.from, callPos: lf.at, start: start, end: end,
-			enclose: md.name, called: lf.method, handed: lf.handed}, loopNotify
+		return observerLoop{From: md.From, callPos: lf.at, start: start, end: end,
+			enclose: md.Name, called: lf.method, handed: lf.handed}, loopNotify
 	case lf.scan && lf.calls == 0 && lf.uses > 0:
 		return observerLoop{}, loopScan
 	}
@@ -968,7 +940,7 @@ func loopOf(lf *loopFacts, md *methodInfo, start, end token.Pos) (observerLoop, 
 }
 
 func builtThing(e ast.Expr) bool {
-	switch unwrapParen(e).(type) {
+	switch reader.UnwrapParen(e).(type) {
 	case *ast.CompositeLit, *ast.CallExpr, *ast.UnaryExpr:
 		return true
 	}
@@ -993,60 +965,60 @@ func usedAfter(body *ast.BlockStmt, name string, after token.Pos) bool {
 
 // findObserverMapTypes: a named map type of lists, e.g. `type LevelHooks map[Level][]Hook`,
 // whose own methods put a parameter in and walk a list calling every kept one.
-func findObserverMapTypes(sg *signFinder) {
-	for _, t := range sg.s.types {
-		mt, ok := t.spec.Type.(*ast.MapType)
+func findObserverMapTypes(sg *reader.Facts) {
+	for _, t := range sg.S.Types {
+		mt, ok := t.Spec.Type.(*ast.MapType)
 		if !ok {
 			continue
 		}
-		elt, ok := sliceOf(mt.Value)
+		elt, ok := reader.SliceOf(mt.Value)
 		if !ok {
 			continue
 		}
-		switch sg.kindOf(elt, t.from, 0) {
-		case kindObject, kindInterface, kindFunc:
+		switch sg.KindOf(elt, t.From, 0) {
+		case reader.KindObject, reader.KindInterface, reader.KindFunc:
 		default:
 			continue
 		}
 		puts := false
-		var notify *methodInfo
+		var notify *reader.MethodInfo
 		var notifyPos token.Pos
 		read := false
-		for i := range sg.methods[t] {
-			md := &sg.methods[t][i]
-			if md.decl.Body == nil || md.recv == "" {
+		for i := range sg.Methods[t] {
+			md := &sg.Methods[t][i]
+			if md.Decl.Body == nil || md.Recv == "" {
 				continue
 			}
-			for _, st := range flattenStmts(md.decl.Body) {
+			for _, st := range reader.FlattenStmts(md.Decl.Body) {
 				switch x := st.(type) {
 				case *ast.AssignStmt:
 					if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
 						continue
 					}
-					idx, ok := unwrapParen(x.Lhs[0]).(*ast.IndexExpr)
-					if !ok || !isRecvIndex(idx, md.recv) {
+					idx, ok := reader.UnwrapParen(x.Lhs[0]).(*ast.IndexExpr)
+					if !ok || !isRecvIndex(idx, md.Recv) {
 						continue
 					}
-					if call, ok := unwrapParen(x.Rhs[0]).(*ast.CallExpr); ok && isAppend(call) {
-						params := paramsOf(md.decl)
+					if call, ok := reader.UnwrapParen(x.Rhs[0]).(*ast.CallExpr); ok && isAppend(call) {
+						params := reader.ParamsOf(md.Decl)
 						for _, arg := range call.Args[1:] {
-							if id, ok := unwrapParen(arg).(*ast.Ident); ok && params[id.Name] {
+							if id, ok := reader.UnwrapParen(arg).(*ast.Ident); ok && params[id.Name] {
 								puts = true
 							}
 						}
 					}
 				case *ast.ReturnStmt:
 					for _, res := range x.Results {
-						if idx, ok := unwrapParen(res).(*ast.IndexExpr); ok && isRecvIndex(idx, md.recv) {
+						if idx, ok := reader.UnwrapParen(res).(*ast.IndexExpr); ok && isRecvIndex(idx, md.Recv) {
 							read = true
 						}
 					}
 				}
 			}
 			if notify == nil {
-				for _, st := range flattenStmts(md.decl.Body) {
+				for _, st := range reader.FlattenStmts(md.Decl.Body) {
 					if rs, ok := st.(*ast.RangeStmt); ok {
-						if idx, ok := unwrapParen(rs.X).(*ast.IndexExpr); ok && isRecvIndex(idx, md.recv) {
+						if idx, ok := reader.UnwrapParen(rs.X).(*ast.IndexExpr); ok && isRecvIndex(idx, md.Recv) {
 							if item, ok := rs.Value.(*ast.Ident); ok && item.Name != "_" {
 								if pos, ok := mapTypeNotifyCall(rs.Body, item.Name); ok {
 									notify, notifyPos = md, pos
@@ -1060,21 +1032,21 @@ func findObserverMapTypes(sg *signFinder) {
 		if !puts || notify == nil || read {
 			continue
 		}
-		parts := []string{t.name}
-		if iface := sg.interfaceOf(elt, t.from); iface != nil {
-			parts = append(parts, sg.belowTypes(iface)...)
+		parts := []string{t.Name}
+		if iface := sg.InterfaceOf(elt, t.From); iface != nil {
+			parts = append(parts, sg.BelowTypes(iface)...)
 		}
-		addGroup(t.name, "observer", t.name, notify.from.rel, sg.s.line(notifyPos), parts)
+		reader.AddGroup(t.Name, "observer", t.Name, notify.From.Rel, sg.S.Line(notifyPos), parts)
 	}
 }
 
 func isRecvIndex(idx *ast.IndexExpr, recv string) bool {
-	sel, ok := unwrapParen(idx.X).(*ast.SelectorExpr)
+	sel, ok := reader.UnwrapParen(idx.X).(*ast.SelectorExpr)
 	if ok {
 		_ = sel
 		return false
 	}
-	id, ok := unwrapParen(idx.X).(*ast.Ident)
+	id, ok := reader.UnwrapParen(idx.X).(*ast.Ident)
 	return ok && id.Name == recv
 }
 
@@ -1083,24 +1055,24 @@ func isRecvIndex(idx *ast.IndexExpr, recv string) bool {
 func mapTypeNotifyCall(body *ast.BlockStmt, item string) (token.Pos, bool) {
 	called := false
 	var pos token.Pos
-	for _, st := range flattenStmts(body) {
+	for _, st := range reader.FlattenStmts(body) {
 		switch x := st.(type) {
 		case *ast.ExprStmt:
-			if call, ok := unwrapParen(x.X).(*ast.CallExpr); ok {
-				if sel, ok := unwrapParen(call.Fun).(*ast.SelectorExpr); ok {
-					if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == item {
+			if call, ok := reader.UnwrapParen(x.X).(*ast.CallExpr); ok {
+				if sel, ok := reader.UnwrapParen(call.Fun).(*ast.SelectorExpr); ok {
+					if id, ok := reader.UnwrapParen(sel.X).(*ast.Ident); ok && id.Name == item {
 						called, pos = true, call.Pos()
 					}
 				}
-				if id, ok := unwrapParen(call.Fun).(*ast.Ident); ok && id.Name == item {
+				if id, ok := reader.UnwrapParen(call.Fun).(*ast.Ident); ok && id.Name == item {
 					called, pos = true, call.Pos()
 				}
 			}
 		case *ast.IfStmt:
 			ast.Inspect(x.Init, func(n ast.Node) bool {
 				if call, ok := n.(*ast.CallExpr); ok {
-					if sel, ok := unwrapParen(call.Fun).(*ast.SelectorExpr); ok {
-						if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == item {
+					if sel, ok := reader.UnwrapParen(call.Fun).(*ast.SelectorExpr); ok {
+						if id, ok := reader.UnwrapParen(sel.X).(*ast.Ident); ok && id.Name == item {
 							called, pos = true, call.Pos()
 						}
 					}
@@ -1117,11 +1089,11 @@ func mapTypeNotifyCall(body *ast.BlockStmt, item string) (token.Pos, bool) {
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.SelectorExpr:
-			if id, ok := unwrapParen(x.X).(*ast.Ident); ok && id.Name == item {
+			if id, ok := reader.UnwrapParen(x.X).(*ast.Ident); ok && id.Name == item {
 				uses++
 			}
 		case *ast.CallExpr:
-			if id, ok := unwrapParen(x.Fun).(*ast.Ident); ok && id.Name == item {
+			if id, ok := reader.UnwrapParen(x.Fun).(*ast.Ident); ok && id.Name == item {
 				uses++
 			}
 		}
@@ -1132,29 +1104,29 @@ func mapTypeNotifyCall(body *ast.BlockStmt, item string) (token.Pos, bool) {
 
 // findObserverSingleFunc: a class keeps one function, a method hands it a parameter, and
 // another method calls it from inside a loop.
-func findObserverSingleFunc(sg *signFinder) {
-	for _, t := range sg.structs {
-		if sg.s.records[t.name] == nil {
+func findObserverSingleFunc(sg *reader.Facts) {
+	for _, t := range sg.Structs {
+		if sg.S.Records[t.Name] == nil {
 			continue
 		}
-		for _, f := range sg.fields[t] {
-			if f.embedded || sg.kindOf(f.typ, f.from, 0) != kindFunc {
+		for _, f := range sg.Fields[t] {
+			if f.Embedded || sg.KindOf(f.Typ, f.From, 0) != reader.KindFunc {
 				continue
 			}
 			put, call := false, false
-			var callMd *methodInfo
+			var callMd *reader.MethodInfo
 			var callPos token.Pos
-			for i := range sg.methods[t] {
-				md := &sg.methods[t][i]
-				if md.decl.Body == nil || md.recv == "" {
+			for i := range sg.Methods[t] {
+				md := &sg.Methods[t][i]
+				if md.Decl.Body == nil || md.Recv == "" {
 					continue
 				}
-				params := paramsOf(md.decl)
-				for _, st := range flattenStmts(md.decl.Body) {
+				params := reader.ParamsOf(md.Decl)
+				for _, st := range reader.FlattenStmts(md.Decl.Body) {
 					if a, ok := st.(*ast.AssignStmt); ok && len(a.Lhs) == 1 && len(a.Rhs) == 1 {
-						if sel, ok := unwrapParen(a.Lhs[0]).(*ast.SelectorExpr); ok {
-							if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == md.recv && sel.Sel.Name == f.name {
-								if id, ok := unwrapParen(a.Rhs[0]).(*ast.Ident); ok && params[id.Name] {
+						if sel, ok := reader.UnwrapParen(a.Lhs[0]).(*ast.SelectorExpr); ok {
+							if id, ok := reader.UnwrapParen(sel.X).(*ast.Ident); ok && id.Name == md.Recv && sel.Sel.Name == f.Name {
+								if id, ok := reader.UnwrapParen(a.Rhs[0]).(*ast.Ident); ok && params[id.Name] {
 									put = true
 								}
 							}
@@ -1162,7 +1134,7 @@ func findObserverSingleFunc(sg *signFinder) {
 					}
 				}
 				if !call {
-					ast.Inspect(md.decl.Body, func(n ast.Node) bool {
+					ast.Inspect(md.Decl.Body, func(n ast.Node) bool {
 						var body *ast.BlockStmt
 						switch x := n.(type) {
 						case *ast.ForStmt:
@@ -1177,8 +1149,8 @@ func findObserverSingleFunc(sg *signFinder) {
 						}
 						ast.Inspect(body, func(m ast.Node) bool {
 							if ce, ok := m.(*ast.CallExpr); ok {
-								if sel, ok := unwrapParen(ce.Fun).(*ast.SelectorExpr); ok {
-									if id, ok := unwrapParen(sel.X).(*ast.Ident); ok && id.Name == md.recv && sel.Sel.Name == f.name {
+								if sel, ok := reader.UnwrapParen(ce.Fun).(*ast.SelectorExpr); ok {
+									if id, ok := reader.UnwrapParen(sel.X).(*ast.Ident); ok && id.Name == md.Recv && sel.Sel.Name == f.Name {
 										call, callMd, callPos = true, md, ce.Pos()
 										return false
 									}
@@ -1191,9 +1163,18 @@ func findObserverSingleFunc(sg *signFinder) {
 				}
 			}
 			if put && call {
-				addGroup(t.name, "observer", t.name, callMd.from.rel, sg.s.line(callPos), []string{t.name})
+				reader.AddGroup(t.Name, "observer", t.Name, callMd.From.Rel, sg.S.Line(callPos), []string{t.Name})
 				break
 			}
 		}
 	}
 }
+
+type sign struct{}
+
+// New makes the sign of this pattern.
+func New() reader.Sign { return &sign{} }
+
+func (*sign) Read(*reader.Facts) {}
+
+func (*sign) Join(f *reader.Facts) { findObserver(f) }
