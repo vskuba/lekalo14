@@ -600,29 +600,7 @@ test("not a pipe: two functions, the same function twice, data not handed back, 
     assert.deepEqual(signGroups({ "a.js": text }), [], text);
 });
 
-test("a parent calls its own method and three children return a new object from it", () => {
-  const text = [
-    "class Product {}",
-    "class Factory { make() { return this.create(); } create() { return null; } }",
-    "class A extends Factory { create() { return new Product(); } }",
-    "class B extends Factory { create() { return new Product(); } }",
-    "class C extends Factory { create() { return new Product(); } }",
-  ].join("\n");
-  const got = signGroups({ "a.js": text });
-  assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [["factory_method", "a.Factory::create", [["a.A", "a.js"], ["a.B", "a.js"], ["a.C", "a.js"]]]]);
-});
 
-test("not a factory method: two children, a foreign object, a null return, no parent call, no parent", () => {
-  const product = "class Product {}\n";
-  for (const text of [
-    product + "class F { make() { return this.create(); } create() {} }\nclass A extends F { create() { return new Product(); } }\nclass B extends F { create() { return new Product(); } }",
-    product + "class F { make() { return this.create(); } create() {} }\nclass A extends F { create() { return new Date(); } }\nclass B extends F { create() { return new Product(); } }\nclass C extends F { create() { return new Product(); } }",
-    product + "class F { make() { return this.create(); } create() {} }\nclass A extends F { create() { return null; } }\nclass B extends F { create() { return new Product(); } }\nclass C extends F { create() { return new Product(); } }",
-    product + "class F { make() { return 1; } create() {} }\nclass A extends F { create() { return new Product(); } }\nclass B extends F { create() { return new Product(); } }\nclass C extends F { create() { return new Product(); } }",
-    product + "class A { create() { return new Product(); } }\nclass B { create() { return new Product(); } }\nclass C { create() { return new Product(); } }",
-  ])
-    assert.deepEqual(signGroups({ "a.js": text }), [], text);
-});
 
 test("a state context passes calls to its state, and three state classes put the next state in it", () => {
   const ts = [

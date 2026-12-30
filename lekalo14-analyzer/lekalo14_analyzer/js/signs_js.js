@@ -871,7 +871,6 @@ class Signs {
     this.wrappers();
     this.visitors();
     this.pipes();
-    this.factories();
     this.states();
     for (const sign of this.signs || []) sign.join(this);
     this.oneNamePerClass();
@@ -2216,68 +2215,6 @@ class Signs {
     for (const row of rows) {
       const owner = this.ownerOf(row.file);
       if (owner) this.addGroup(owner, "pipes_and_filters", row.name, row.file, row.line, row.parts);
-    }
-  }
-
-
-  factories() {
-    const rows = new Map(); // parent::method -> {parent, method, line, parts}
-    const calledBy = new Map(); // class -> method -> line of a call on this
-    for (const info of this.classes.values()) {
-      const read = body => {
-        if (!body) return;
-        walk(body, call => {
-          if (!isCall(call) || !isMember(call.callee) || call.callee.computed) return;
-          if (call.callee.object.type !== "ThisExpression") return;
-          const name = keyName(call.callee.property);
-          if (!name) return;
-          if (!calledBy.has(info.full)) calledBy.set(info.full, new Map());
-          if (!calledBy.get(info.full).has(name)) calledBy.get(info.full).set(name, lineOf(call));
-        });
-      };
-      for (const method of info.methods.values()) {
-        if (!method.node || method.noBody) continue;
-        read(method.node.body);
-      }
-      if (info.ctor) read(info.ctor.body);
-    }
-    for (const info of this.classes.values()) {
-      for (const method of info.methods.values()) {
-        if (!method.node || method.noBody) continue;
-        const body = method.node.body;
-        if (!body) continue;
-        const made = [];
-        let bad = false;
-        let returns = 0;
-        walk(body, n => {
-          if (n.type !== "ReturnStatement") return;
-          returns++;
-          const value = n.argument;
-          if (!value || value.type !== "NewExpression") {
-            bad = true;
-            return;
-          }
-          const name = this.resolveName(value.callee, info.file);
-          if (!name || !this.classes.has(name)) bad = true;
-          else made.push(name);
-        });
-        if (!returns || bad || !made.length) continue;
-        for (const parent of this.above(info.full)) {
-          const parentInfo = this.classes.get(parent);
-          if (!parentInfo) continue;
-          if (!parentInfo.methods.has(method.name)) continue;
-          const line = calledBy.get(parent)?.get(method.name);
-          if (line === undefined) continue;
-          const key = parent + "::" + method.name;
-          if (!rows.has(key)) rows.set(key, { parent, method: method.name, line, parts: new Set(), file: parentInfo.file });
-          rows.get(key).parts.add(info.full);
-        }
-      }
-    }
-    for (const one of rows.values()) {
-      if (one.parts.size < 3) continue;
-      const owner = this.byName.get(one.parent);
-      this.addGroup(owner, "factory_method", one.parent + "::" + one.method, one.file, one.line, [...one.parts]);
     }
   }
 
