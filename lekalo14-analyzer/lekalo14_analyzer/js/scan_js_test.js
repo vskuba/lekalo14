@@ -140,25 +140,7 @@ function signGroups(files) {
 
 
 
-test("an iterator walks its own items through Symbol.iterator", () => {
-  for (const text of [
-    "class Bag { constructor(items) { this.items = items; } *[Symbol.iterator]() { yield* this.items; } }",
-    "class Bag {\n constructor(items) { this.items = items; }\n async *[Symbol.asyncIterator]() { for (const x of this.items) yield x; }\n }",
-  ]) {
-    const got = signGroups({ "a.js": text });
-    assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [["iterator", "a.Bag", [["a.Bag", "a.js"]]]]);
-  }
-});
 
-test("not an iterator: no own items, another symbol, a plain method", () => {
-  for (const text of [
-    "class Bag { [Symbol.iterator]() { return [][Symbol.iterator](); } }",
-    "class Bag { [Symbol.iterator]() { return this; } }",
-    "class Bag { [Symbol.toStringTag]() { return this.name; } }",
-    "class Bag { iterator() { return this.items; } }",
-  ])
-    assert.deepEqual(signGroups({ "a.js": text }), [], text);
-});
 
 test("a table of parts called by key is a strategy", () => {
   const parts = "function one(x) { return x; }\nfunction two(x) { return x; }\nclass Three { constructor(x) { this.x = x; } }\n";

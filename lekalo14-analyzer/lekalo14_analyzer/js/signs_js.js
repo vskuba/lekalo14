@@ -864,7 +864,6 @@ class Signs {
   }
 
   join() {
-    this.iterators();
     this.strategies();
     this.observers();
     this.providers();
@@ -896,26 +895,6 @@ class Signs {
     }
   }
 
-  iterators() {
-    for (const info of this.classes.values()) {
-      for (const one of info.symbolMethods) {
-        if (one.static || !one.node) continue;
-        const body = one.node.body;
-        if (!body) continue;
-        let own = false;
-        walk(body, n => {
-          if (own) return false;
-          if (isMember(n) && n.object.type === "ThisExpression" && propName(n.property)) own = true;
-        });
-        if (!own) continue;
-        this.addGroup(info.record, "iterator", info.full, info.record.file, lineOf(one.node), [info.full]);
-        break;
-      }
-    }
-  }
-
-
-  /** Known functions and classes of the project: full names a table may hold. */
   knownParts() {
     const out = new Set();
     for (const r of this.records) {
