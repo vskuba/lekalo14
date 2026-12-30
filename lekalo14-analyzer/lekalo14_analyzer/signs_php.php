@@ -42,7 +42,7 @@ class PhpSigns
     /** [receiver type, file, line] */
     private array $keptClones = [];
     private NodeFinder $finder;
-    /** @var object[] The signs of the folder signs/php, in the order of their file names */
+    /** @var object[] The signs of the folders signs/<pattern>/php.php, in folder order */
     private array $signs = [];
     /** The classes of the file being read, and the imported names of its file. */
     private array $currentClasses = [];
@@ -54,7 +54,7 @@ class PhpSigns
     public function __construct(private string $root = '')
     {
         $this->finder = new NodeFinder();
-        $paths = glob(__DIR__.'/signs/php/*.php') ?: [];
+        $paths = glob(__DIR__.'/signs/*/php.php') ?: [];
         sort($paths);
         foreach ($paths as $path) {
             $sign = require $path;
