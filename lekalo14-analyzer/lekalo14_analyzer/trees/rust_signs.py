@@ -412,9 +412,6 @@ class RustSigns:
     def join(self, records):
         Types(records)
         self.collect()
-        self.iterator()
-        self.singleton()
-        self.visitor()
         self.strategy()
         self.pipes()
         self.builder()
@@ -648,107 +645,6 @@ class RustSigns:
             full = self.resolve(word, source, space)
             return bool(full and impl.trait_full in self.language.records.get(full, {}).get('impl', ()))
         return False
-
-    # ---- iterator ----
-
-    def iterator(self):
-        for impl in self.impls:
-            if impl.trait_word.split('.')[-1] not in ('Iterator', 'IntoIterator'):
-                continue
-            struct = self.structs.get(impl.record)
-            if struct is None or impl.record not in self.language.records:
-                continue
-            for function in impl.functions:
-                name = text(function.child_by_field_name('name'))
-                if name == 'next' and impl.trait_word.split('.')[-1] == 'Iterator':
-                    for one in walk(function):
-                        if call_on(one, 'pop') or call_on(one, 'next') or call_on(one, 'drain'):
-                            inner = one.child_by_field_name('function').child_by_field_name('value')
-                            if is_self_field(inner) and text(inner.child_by_field_name('field')) in struct.fields:
-                                node = struct.fields[text(inner.child_by_field_name('field'))][0]
-                                if head(node) == 'Vec' or head(node).endswith('IntoIter'):
-                                    add(self.language.records[impl.record], 'iterator', impl.trait_full, impl.source.rel,
-                                        function.start_point.row + 1, [impl.record])
-                                    break
-                if name == 'into_iter' and impl.trait_word.split('.')[-1] == 'IntoIterator':
-                    for one in walk(function):
-                        if call_on(one, 'into_iter'):
-                            inner = one.child_by_field_name('function').child_by_field_name('value')
-                            if is_self_field(inner) and text(inner.child_by_field_name('field')) in struct.fields \
-                                    and head(struct.fields[text(inner.child_by_field_name('field'))][0]) == 'Vec':
-                                add(self.language.records[impl.record], 'iterator', impl.trait_full, impl.source.rel,
-                                    function.start_point.row + 1, [impl.record])
-                                break
-
-    # ---- singleton ----
-
-    def singleton(self):
-        for source, space, node in self.statics:
-            kind = head(node.child_by_field_name('type'))
-            if kind not in ('OnceLock', 'OnceCell', 'LazyLock'):
-                continue
-            args = type_args(node.child_by_field_name('type'))
-            if args:
-                self.singleton_of(source, space, node, text(node.child_by_field_name('name')), base(args[0]))
-        for source, space, node in self.macros:
-            if base(node.child_by_field_name('macro')).split('.')[-1] != 'lazy_static':
-                continue
-            for match in re.finditer(r"static\s+([A-Za-z_]\w*)\s*:\s*(?:&'static\s+)?([A-Za-z_][\w:]*)", text(node)):
-                self.singleton_of(source, space, node, match.group(1), match.group(2))
-
-    def singleton_of(self, source, space, node, name, word):
-        full = self.resolve(word, source, space)
-        if not full or full not in self.language.kinds or full not in self.language.records:
-            return
-
-        def given(function):
-            body = function.child_by_field_name('body')
-            if body is None or not any(x.type == 'identifier' and text(x) == name for x in walk(body)):
-                return False
-            if any(call_on(x, m) and x.child_by_field_name('function').child_by_field_name('value').type == 'identifier'
-                   and text(x.child_by_field_name('function').child_by_field_name('value')) == name
-                   for x in walk(body) for m in ('get_or_init', 'get_or_insert', 'get')):
-                return True
-            return any(x.type == 'unary_expression' and text(x.child_by_field_name('operator')) == '*'
-                       and x.named_children and x.named_children[0].type == 'identifier' and text(x.named_children[0]) == name
-                       for x in walk(body))
-
-        holders = [function for _, _, function, _ in self.functions if given(function)]
-        if len(holders) == 1:
-            add(self.language.records[full], 'singleton', full, source.rel, node.start_point.row + 1, [full])
-
-    # ---- visitor ----
-
-    def visitor(self):
-        for impl in self.impls:
-            if impl.record not in self.language.records:
-                continue
-            for function in impl.functions:
-                if text(function.child_by_field_name('name')) != 'accept':
-                    continue
-                params = [one for one in function.child_by_field_name('parameters').named_children if one.type == 'parameter']
-                if not params:
-                    continue
-                visitor = text(params[0].child_by_field_name('pattern'))
-                kind = params[0].child_by_field_name('type')
-                word = ''
-                if kind is not None and kind.type == 'reference_type' and kind.child_by_field_name('type') is not None \
-                        and kind.child_by_field_name('type').type == 'dynamic_type':
-                    word = base(kind.child_by_field_name('type').child_by_field_name('trait'))
-                elif kind is not None:
-                    word = base(kind)
-                name = self.resolve(word, impl.source, impl.space) if word else None
-                for one in walk(function):
-                    if one.type == 'call_expression' and one.child_by_field_name('function') is not None \
-                            and one.child_by_field_name('function').type == 'field_expression' \
-                            and one.child_by_field_name('function').child_by_field_name('value').type == 'identifier' \
-                            and text(one.child_by_field_name('function').child_by_field_name('value')) == visitor \
-                            and re.match(r'visit(_|[A-Z])', text(one.child_by_field_name('function').child_by_field_name('field'))) \
-                            and one.child_by_field_name('arguments').named_children \
-                            and one.child_by_field_name('arguments').named_children[0].type == 'self':
-                        add(self.language.records[impl.record], 'visitor', name or impl.record, impl.source.rel,
-                            one.start_point.row + 1, [impl.record])
-                        break
 
     # ---- strategy ----
 

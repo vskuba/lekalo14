@@ -24,44 +24,6 @@ def groups(tmp_path, text):
 
 
 
-def test_rust_iterator_walks_its_own_items(tmp_path):
-    assert groups(tmp_path, '''pub struct Cart { items: Vec<i32> }
-        impl Iterator for Cart { type Item = i32; fn next(&mut self) -> Option<i32> { self.items.pop() } }''') == {
-        ('iterator', 'Iterator', 1)}
-    assert groups(tmp_path, '''pub struct Cart { items: Vec<i32> }
-        impl IntoIterator for Cart { type IntoIter = std::vec::IntoIter<i32>;
-            fn into_iter(self) -> Self::IntoIter { self.items.into_iter() } }''') == {('iterator', 'IntoIterator', 1)}
-    # look-alikes: an iterator that walks nothing of its own, and a plain Vec field without the trait
-    assert not groups(tmp_path, '''pub struct Empty { }
-        impl Iterator for Empty { type Item = i32; fn next(&mut self) -> Option<i32> { None } }''')
-    assert not groups(tmp_path, '''pub struct Cart { items: Vec<i32> } impl Cart { pub fn pop(&mut self) { self.items.pop(); } }''')
-
-
-def test_rust_singleton_is_given_by_one_function(tmp_path):
-    assert groups(tmp_path, '''pub struct Shopper;
-        pub static SHOPPER: std::sync::OnceLock<Shopper> = std::sync::OnceLock::new();
-        pub fn shopper() -> &'static Shopper { SHOPPER.get_or_init(Shopper::new) }''') == {('singleton', 'Shopper', 1)}
-    # look-alikes: a static of a type that is not of this project, and two functions asking it
-    assert not groups(tmp_path, '''pub static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        pub fn text() -> &'static String { TEXT.get_or_init(|| String::new()) }''')
-    assert not groups(tmp_path, '''pub struct Shopper;
-        pub static SHOPPER: std::sync::OnceLock<Shopper> = std::sync::OnceLock::new();
-        pub fn shopper() -> &'static Shopper { SHOPPER.get_or_init(Shopper::new) }
-        pub fn again() -> &'static Shopper { SHOPPER.get().expect("made") }''')
-
-
-def test_rust_visitor_hands_itself_over(tmp_path):
-    assert groups(tmp_path, '''pub trait Visitor { fn visit_target(&self, one: &Target); }
-        pub struct Target;
-        impl Target { pub fn accept(&self, visitor: &dyn Visitor) { visitor.visit_target(self); } }''') == {
-        ('visitor', 'Visitor', 1)}
-    # look-alikes: handed over by reference, and a method that is not called accept
-    assert not groups(tmp_path, '''pub trait Visitor { fn visit_target(&self, one: &Target); }
-        pub struct Target;
-        impl Target { pub fn accept(&self, visitor: &dyn Visitor) { visitor.visit_target(&self); } }''')
-    assert not groups(tmp_path, '''pub trait Visitor { fn visit_target(&self, one: &Target); }
-        pub struct Target;
-        impl Target { pub fn dispatch(&self, visitor: &dyn Visitor) { visitor.visit_target(self); } }''')
 
 
 def test_rust_strategy_takes_one_of_a_table_by_key(tmp_path):
@@ -150,7 +112,6 @@ def test_rust_state_holds_a_box_and_the_states_go_on(tmp_path):
         pub struct Unlocked; impl State for Unlocked { fn next(&mut self) { } }
         pub struct Audited; impl State for Audited { fn next(&mut self) { } }
         pub struct Machine { state: Box<dyn State> }''')
-
 
 
 
