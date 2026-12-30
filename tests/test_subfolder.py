@@ -131,6 +131,18 @@ def test_rule_moved_within_alpha_is_no_loss(tmp_path):
     assert ratchet_result(beta, "HEAD").losses == []
 
 
+def test_lost_lines_name_files_relative_to_the_project(tmp_path, capsys):
+    """LOST lines in a subfolder name files as for a project at the root."""
+    _repo, alpha, _beta = monorepo(tmp_path)
+    (alpha / ".lekalo14/patterns.yaml").write_text(SOFTENED)
+    assert main(["check", "--base", "HEAD", str(alpha)]) == 1
+    out = capsys.readouterr().out
+    assert "LOST" in out
+    assert "tools/x.py" in out
+    assert "alpha/tools/x.py" not in out
+    assert "alpha/.lekalo14" not in out
+
+
 def test_consent_code_accepted_in_subfolder(tmp_path, capsys, monkeypatch):
     """The permission code of a subfolder loss passes the check."""
     _repo, alpha, _beta = monorepo(tmp_path)
