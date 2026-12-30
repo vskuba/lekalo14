@@ -2,7 +2,7 @@
 A type of the trait holds the next one and either works itself or passes the call on.
 """
 from ...trees.rust_signs import add
-from ..decorator._rust_wrapper import wrapper_kind
+from ...trees.rust_wrappers import wrapper_kind
 
 
 class ChainOfResponsibilitySign:

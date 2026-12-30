@@ -3,7 +3,7 @@ A type of the trait holds another one behind the trait and lets the call through
 or makes the object when it is first needed.
 """
 from ...trees.rust_signs import add
-from ..decorator._rust_wrapper import wrapper_kind
+from ...trees.rust_wrappers import wrapper_kind
 
 
 class ProxySign:
