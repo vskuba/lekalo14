@@ -179,14 +179,15 @@ class Signs {
     for (const file of this.asts.keys()) for (const sign of this.signs) sign.read(this, file);
   }
 
-  /** The signs in signs/js, one file per pattern, taken in name order. */
+  /** The signs in signs/<pattern>/js.js, one file per pattern, taken in folder name order. */
   loadSigns() {
-    const dir = path.join(__dirname, "..", "signs", "js");
+    const dir = path.join(__dirname, "..", "signs");
     if (!fs.existsSync(dir)) return [];
     const out = [];
-    for (const file of fs.readdirSync(dir).sort()) {
-      if (!/\.js$/.test(file)) continue;
-      const mod = require(path.join(dir, file));
+    for (const name of fs.readdirSync(dir).sort()) {
+      const file = path.join(dir, name, "js.js");
+      if (!fs.existsSync(file)) continue;
+      const mod = require(file);
       const sign = typeof mod === "function" ? new mod() : mod;
       if (sign && typeof sign.read === "function" && typeof sign.join === "function") out.push(sign);
     }
