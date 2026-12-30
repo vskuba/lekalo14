@@ -5,7 +5,6 @@ the reader knows the language: a record gets `groups`, each {kind, name, file, l
 of a class or a function.
 """
 import ast
-import re
 
 from .sign_groups import Types, join_one_class, one_name_per_class
 from .signs import signs_of
@@ -109,84 +108,6 @@ def decided_kind(calls):
     return 'decorator' if 'decorator' in ways else ways[0]
 
 
-def collected(function, own):
-    """{list: names of the functions whose answers go into it}: list.extend(f(…)), list += f(…), [*f(…), *g(…)], f(…) + g(…).
-
-    list.append(f(…)) is another thing: a rule may find nothing or a lot, a row of a report is always one.
-
-    `own(call)` gives the full name of the called function, or None. An answer may wait in a variable first.
-    """
-    given = {}
-    for node in ast.walk(function):
-        if isinstance(node, ast.Assign) and own(node.value):
-            for target in node.targets:
-                for one in target.elts if isinstance(target, ast.Tuple) else [target]:
-                    if isinstance(one, ast.Name):
-                        given.setdefault(one.id, set()).add(own(node.value))
-    lists = {}
-
-    def put(name, node):
-        node = node.value if isinstance(node, ast.Starred) else node
-        lists.setdefault(name, set()).update({own(node)} - {None} or (given.get(node.id, set()) if isinstance(node, ast.Name) else set()))
-
-    for node in ast.walk(function):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ('extend', 'update')
-                and isinstance(node.func.value, ast.Name) and node.args):
-            put(node.func.value.id, node.args[0])
-        elif isinstance(node, ast.AugAssign) and isinstance(node.op, (ast.Add, ast.BitOr)) and isinstance(node.target, ast.Name):
-            put(node.target.id, node.value)
-        elif isinstance(node, ast.List):
-            for one in node.elts:
-                if isinstance(one, ast.Starred):
-                    put(node.lineno, one)
-        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-            for one in (node.left, node.right):
-                put('+', one)
-    return lists
-
-
-def filters(body, own):
-    """{name: functions one after another take what it holds and give it back}: data = f(data), then data = g(h(data)).
-
-    Only steps that follow each other count: the same list of statements, or an `if` without `else`, a step that may be left
-    out. Steps in different ways of a condition are a choice. f(data) alone changes the data in its place.
-    """
-    kept, changed = {}, {}
-
-    def through(call, name):
-        """The functions of the call from the inside out, when they take the name."""
-        while isinstance(call, ast.Call):
-            given = call.args + [one.value for one in call.keywords]
-            inner = [one for one in given if isinstance(one, ast.Call) and through(one, name)]
-            if not own(call) or not (inner or any(isinstance(one, ast.Name) and one.id == name for one in given)):
-                return []
-            return (through(inner[0], name) if inner else []) + [own(call)]
-        return []
-
-    def read(steps):
-        for one in steps:
-            if isinstance(one, ast.If) and not one.orelse and not isinstance(one.body[-1], (ast.Return, ast.Continue, ast.Break, ast.Raise)):
-                read(one.body)
-            elif isinstance(one, ast.Assign):
-                for target in one.targets:
-                    for name in target.elts if isinstance(target, ast.Tuple) else [target]:
-                        if isinstance(name, ast.Name):
-                            kept.setdefault(name.id, []).extend(through(one.value, name.id))
-            elif isinstance(one, ast.Expr) and isinstance(one.value, ast.Call) and one.value.args and isinstance(one.value.args[0], ast.Name):
-                changed.setdefault(one.value.args[0].id, []).extend([own(one.value)] if own(one.value) else [])
-
-    read(body)
-    return {name: list(dict.fromkeys(steps + changed.get(name, []))) for name, steps in kept.items() if len(set(steps)) >= 2}
-
-
-def last_word(name):
-    """_debt_losses and _move_loss are brothers: the last word of the name without its plural."""
-    word = name.rsplit('.', 1)[-1].lower().rstrip('_').rsplit('_', 1)[-1]
-    return re.sub(r'(ss|x|ch|sh)es$|(?<!s)s$', r'\1', word)
-
-
-# how a rule is named: its answer is what is wrong with a thing. Functions that only gather data end with other words
-VERDICTS = {'error', 'fault', 'problem', 'violation', 'issue', 'warning', 'finding', 'mistake', 'conflict', 'defect', 'loss', 'check', 'rule'}
 
 
 def last_name(node):
@@ -435,14 +356,9 @@ def classes_of(tree, module):
 
 
 class PythonSigns:
-    """Factory Method: a parent calls its own method, and its children return a new object from it.
-    Specification: many rules of one kind in one file, their answers go into one list.
-    Pipes and Filters: three or more functions one after another take the same data and give it back.
-    """
+    """The facts of one file the signs need, and the joins that run after every sign."""
 
     def __init__(self):
-        self.rules = {}  # (file, last word) -> {function that collects: (line, functions whose answers it collects)}
-        self.pipes = []  # (file, line, function, its filters)
         self.class_fields = {}  # class -> field -> (base class, item class, is a collection)
         self.class_params = {}  # class -> constructor parameter -> the same
         self.module_registries = {}  # module.name -> the same
@@ -451,7 +367,7 @@ class PythonSigns:
         self.signs = signs_of('python')
 
     def read(self, tree, module, rel, resolver):
-        """What the classes and the functions of one file show; the signs of signs/py read the same file last."""
+        """What the classes of one file show; the signs read the same file last."""
         registries = self.read_registries(tree, module, resolver)
         self.registries = registries
         classes = [(node, module + '.' + node.name if module else node.name)
@@ -459,39 +375,9 @@ class PythonSigns:
         for _ in range(2):  # a second look lets a field name the class declared later in the file
             for node, full in classes:
                 self.class_fields[full], self.class_params[full] = self.fields_of(node, full, resolver, registries)
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef):
-                self.read_functions(node.body, module + '.' + node.name if module else node.name, rel, resolver)
-        self.read_functions(tree.body, module, rel, resolver)
         self.classes = classes_of(tree, module)
         for sign in self.signs:
             sign.read(self, tree, module, rel, resolver)
-
-    def read_functions(self, body, home, rel, resolver):
-        """What a function does with the answers of others: collects them, or hands the data from one to the next."""
-        functions = [one for one in body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        names = {one.name for one in functions}
-
-        def own(call):
-            called = call.func if isinstance(call, ast.Call) else None
-            name = called.id if isinstance(called, ast.Name) else own_property(called)
-            return (home + '.' + name if home else name) if name in names else None
-
-        def called(call):
-            # a filter may live in another file, a rule of the same family stands beside
-            return own(call) or (resolver.resolve_dotted(call.func) if isinstance(call.func, (ast.Name, ast.Attribute)) else None)
-
-        for one in functions:
-            for steps in filters(one.body, called).values():
-                self.pipes.append((rel, one.lineno, home + '.' + one.name if home else one.name, steps))
-            for found in collected(one, own).values():
-                for word in {last_word(name) for name in found} & VERDICTS:
-                    same = {name for name in found if last_word(name) == word}
-                    if len(same) >= 3:
-                        name = home + '.' + one.name if home else one.name
-                        line, known = self.rules.setdefault((rel, word), {}).get(name, (one.lineno, set()))
-                        self.rules[rel, word][name] = (line, known | same)
-
 
     def read_registries(self, tree, module, resolver):
         """Module-level dicts and lists that keep objects, with the type of what they keep."""
@@ -726,20 +612,6 @@ class PythonSigns:
     def join(self, records):
         """Prove what was read: only now all classes and functions of the project are known."""
         types = Types(records)
-        known = {one['name'] for one in records if one['kind'] != 'module'}
-        known |= {one['name'] + '.' + fn if one['name'] else fn for one in records if one['kind'] == 'module' for fn in one['methods']}
-        for (rel, _), rows in sorted(self.rules.items()):
-            # one rule may collect others, then it is no rule itself; four are a family, three may meet by chance
-            parts = {one for _, same in rows.values() for one in same} - set(rows)
-            home = next((one for one in records if one['file'] == rel), None)
-            if len(parts) >= 4 and home is not None:
-                name, (line, _) = max(rows.items(), key=lambda row: (len(row[1][1]), row[0]))
-                home.setdefault('groups', []).append({'kind': 'specification', 'name': name, 'file': rel, 'line': line, 'parts': sorted(parts)})
-        for rel, line, name, steps in self.pipes:
-            parts = {one for one in steps if one in known and one != name}
-            home = next((one for one in records if one['file'] == rel), None)
-            if len(parts) >= 3 and home is not None:
-                home.setdefault('groups', []).append({'kind': 'pipes_and_filters', 'name': name, 'file': rel, 'line': line, 'parts': sorted(parts)})
         for sign in self.signs:
             sign.join(records, types)
         one_name_per_class(records)

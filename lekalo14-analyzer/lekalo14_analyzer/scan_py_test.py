@@ -679,14 +679,6 @@ def test_many_rules_whose_answers_go_into_one_list_are_a_specification(tmp_path)
     assert groups_of(tmp_path, text) == [FOUR]
 
 
-def test_last_word():
-    """Brothers may be named in the singular and in the plural."""
-    from lekalo14_analyzer.signs_py import last_word
-    assert {last_word(one) for one in ('a.debt_loss', '_move_losses', 'loss')} == {'loss'}
-    assert {last_word(one) for one in ('box_fix', 'box_fixes')} == {'fix'}
-    assert last_word('_Name_Checks') == 'check'
-
-
 def test_rules_that_collect_rules_are_one_specification(tmp_path):
     more = """
     def slow_errors(x):
