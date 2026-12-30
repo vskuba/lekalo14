@@ -92,33 +92,3 @@ def test_a_property_of_the_constructor(tmp_path):
     """The parts come as a promoted property, the comment names them as a parameter."""
     more = '/** @param iterable<PartInterface> $list */ public function __construct(private iterable $list) {}'
     assert groups(tmp_path, ASK.replace('parts', 'list'), more=more) == [('strategy', ALL)]
-
-
-CREATOR = """<?php
-namespace App\\Make;
-class Product {}
-abstract class Creator { public function run() { return $this->make(); } abstract protected function make(); }
-"""
-
-
-def created(tmp_path, bodies, creator=CREATOR):
-    """The groups found for children whose method has these bodies."""
-    kids = ''.join(f'class Kid{i} extends Creator {{ protected function make() {{ {body} }} }}\n' for i, body in enumerate(bodies))
-    return [one for one in groups(tmp_path, '', parts=creator + kids)]
-
-
-@pytest.mark.parametrize('body', ['return new Product;', '$p = new Product; $p->x = 1; return $p;'])
-def test_children_create_what_the_parent_asks_for(tmp_path, body):
-    """Factory Method: at once or through a variable."""
-    assert created(tmp_path, [body] * 3) == [('factory_method', ['Kid0', 'Kid1', 'Kid2'])]
-
-
-@pytest.mark.parametrize('bodies, creator', [
-    (['return new Product;'] * 2, CREATOR),
-    (['return new Product;'] * 2 + ['return $this->old;'], CREATOR),
-    (['$p = new Product; $p = $this->x; return $p;'] * 3, CREATOR),
-    (['return new Product;'] * 3, CREATOR.replace('return $this->make();', '')),
-])
-def test_not_a_factory_method(tmp_path, bodies, creator):
-    """Two children, a child that gives an old object, a variable that changes, a parent that never calls."""
-    assert created(tmp_path, bodies, creator) == []

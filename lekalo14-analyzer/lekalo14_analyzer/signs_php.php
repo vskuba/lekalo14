@@ -7,8 +7,6 @@ class PhpSigns
 {
     /** One entry per loop: [kind, type of the parts, file, line, class with the loop] */
     private array $loops = [];
-    /** Class => method => [line where the class calls it on itself, whether it only returns new objects] */
-    private array $methods = [];
     /** Class => field => [base type, item type, is a collection] */
     private array $fields = [];
     private NodeFinder $finder;
@@ -115,7 +113,6 @@ class PhpSigns
             }
         }
         foreach ($classes as $class) {
-            $this->readMethods($class);
             $types = $this->partTypes($class, $names);
             if (!$types) {
                 continue;
@@ -432,7 +429,6 @@ class PhpSigns
                 $children[$parent][] = $one['name'];
             }
         }
-        $this->joinFactoryMethods($records, $byName);
         foreach ($this->loops as [$kind, $type, $file, $line, $owner]) {
             $typeKind = $records[$byName[$type] ?? -1]['kind'] ?? null;
             if (!in_array($typeKind, ['interface', 'abstract'], true)) {
@@ -604,20 +600,6 @@ class PhpSigns
     }
 
     /** Which methods a class calls on itself, and which only create an object. */
-    private function readMethods(Node\Stmt\Class_ $class): void
-    {
-        $found = [];
-        foreach ($class->getMethods() as $method) {
-            $found[$method->name->toString()]['creates'] = $this->onlyCreates($method);
-            foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\MethodCall::class) as $call) {
-                if ($this->variable($call->var) === 'this' && $call->name instanceof Node\Identifier) {
-                    $found[$call->name->toString()]['called'] ??= $call->getStartLine();
-                }
-            }
-        }
-        $this->methods[$class->namespacedName->toString()] = $found;
-    }
-
     /** Every return gives a new object, at once or through a variable that never held anything else. */
     public function onlyCreates(Node\Stmt\ClassMethod $method): bool
     {
@@ -637,36 +619,6 @@ class PhpSigns
         }
 
         return (bool) $returns;
-    }
-
-    /** A method the parent has and calls itself, and three or more children create the object in. */
-    private function joinFactoryMethods(array &$records, array $byName): void
-    {
-        $children = [];
-        foreach ($this->methods as $class => $methods) {
-            if (!isset($byName[$class])) {
-                continue;
-            }
-            foreach (array_keys(array_filter($methods, fn (array $one) => $one['creates'] ?? false)) as $method) {
-                for ($parent = $records[$byName[$class]]['ext'][0] ?? null, $seen = []; isset($byName[$parent ?? '']) && !isset($seen[$parent]); $parent = $records[$byName[$parent]]['ext'][0] ?? null) {
-                    $seen[$parent] = true;
-                    if (isset($this->methods[$parent][$method]['called'], $this->methods[$parent][$method]['creates'])) {
-                        $children[$parent][$method][] = $class;
-                    }
-                }
-            }
-        }
-        foreach ($children as $parent => $methods) {
-            foreach ($methods as $method => $parts) {
-                if (count($parts) >= 3) {
-                    sort($parts);
-                    $one = &$records[$byName[$parent]];
-                    $one['groups'][] = ['kind' => 'factory_method', 'name' => strtr($parent, '\\', '.').'::'.$method, 'file' => $one['file'],
-                        'line' => $this->methods[$parent][$method]['called'], 'parts' => $parts];
-                    unset($one);
-                }
-            }
-        }
     }
 
     private function kindOf(Node\Stmt\Foreach_ $loop, string $part): ?string
