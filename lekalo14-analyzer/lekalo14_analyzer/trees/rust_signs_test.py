@@ -26,51 +26,6 @@ def groups(tmp_path, text):
 
 
 
-def test_rust_strategy_takes_one_of_a_table_by_key(tmp_path):
-    head = '''pub fn f_a(a: i32) -> i32 { a + 1 }
-        pub fn f_b(a: i32) -> i32 { a + 2 }
-        pub fn f_c(a: i32) -> i32 { a + 3 }
-        '''
-    assert groups(tmp_path, head + '''pub const HANDLERS: &[(&str, fn(i32) -> i32)] =
-            &[("a", f_a), ("b", f_b), ("c", f_c)];
-        pub fn run(key: &str, a: i32) -> i32 { HANDLERS.iter().find(|h| h.0 == key).map(|h| (h.1)(a)).unwrap_or(0) }''') == {
-        ('strategy', 'HANDLERS', 3)}
-    assert groups(tmp_path, head + '''use std::collections::HashMap;
-        pub fn handlers() -> HashMap<&'static str, fn(i32) -> i32> {
-            let mut m = HashMap::new(); m.insert("a", f_a); m.insert("b", f_b); m.insert("c", f_c); m }
-        pub fn run(m: &HashMap<&str, fn(i32) -> i32>, key: &str, a: i32) -> i32 {
-            m.get(key).copied().map(|f| f(a)).unwrap_or(0) }''') == {('strategy', 'handlers', 3)}
-    # look-alikes: only two entries in the table, and a match on an enum is not a table
-    assert not groups(tmp_path, '''pub fn f_a(a: i32) -> i32 { a + 1 }
-        pub fn f_b(a: i32) -> i32 { a + 2 }
-        pub const HANDLERS: &[(&str, fn(i32) -> i32)] = &[("a", f_a), ("b", f_b)];
-        pub fn run(key: &str, a: i32) -> i32 { HANDLERS.iter().find(|h| h.0 == key).map(|h| (h.1)(a)).unwrap_or(0) }''')
-    assert not groups(tmp_path, head + '''pub enum Kind { A, B, C }
-        pub fn run(kind: Kind, a: i32) -> i32 { match kind { Kind::A => f_a(a), Kind::B => f_b(a), Kind::C => f_c(a) } }''')
-
-
-def test_rust_pipes_and_filters_take_the_same_data_on(tmp_path):
-    head = '''pub fn validate(data: String) -> String { data }
-        pub fn sanitize(data: String) -> String { data }
-        pub fn enrich(data: String) -> String { data }
-        '''
-    assert groups(tmp_path, head + '''pub fn run(data: String) -> String {
-            let mut data = validate(data); data = sanitize(data); data = enrich(data); data }''') == {
-        ('pipes_and_filters', 'run', 3)}
-    assert groups(tmp_path, '''pub fn validate(data: Result<String, String>) -> Result<String, String> { data }
-        pub fn sanitize(data: String) -> String { data }
-        pub fn enrich(data: String) -> String { data }
-        pub fn audit(data: String) -> String { data }
-        pub fn run(data: Result<String, String>) -> Result<String, String> {
-            validate(data).map(|s| sanitize(s)).map(|s| enrich(s)).map(|s| audit(s)) }''') == {
-        ('pipes_and_filters', 'run', 3)}
-    # look-alikes: only two filters, and the same filter twice
-    assert not groups(tmp_path, head + '''pub fn run(data: String) -> String {
-            let mut data = validate(data); data = sanitize(data); data }''')
-    assert not groups(tmp_path, head + '''pub fn run(data: String) -> String {
-            let mut data = validate(data); data = sanitize(data); data = sanitize(data); data }''')
-
-
 def test_rust_builder_sets_own_fields_and_makes_another_type(tmp_path):
     assert groups(tmp_path, '''pub struct Order { pub customer: String }
         pub struct OrderBuilder { pub customer: String, pub address: String, pub amount: i32 }
@@ -112,7 +67,6 @@ def test_rust_state_holds_a_box_and_the_states_go_on(tmp_path):
         pub struct Unlocked; impl State for Unlocked { fn next(&mut self) { } }
         pub struct Audited; impl State for Audited { fn next(&mut self) { } }
         pub struct Machine { state: Box<dyn State> }''')
-
 
 
 

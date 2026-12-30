@@ -15,7 +15,6 @@ BOXES = {'Box', 'Arc', 'Rc'}
 EVERYDAY = {'Display', 'Debug', 'Clone', 'Copy', 'PartialEq', 'Eq', 'PartialOrd', 'Ord', 'Hash', 'Default', 'Drop',
             'From', 'Into', 'TryFrom', 'TryInto', 'AsRef', 'AsMut', 'Borrow', 'Deref', 'DerefMut', 'ToString', 'FromStr',
             'Error', 'Serialize', 'Deserialize', 'Iterator', 'IntoIterator'}
-LITERALS = {'string_literal', 'integer_literal', 'boolean_literal', 'float_literal'}
 # Maps, lists and plain data: a field of these holds no object of its own, only values.
 MAPS = {'HashMap', 'BTreeMap', 'IndexMap', 'FxHashMap', 'DashMap', 'OrderedMap', 'SmallMap', 'MultiMap'}
 CONTAINERS = {'Vec', 'VecDeque', 'LinkedList', 'BinaryHeap', 'HashSet', 'BTreeSet', 'Slab', 'Array'}
@@ -412,8 +411,6 @@ class RustSigns:
     def join(self, records):
         Types(records)
         self.collect()
-        self.strategy()
-        self.pipes()
         self.builder()
         self.state()
         for sign in self.patterns:
@@ -645,146 +642,6 @@ class RustSigns:
             full = self.resolve(word, source, space)
             return bool(full and impl.trait_full in self.language.records.get(full, {}).get('impl', ()))
         return False
-
-    # ---- strategy ----
-
-    def strategy(self):
-        for source, space, node in self.statics:
-            if node.type not in ('static_item', 'const_item'):
-                continue
-            value = node.child_by_field_name('value')
-            while value is not None and value.type in ('reference_expression', 'parenthesized_expression'):
-                value = value.named_children[0] if value.named_children else None
-            if value is None or value.type != 'array_expression':
-                continue
-            pairs = [one for one in value.named_children if one.type == 'tuple_expression']
-            if len(pairs) < 3 or not all(len(one.named_children) == 2 and one.named_children[0].type in LITERALS
-                                         and one.named_children[1].type in ('identifier', 'scoped_identifier') for one in pairs):
-                continue
-            parts = {self.resolve_fn(base(one.named_children[1]), source, space) for one in pairs} - {None}
-            if len(parts) < 3:
-                continue
-            name = text(node.child_by_field_name('name'))
-            for src, _, function, _ in self.functions:
-                body = function.child_by_field_name('body')
-                if body is None or not any(x.type == 'identifier' and text(x) == name for x in walk(body)):
-                    continue
-                for one in walk(body):
-                    if one.type == 'call_expression' and one.child_by_field_name('function') is not None \
-                            and one.child_by_field_name('function').type == 'parenthesized_expression' \
-                            and one.child_by_field_name('function').named_children \
-                            and one.child_by_field_name('function').named_children[0].type == 'field_expression' \
-                            and text(one.child_by_field_name('function').named_children[0].child_by_field_name('field')) == '1':
-                        home = self.home_record(src, None)
-                        if home is not None:
-                            add(home, 'strategy', self.language.at(source) + '.' + name, src.rel,
-                                one.start_point.row + 1, parts)
-                        break
-                else:
-                    continue
-                break
-        builders = []
-        for source, space, function, record in self.functions:
-            body = function.child_by_field_name('body')
-            if body is None:
-                continue
-            inserts = {}
-            for one in walk(body):
-                if call_on(one, 'insert'):
-                    var = one.child_by_field_name('function').child_by_field_name('value')
-                    args = one.child_by_field_name('arguments').named_children
-                    if var.type == 'identifier' and len(args) > 1 and args[1].type in ('identifier', 'scoped_identifier'):
-                        inserts.setdefault(text(var), set()).add(self.resolve_fn(base(args[1]), source, space))
-            for parts in inserts.values():
-                if len(parts - {None}) >= 3:
-                    builders.append((self.fn_full(source, function, record), parts - {None}))
-        for full, parts in builders:
-            for src, _, function, record in self.functions:
-                body = function.child_by_field_name('body')
-                if body is None or not any(call_on(x, 'get') for x in walk(body)):
-                    continue
-                if any(x.type == 'closure_expression' and any(
-                        y.type == 'call_expression' and y.child_by_field_name('function').type == 'identifier'
-                        and text(y.child_by_field_name('function')) in closure_params(x)
-                        and y.child_by_field_name('arguments').named_children
-                        for y in walk(x.child_by_field_name('body') or x))
-                       for x in walk(body)):
-                    home = self.home_record(src, record)
-                    if home is not None:
-                        add(home, 'strategy', full, src.rel, function.start_point.row + 1, parts)
-                    break
-
-    # ---- pipes and filters ----
-
-    def pipes(self):
-        for source, space, function, record in self.functions:
-            body = function.child_by_field_name('body')
-            if body is None:
-                continue
-            home = self.home_record(source, record)
-            if home is None:
-                continue
-            own = self.fn_full(source, function, record)
-            for steps in self.assignment_chains(body, source, space).values():
-                parts = {step for step in steps if step and step != own}
-                if len(parts) >= 3:
-                    add(home, 'pipes_and_filters', own, source.rel, body.start_point.row + 1, parts)
-                    break
-            else:
-                parts = {self.resolve_fn(step, source, space) for step in self.map_chain(body)} - {None, own}
-                if len(parts) >= 3:
-                    add(home, 'pipes_and_filters', own, source.rel, body.start_point.row + 1, parts)
-
-    def assignment_chains(self, body, source, space):
-        """{variable: [functions]} of `data = f(data)`, then `data = g(data)`, in the order they appear."""
-        chains = {}
-
-        def through(call, var):
-            if call is None or call.type != 'call_expression':
-                return []
-            args = call.child_by_field_name('arguments').named_children if call.child_by_field_name('arguments') else []
-            inner = [one for one in args if one.type == 'call_expression' and through(one, var)]
-            if not (inner or any(one.type == 'identifier' and text(one) == var for one in args)):
-                return []
-            return (through(inner[0], var) if inner else []) + [call]
-
-        for one in walk(body):
-            target, value = None, None
-            if one.type == 'assignment_expression':
-                target = one.child_by_field_name('left')
-                value = one.child_by_field_name('right')
-            elif one.type == 'let_declaration':
-                pattern = one.child_by_field_name('pattern')
-                if pattern is not None and pattern.type == 'identifier':
-                    target, value = pattern, one.child_by_field_name('value')
-            if target is None or target.type != 'identifier' or value is None or value.type != 'call_expression':
-                continue
-            for step in through(value, text(target)):
-                function = step.child_by_field_name('function')
-                if function.type in ('identifier', 'scoped_identifier'):
-                    chains.setdefault(text(target), []).append(self.resolve_fn(base(function), source, space))
-        return {var: list(dict.fromkeys(steps)) for var, steps in chains.items() if len(set(steps)) >= 2}
-
-    def map_chain(self, body):
-        """Function names of `.map(|s| f(s)).map(|s| g(s))...`, from the innermost outward."""
-        found = []
-        for one in walk(body):
-            if one.type != 'call_expression' or not call_on(one, 'map'):
-                continue
-            chain, current = [], one
-            while current is not None and current.type == 'call_expression' and call_on(current, 'map'):
-                args = current.child_by_field_name('arguments').named_children
-                if args and args[0].type == 'closure_expression':
-                    body_of = args[0].child_by_field_name('body')
-                    if body_of is not None and body_of.type == 'call_expression' \
-                            and body_of.child_by_field_name('function').type == 'identifier' \
-                            and body_of.child_by_field_name('arguments').named_children \
-                            and body_of.child_by_field_name('arguments').named_children[0].type == 'identifier' \
-                            and text(body_of.child_by_field_name('arguments').named_children[0]) in closure_params(args[0]):
-                        chain.append(text(body_of.child_by_field_name('function')))
-                current = current.child_by_field_name('function').child_by_field_name('value')
-            found.extend(reversed(chain))
-        return found
 
     # ---- builder ----
 
