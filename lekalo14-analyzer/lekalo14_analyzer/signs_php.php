@@ -282,12 +282,6 @@ class PhpSigns
         return [null, null, false];
     }
 
-    /** The class of an expression a method is called on: self, a field or a parameter. */
-    public function receiverType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): ?string
-    {
-        return $this->valueType($expr, $class, $method, $names, $fields, $local, $space)[0];
-    }
-
     /** The class of every parameter that has a type in its declaration or in the method comment. */
     public function methodParamTypes(Node\Stmt\ClassMethod $method, array $names, string $space): array
     {

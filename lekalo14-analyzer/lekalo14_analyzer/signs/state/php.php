@@ -64,7 +64,7 @@ class StateSign
                         $this->stateCalls[] = [$name, $fields[$prop][0], $prop, $file, $call->getStartLine()];
                     }
                     if (!$isCreate) {
-                        $target = $signs->receiverType($call->var, $name, $method, $names, $fields, $local, $space);
+                        $target = $this->receiverType($signs, $call->var, $name, $method, $names, $fields, $local, $space);
                         foreach ($call->args as $arg) {
                             if (!isset($arg->value)) {
                                 continue;
@@ -85,7 +85,7 @@ class StateSign
                                 $this->stateWrites[] = [$name, $name, $prop, $type, $file, $assign->getStartLine(), $methodName];
                             }
                         } elseif ($assign->var instanceof Node\Expr\PropertyFetch && $assign->var->name instanceof Node\Identifier) {
-                            $target = $signs->receiverType($assign->var->var, $name, $method, $names, $fields, $local, $space);
+                            $target = $this->receiverType($signs, $assign->var->var, $name, $method, $names, $fields, $local, $space);
                             $type = $signs->valueType($assign->expr, $name, $method, $names, $fields, $local, $space)[0];
                             if ($type !== null) {
                                 $this->stateWrites[] = [$name, $target, $assign->var->name->toString(), $type, $file,
@@ -96,6 +96,13 @@ class StateSign
                 }
             }
         }
+    }
+
+    /** The class of an expression a method is called on: self, a field or a parameter. */
+    private function receiverType(PhpSigns $signs, Node $expr, string $class, ?Node\Stmt\ClassMethod $method,
+        array $names, array $fields, array $local, string $space): ?string
+    {
+        return $signs->valueType($expr, $class, $method, $names, $fields, $local, $space)[0];
     }
 
     /** A context calls its state field, and another class of that family changes the field. */
