@@ -1,7 +1,8 @@
 """Strategy for Java and C#: a table of three or more parts chosen by a key, or picked by findFirst and a lambda."""
 import re
 
-from ...sign_groups import join_loops, lambdas, loop_kind
+from ...sign_groups import join_loops
+from ...trees.class_wrappers import lambdas, loop_kind
 from ...trees.class_signs import CALLS, LOOPS, Call, bare, calls, given, resolve, steps_of, text, walk
 
 FIRST = re.compile(r'findFirst|findAny|First(OrDefault)?|Single(OrDefault)?|Find')

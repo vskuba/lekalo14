@@ -1,5 +1,6 @@
 """Decorator for Java and C#: a wrapper that always passes the call to a held object on, unchanged."""
-from ...sign_groups import join_one_class, wrapper_rows
+from ...sign_groups import join_one_class
+from ...trees.class_wrappers import wrapper_rows
 
 
 class DecoratorSign:

@@ -1,5 +1,6 @@
 """Chain of Responsibility for Java and C#: a handler does the work itself on some way and passes the rest on."""
-from ...sign_groups import join_one_class, wrapper_rows
+from ...sign_groups import join_one_class
+from ...trees.class_wrappers import wrapper_rows
 
 
 class ChainOfResponsibilitySign:

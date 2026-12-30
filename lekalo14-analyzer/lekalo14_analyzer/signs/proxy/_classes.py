@@ -1,5 +1,6 @@
 """Proxy for Java and C#: a wrapper that decides about access, or gives what it has kept, before calling a held object."""
-from ...sign_groups import join_one_class, wrapper_rows
+from ...sign_groups import join_one_class
+from ...trees.class_wrappers import wrapper_rows
 
 
 class ProxySign:

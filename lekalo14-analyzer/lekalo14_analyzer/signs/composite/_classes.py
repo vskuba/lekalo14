@@ -1,5 +1,6 @@
 """Composite for Java and C#: a class walks a held list of parts and calls its own method on each part."""
-from ...sign_groups import join_one_class, lambdas
+from ...sign_groups import join_one_class
+from ...trees.class_wrappers import lambdas
 from ...trees.class_signs import LOOPS, calls, given, resolve, steps_of, text, walk
 
 

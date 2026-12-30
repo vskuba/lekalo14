@@ -1,5 +1,6 @@
 """Pipes and Filters for Java and C#: a loop feeds each part the value the previous part gave back."""
-from ...sign_groups import join_loops, loop_kind
+from ...sign_groups import join_loops
+from ...trees.class_wrappers import loop_kind
 from ...trees.class_signs import LOOPS, given, resolve, steps_of, text, walk
 
 
