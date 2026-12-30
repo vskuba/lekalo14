@@ -864,7 +864,6 @@ class Signs {
   }
 
   join() {
-    this.singletons();
     this.iterators();
     this.strategies();
     this.observers();
@@ -894,74 +893,6 @@ class Signs {
         group.parts = group.parts.filter(part => !rows.has(part));
         return group.parts.length >= 3;
       });
-    }
-  }
-
-  singletons() {
-    for (const info of this.classes.values()) {
-      const made = [];
-      walk(info.node, n => {
-        if (n.type === "NewExpression" && this.createsClass(n, info)) made.push(n);
-      });
-      if (made.length !== 1) continue;
-      let place = null;
-      for (const method of info.methods.values()) {
-        if (!method.static || !method.node || method.noBody) continue;
-        const body = method.node.body;
-        if (!body) continue;
-        const node = body.type === "BlockStatement" ? body : null;
-        const steps = node ? node.body : [];
-        let keeps = null;
-        walk(body, n => {
-          if (keeps) return;
-          if (n.type === "AssignmentExpression") {
-            const field = this.staticField(n.left, info);
-            if (!field) return;
-            const right = n.right;
-            const creates = right.type === "NewExpression" && this.createsClass(right, info)
-              || right.type === "LogicalExpression" && [right.left, right.right].some(c => c.type === "NewExpression" && this.createsClass(c, info));
-            if (!creates) return;
-            if (this.whenEmpty(n, field, info)) keeps = n;
-          }
-        });
-        if (!keeps) {
-          // return Class.field ??= new Class()
-          walk(body, n => {
-            if (keeps) return;
-            if (n.type === "AssignmentExpression" && (n.operator === "??=" || n.operator === "||=")) {
-              const field = this.staticField(n.left, info);
-              if (field && n.right.type === "NewExpression" && this.createsClass(n.right, info)) keeps = n;
-            } else if (n.type === "LogicalExpression" && (n.operator === "??" || n.operator === "||")) {
-              const left = n.left;
-              if (left.type === "AssignmentExpression" && this.staticField(left.left, info) && left.right.type === "NewExpression" &&
-                  this.createsClass(left.right, info)) keeps = left;
-              else if (n.right.type === "AssignmentExpression" && this.staticField(n.right.left, info) && n.right.right.type === "NewExpression" &&
-                       this.createsClass(n.right.right, info)) keeps = n.right;
-            }
-          });
-        }
-        if (!keeps) continue;
-        const returns = [];
-        walk(body, n => {
-          if (n.type === "ReturnStatement" && n.argument) returns.push(n.argument);
-          if (n.type === "ArrowFunctionExpression") returns.push(n.body);
-        });
-        const returnsField = returns.some(r => {
-          const f = this.staticField(r, info);
-          if (f) return true;
-          if (r.type === "AssignmentExpression" && (r.operator === "??=" || r.operator === "||=") && this.staticField(r.left, info)) return true;
-          if (r.type === "LogicalExpression") return [r.left, r.right].some(c => this.staticField(c, info) || (c.type === "AssignmentExpression" && this.staticField(c.left, info)));
-          return false;
-        });
-        if (!returnsField) continue;
-        const newOne = [];
-        walk(keeps, n => {
-          if (n.type === "NewExpression" && this.createsClass(n, info)) newOne.push(n);
-        });
-        if (newOne.length) place = newOne[0];
-      }
-      if (!place) continue;
-      this.addGroup(info.record, "singleton", info.full, info.record.file, lineOf(place), [info.full]);
     }
   }
 
@@ -2612,83 +2543,6 @@ class Signs {
     for (const [P, one] of found) this.addGroup(one.owner, "state", P, one.file, one.line, [...one.parts]);
   }
 
-  createsClass(node, info) {
-    if (!node || node.type !== "NewExpression") return false;
-    if (node.callee.type === "ThisExpression") return true;
-    const name = this.resolveName(node.callee, info.file);
-    return name === info.full || (node.callee.type === "Identifier" && node.callee.name === info.local);
-  }
-
-  staticField(node, info) {
-    if (!node) return null;
-    if (node.type === "AssignmentExpression") return this.staticField(node.left, info);
-    if (!isMember(node) || node.computed) return null;
-    const name = propName(node.property);
-    if (!name) return null;
-    if (node.object.type === "ThisExpression") return info.fields.get(name)?.static ? name : name;
-    if (node.object.type === "Identifier" && (node.object.name === info.local || node.object.name === info.full.split(".").pop())) return name;
-    if (node.object.type === "Identifier") {
-      const resolved = this.resolveName(node.object, info.file);
-      if (resolved === info.full) return name;
-    }
-    return null;
-  }
-
-  whenEmpty(node, field, info) {
-    // the assignment itself is the nullish/logical assignment, or it stands inside if (!Class.field)
-    if (node.type === "AssignmentExpression" && (node.operator === "??=" || node.operator === "||=")) return true;
-    let cur = node;
-    let up = node.parent;
-    while (up) {
-      if (up.type === "IfStatement") {
-        return this.mentionsField(up.test, field, info);
-      }
-      if (up.type === "LogicalExpression" && (up.operator === "??" || up.operator === "||")) {
-        return this.mentionsField(up.left, field, info);
-      }
-      if (up.type === "ConditionalExpression") return this.mentionsField(up.test, field, info);
-      if (up.type === "BlockStatement" || up.type === "Program") {
-        const index = up.body.indexOf(cur);
-        for (let i = 0; i < index; i++) {
-          const step = up.body[i];
-          if (step.type === "IfStatement" && this.presentTest(step.test, field, info) &&
-              this.returnsFieldIn(step.consequent, field, info)) return true;
-        }
-        break;
-      }
-      cur = up;
-      up = up.parent;
-    }
-    return false;
-  }
-
-  presentTest(test, field, info) {
-    if (!test || (test.type === "UnaryExpression" && test.operator === "!")) return false;
-    if (test.type === "BinaryExpression" && /^(==|===|!=|!==)$/.test(test.operator)) {
-      const other = test.left.type === "Identifier" || test.left.type === "MemberExpression" ? test.right : test.left;
-      const nullish = other.type === "NullLiteral" || (other.type === "Identifier" && other.name === "undefined");
-      if (nullish) return test.operator === "!=" || test.operator === "!==";
-    }
-    return this.mentionsField(test, field, info);
-  }
-
-  returnsFieldIn(node, field, info) {
-    let found = false;
-    walk(node, n => {
-      if (found) return false;
-      if (n.type === "ReturnStatement" && n.argument && this.staticField(n.argument, info) === field) found = true;
-    });
-    return found;
-  }
-
-  mentionsField(node, field, info) {
-    let found = false;
-    walk(node, n => {
-      if (found) return false;
-      if (this.staticField(n, info) === field) found = true;
-    });
-    return found;
-  }
 }
 
 function join(records, root, files) {

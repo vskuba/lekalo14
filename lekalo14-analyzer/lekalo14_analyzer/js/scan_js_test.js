@@ -137,34 +137,8 @@ function signGroups(files) {
   return got.records.flatMap(r => (r.groups || []).map(g => ({ ...g, owner: r.name, parts: g.parts.map(p => (Array.isArray(p) ? p : [p, r.file])) })));
 }
 
-test("a singleton keeps its only object in a static field", () => {
-  const got = signGroups({
-    "a.js":
-      "class Only {\n static instance;\n static get() {\n  if (!Only.instance) Only.instance = new Only();\n  return Only.instance;\n }\n}",
-  });
-  assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [["singleton", "a.Only", [["a.Only", "a.js"]]]]);
-});
 
-test("a singleton through a nullish assignment or an early return", () => {
-  for (const text of [
-    "class Only {\n static get() { return Only.instance ??= new Only(); }\n}",
-    "class Only {\n static instance;\n static get() { if (Only.instance) return Only.instance; Only.instance = new Only(); return Only.instance; }\n}",
-    "class Only {\n static instance;\n static get() { if (Only.instance !== null) { return Only.instance; } Only.instance = new Only(); return Only.instance; }\n}",
-  ]) {
-    const got = signGroups({ "a.js": text });
-    assert.deepEqual(got.map(g => [g.kind, g.name, g.parts]), [["singleton", "a.Only", [["a.Only", "a.js"]]]], text);
-  }
-});
 
-test("not a singleton: a new object each time, an unconditional field, another class", () => {
-  for (const text of [
-    "class Plain { static create() { return new Plain(); } }",
-    "class Plain { static instance; static get() { Plain.instance = new Plain(); return Plain.instance; } }",
-    "class Plain { static instance; static get() { if (!Plain.instance) Plain.instance = new Plain(); return new Plain(); } }",
-    "class Plain { static instance; static get() { if (!Plain.instance) Plain.instance = new Other(); return Plain.instance; } }",
-  ])
-    assert.deepEqual(signGroups({ "a.js": text }), [], text);
-});
 
 test("an iterator walks its own items through Symbol.iterator", () => {
   for (const text of [
