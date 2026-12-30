@@ -6,7 +6,7 @@ of a class or a function.
 """
 import ast
 
-from .sign_groups import Types, join_one_class, one_name_per_class
+from .sign_groups import Types, one_name_per_class
 from .signs import signs_of
 
 
