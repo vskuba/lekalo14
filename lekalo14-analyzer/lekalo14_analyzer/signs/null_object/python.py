@@ -142,3 +142,6 @@ class Sign:
             parts = {parent, full, *real}
             line = parent_methods[0].lineno if parent_methods else parent_node.lineno
             add(types.all[parent], 'null_object', parent, types.all[parent]['file'], line, parts)
+
+
+SIGN = Sign

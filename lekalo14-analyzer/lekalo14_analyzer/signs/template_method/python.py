@@ -195,3 +195,6 @@ class Sign:
                 parts.update(children)
             add(types.all[parent], 'template_method', parent + '::' + method_name,
                 types.all[parent]['file'], line, parts)
+
+
+SIGN = Sign

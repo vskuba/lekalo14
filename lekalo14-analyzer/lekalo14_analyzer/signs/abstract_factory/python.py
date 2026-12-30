@@ -49,3 +49,6 @@ class Sign:
             if len(whole) >= 2:
                 add(types.all[parent], 'abstract_factory', parent, types.all[parent]['file'], min(steps.values()),
                     {parent} | whole)
+
+
+SIGN = Sign

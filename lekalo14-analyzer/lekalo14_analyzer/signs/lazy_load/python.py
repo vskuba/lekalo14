@@ -96,3 +96,6 @@ class Sign:
         for full, method, rel, line in self.found:
             if full in types.all:
                 add(types.all[full], 'lazy_load', full + '::' + method, rel, line, {full})
+
+
+SIGN = Sign

@@ -1,5 +1,5 @@
 """Tests for repository.py: classes that keep the tables of a project behind one base class."""
-from .template_method_test import groups_of
+from ..template_method.python_test import groups_of
 
 OUTSIDE = '    from store.base import AbstractRepository\n'
 OWN = '    class AbstractRepository:\n        def find(self, key): return self.table(), key\n'

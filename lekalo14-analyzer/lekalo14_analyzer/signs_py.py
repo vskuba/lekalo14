@@ -5,11 +5,10 @@ the reader knows the language: a record gets `groups`, each {kind, name, file, l
 of a class or a function.
 """
 import ast
-import importlib
-import os
 import re
 
 from .sign_groups import Types, join_one_class, one_name_per_class
+from .signs import signs_of
 from .signs.factory_method._join import join_factory_methods
 from .signs.prototype._join import join_prototypes
 from .signs.state._join import join_states
@@ -469,21 +468,6 @@ def classes_of(tree, module):
     return found
 
 
-def load_signs():
-    """One sign object for every pattern file in signs/py, in the order of the names; test files and __init__ are skipped."""
-    package = __name__.rpartition('.')[0]
-    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'signs', 'py')
-    if not os.path.isdir(folder):
-        return []
-    found = []
-    for name in sorted(os.listdir(folder)):
-        if not name.endswith('.py') or name.startswith('__') or name.endswith('_test.py'):
-            continue
-        module = importlib.import_module(package + '.signs.py.' + name[:-3])
-        found.append(module.Sign())
-    return found
-
-
 def method_returns_stored_copy(method):
     """Whether the method name says it hands out a stored copy rather than a prototype."""
     return method.name == '__init__' or method.name in ('snapshot', 'save', 'memento')
@@ -614,7 +598,7 @@ class PythonSigns:
         self.copies = []  # (class, method, file, line)
         self.kept_calls = []  # (method, receiver type, file, line)
         self.classes = []  # (node, full name) of the module being read
-        self.signs = load_signs()
+        self.signs = signs_of('python')
 
     def read(self, tree, module, rel, resolver):
         """What the classes and the functions of one file show; the signs of signs/py read the same file last."""

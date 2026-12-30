@@ -23,3 +23,6 @@ class Sign:
             if len(parts) >= 3:
                 home = types.all.get(base) or types.all[parts[0]]
                 add(home, 'repository', base, home['file'], self.lines.get(home['name'], 1), parts)
+
+
+SIGN = Sign

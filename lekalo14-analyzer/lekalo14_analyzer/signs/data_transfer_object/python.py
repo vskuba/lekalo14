@@ -30,3 +30,6 @@ class Sign:
         if len(parts) >= 3:
             first = min(parts, key=lambda one: (types.all[one]['file'], self.carriers[one]))
             add(types.all[first], 'data_transfer_object', 'pydantic.BaseModel', types.all[first]['file'], self.carriers[first], parts)
+
+
+SIGN = Sign

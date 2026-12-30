@@ -911,3 +911,6 @@ def returns_named_function(outer, name):
         if isinstance(one, ast.Return) and isinstance(one.value, ast.Name) and one.value.id == name:
             return True
     return False
+
+
+SIGN = Sign

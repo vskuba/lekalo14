@@ -58,3 +58,6 @@ class Sign:
                 home = parts[0]
                 add(home, 'active_record', base, home['file'], self.lines.get(home['name'], 1),
                     [one['name'] for one in parts])
+
+
+SIGN = Sign

@@ -259,3 +259,6 @@ class Sign:
                 continue
             seen.add(full)
             add(types.all[full], 'builder', full, rel, line, [full])
+
+
+SIGN = Sign

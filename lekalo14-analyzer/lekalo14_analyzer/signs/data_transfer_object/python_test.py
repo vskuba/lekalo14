@@ -1,5 +1,5 @@
 """Tests for data_transfer_object.py: classes that only carry data."""
-from .template_method_test import groups_of
+from ..template_method.python_test import groups_of
 
 HEAD = '    from pydantic import BaseModel, field_validator\n'
 THREE = ''.join(f'    class {name}(BaseModel):\n        key: int = 0\n' for name in ('ShopAdd', 'ShopEdit', 'ShopRow'))

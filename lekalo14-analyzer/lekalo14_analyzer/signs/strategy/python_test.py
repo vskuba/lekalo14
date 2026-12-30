@@ -1,5 +1,5 @@
 """Tests for strategy.py: the table goes to a helper, and the class taken when the key is unknown."""
-from .template_method_test import groups_of
+from ..template_method.python_test import groups_of
 
 PARTS = """
     class Base:

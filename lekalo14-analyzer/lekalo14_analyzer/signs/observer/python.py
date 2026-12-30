@@ -639,3 +639,6 @@ class Sign:
                 if heirs or types.all[item_type]['kind'] in ('interface', 'abstract'):
                     parts |= set(heirs)
             add(types.all[full], 'observer', full, rel, line, parts)
+
+
+SIGN = Sign

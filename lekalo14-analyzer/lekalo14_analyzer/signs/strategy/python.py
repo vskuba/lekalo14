@@ -77,3 +77,6 @@ class Sign:
                 parts |= self.others.get(table, set()) & known
                 if len(parts) >= 3:
                     add(homes[rel], 'strategy', table, rel, line, parts)
+
+
+SIGN = Sign

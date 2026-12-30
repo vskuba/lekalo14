@@ -90,3 +90,6 @@ class Sign:
             if len(parts) >= 3 and rel in homes and (rel, frozenset(parts)) not in seen:
                 seen.add((rel, frozenset(parts)))
                 add(homes[rel], 'pipes_and_filters', name, rel, line, parts)
+
+
+SIGN = Sign

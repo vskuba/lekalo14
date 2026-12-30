@@ -97,3 +97,6 @@ class Sign:
             if len(parts) >= 3:
                 rel, line, _ = min(rows)
                 add(homes[rel], 'page_controller', made, rel, line, parts)
+
+
+SIGN = Sign

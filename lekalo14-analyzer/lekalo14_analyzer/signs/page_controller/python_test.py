@@ -1,5 +1,5 @@
 """Tests for page_controller.py: functions that answer the requests of a web framework."""
-from .template_method_test import groups_of
+from ..template_method.python_test import groups_of
 
 ROUTER = '    from fastapi import APIRouter\n    router = APIRouter(prefix="/shops")\n'
 THREE = ''.join(f'    @router.{way}("/{name}")\n    async def shop_{name}(key): return key\n'
