@@ -9,7 +9,6 @@ import re
 
 from .sign_groups import Types, join_one_class, one_name_per_class
 from .signs import signs_of
-from .signs.factory_method._join import join_factory_methods
 
 
 def own_property(node):
@@ -444,7 +443,6 @@ class PythonSigns:
     def __init__(self):
         self.rules = {}  # (file, last word) -> {function that collects: (line, functions whose answers it collects)}
         self.pipes = []  # (file, line, function, its filters)
-        self.methods = {}  # class -> method -> {'called': line, 'creates': the classes it returns}
         self.class_fields = {}  # class -> field -> (base class, item class, is a collection)
         self.class_params = {}  # class -> constructor parameter -> the same
         self.module_registries = {}  # module.name -> the same
@@ -463,7 +461,6 @@ class PythonSigns:
                 self.class_fields[full], self.class_params[full] = self.fields_of(node, full, resolver, registries)
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
-                self.read_methods(node, module, resolver)
                 self.read_functions(node.body, module + '.' + node.name if module else node.name, rel, resolver)
         self.read_functions(tree.body, module, rel, resolver)
         self.classes = classes_of(tree, module)
@@ -495,20 +492,6 @@ class PythonSigns:
                         line, known = self.rules.setdefault((rel, word), {}).get(name, (one.lineno, set()))
                         self.rules[rel, word][name] = (line, known | same)
 
-    def read_methods(self, node, module, resolver):
-        """Which methods a class calls on itself, and what the methods that only create return."""
-        found = self.methods[module + '.' + node.name if module else node.name] = {}
-        for method in node.body:
-            if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            returns = [one.value for one in ast.walk(method) if isinstance(one, ast.Return)]
-            made = [resolver.resolve_dotted(one.func) if isinstance(one, ast.Call) and isinstance(one.func, (ast.Name, ast.Attribute))
-                    else None for one in returns]
-            found.setdefault(method.name, {})['creates'] = made if made and all(made) else []
-            for one in ast.walk(method):
-                if (isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute)
-                        and isinstance(one.func.value, ast.Name) and one.func.value.id == 'self'):
-                    found.setdefault(one.func.attr, {}).setdefault('called', one.lineno)
 
     def read_registries(self, tree, module, resolver):
         """Module-level dicts and lists that keep objects, with the type of what they keep."""
@@ -743,10 +726,6 @@ class PythonSigns:
     def join(self, records):
         """Prove what was read: only now all classes and functions of the project are known."""
         types = Types(records)
-        # a method that returns text or a foreign object creates nothing of this project
-        ours = {name: {one: {**facts, 'creates': bool(facts['creates']) and set(facts['creates']) <= set(types.all)} if 'creates' in facts else facts
-                       for one, facts in own.items()} for name, own in self.methods.items()}
-        join_factory_methods(ours, types)
         known = {one['name'] for one in records if one['kind'] != 'module'}
         known |= {one['name'] + '.' + fn if one['name'] else fn for one in records if one['kind'] == 'module' for fn in one['methods']}
         for (rel, _), rows in sorted(self.rules.items()):
