@@ -11,22 +11,6 @@ class PhpSigns
     private array $methods = [];
     /** Class => field => [base type, item type, is a collection] */
     private array $fields = [];
-    /** [context, family, field, file, line] */
-    private array $stateCalls = [];
-    /** [writer, target or null, field, assigned class, file, line, writing method] */
-    private array $stateWrites = [];
-    /** Class => method => field */
-    private array $setters = [];
-    /** [writer, target or null, method, assigned class, file, line, calling method] */
-    private array $setterCalls = [];
-    /** Class => method => calling methods on $this */
-    private array $callers = [];
-    /** [class, method, file, line] */
-    private array $copies = [];
-    /** [method, receiver type, file, line] */
-    private array $keptCalls = [];
-    /** [receiver type, file, line] */
-    private array $keptClones = [];
     private NodeFinder $finder;
     /** @var object[] The signs of the folders signs/<pattern>/php.php, in folder order */
     private array $signs = [];
@@ -133,7 +117,6 @@ class PhpSigns
         foreach ($classes as $class) {
             $this->readMethods($class);
             $types = $this->partTypes($class, $names);
-            $this->readStatePrototype($class, $names, $file);
             if (!$types) {
                 continue;
             }
@@ -327,48 +310,6 @@ class PhpSigns
         return $this->valueType($expr, $class, $method, $names, $fields, $local, $space)[0];
     }
 
-    /** The class of a kept object an expression names, or null when it is not kept in a field or array. */
-    public function keptReceiverType(Node $expr, string $class, ?Node\Stmt\ClassMethod $method, array $names, array $fields, array $local, string $space): ?string
-    {
-        if ($expr instanceof Node\Expr\PropertyFetch) {
-            $prop = $this->propertyIn($expr);
-            if ($prop !== null && isset($fields[$prop])) {
-                $info = $fields[$prop];
-                if ($info[0] && !$info[2]) {
-                    return $info[0];
-                }
-                return null;
-            }
-            if ($expr->name instanceof Node\Identifier) {
-                $base = $this->valueType($expr->var, $class, $method, $names, $fields, $local, $space);
-                if ($base[0] && isset($this->fields[$base[0]][$expr->name->toString()])) {
-                    $info = $this->fields[$base[0]][$expr->name->toString()];
-                    if ($info[0] && !$info[2]) {
-                        return $info[0];
-                    }
-                }
-            }
-            return null;
-        }
-        if ($expr instanceof Node\Expr\ArrayDimFetch) {
-            $info = $this->valueType($expr->var, $class, $method, $names, $fields, $local, $space);
-            if ($info[1]) {
-                return $info[1];
-            }
-            return $info[0] ?: null;
-        }
-        if ($expr instanceof Node\Expr\MethodCall && $expr->name instanceof Node\Identifier
-            && in_array(strtolower($expr->name->toString()), ['get', 'first', 'last', 'pop', 'shift', 'find'], true)) {
-            $info = $this->valueType($expr->var, $class, $method, $names, $fields, $local, $space);
-            if ($info[1]) {
-                return $info[1];
-            }
-            return $info[0] ?: null;
-        }
-
-        return null;
-    }
-
     /** The class of every parameter that has a type in its declaration or in the method comment. */
     public function methodParamTypes(Node\Stmt\ClassMethod $method, array $names, string $space): array
     {
@@ -453,162 +394,6 @@ class PhpSigns
         return preg_match($pattern, $comment, $m) ? $m[1] : null;
     }
 
-    /** State: calls on a state field, and the places that put another state into it. */
-    private function readStatePrototype(Node\Stmt\Class_ $class, array $names, string $file): void
-    {
-        if (preg_match('~(^|/)(tests?|Tests?)(/|$)~', $file)) {
-            return;
-        }
-        $name = $class->namespacedName->toString();
-        $space = $class->namespacedName->slice(0, -1)?->toString() ?? '';
-        $fields = $this->fields[$name] ?? [];
-        foreach ($class->getMethods() as $method) {
-            $methodName = $method->name->toString();
-            foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\MethodCall::class) as $call) {
-                if ($call->name instanceof Node\Identifier && $this->variable($call->var) === 'this') {
-                    $this->callers[$name][$call->name->toString()][$methodName] = true;
-                }
-            }
-        }
-        foreach ($class->getMethods() as $method) {
-            $methodName = $method->name->toString();
-            $local = $this->methodParamTypes($method, $names, $space);
-            $params = [];
-            foreach ($method->params as $param) {
-                $paramName = $this->variable($param->var);
-                if ($paramName !== null) {
-                    $params[$paramName] = true;
-                }
-            }
-            if ($methodName !== '__construct') {
-                foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
-                    $prop = $this->propertyIn($assign->var);
-                    $value = $this->variable($assign->expr);
-                    if ($prop !== null && $value !== null && isset($params[$value])) {
-                        $this->setters[$name][$methodName] = $prop;
-                    }
-                }
-            }
-            $isCreate = $methodName === '__construct';
-            foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\MethodCall::class) as $call) {
-                if (!$call->name instanceof Node\Identifier) {
-                    continue;
-                }
-                $called = $call->name->toString();
-                $prop = $this->propertyIn($call->var);
-                if (!$isCreate && $prop !== null && isset($fields[$prop]) && $fields[$prop][0] && !$fields[$prop][2]) {
-                    $this->stateCalls[] = [$name, $fields[$prop][0], $prop, $file, $call->getStartLine()];
-                }
-                $kept = $this->keptReceiverType($call->var, $name, $method, $names, $fields, $local, $space);
-                if ($kept !== null) {
-                    $this->keptCalls[] = [$called, $kept, $file, $call->getStartLine()];
-                }
-                if (!$isCreate) {
-                    $target = $this->receiverType($call->var, $name, $method, $names, $fields, $local, $space);
-                    foreach ($call->args as $arg) {
-                        if (!isset($arg->value)) {
-                            continue;
-                        }
-                        $argType = $this->valueType($arg->value, $name, $method, $names, $fields, $local, $space)[0];
-                        if ($argType !== null) {
-                            $this->setterCalls[] = [$name, $target, $called, $argType, $file, $call->getStartLine(), $methodName];
-                        }
-                    }
-                }
-            }
-            if ($methodName !== '__construct') {
-                foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
-                    $prop = $this->propertyIn($assign->var);
-                    if ($prop !== null) {
-                        $type = $this->valueType($assign->expr, $name, $method, $names, $fields, $local, $space)[0];
-                        if ($type !== null) {
-                            $this->stateWrites[] = [$name, $name, $prop, $type, $file, $assign->getStartLine(), $methodName];
-                        }
-                    } elseif ($assign->var instanceof Node\Expr\PropertyFetch && $assign->var->name instanceof Node\Identifier) {
-                        $target = $this->receiverType($assign->var->var, $name, $method, $names, $fields, $local, $space);
-                        $type = $this->valueType($assign->expr, $name, $method, $names, $fields, $local, $space)[0];
-                        if ($type !== null) {
-                            $this->stateWrites[] = [$name, $target, $assign->var->name->toString(), $type, $file, $assign->getStartLine(), $methodName];
-                        }
-                    }
-                }
-            }
-            foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\Clone_::class) as $clone) {
-                $type = $this->keptReceiverType($clone->expr, $name, $method, $names, $fields, $local, $space);
-                if ($type !== null) {
-                    $this->keptClones[] = [$type, $file, $clone->getStartLine()];
-                }
-            }
-            $this->readCopyMethod($method, $name, $file);
-        }
-    }
-
-    /** A method that gives a copy of itself, not a new value built by changing the copy. */
-    private function readCopyMethod(Node\Stmt\ClassMethod $method, string $class, string $file): void
-    {
-        $methodName = $method->name->toString();
-        if ($methodName === '__construct' || in_array(strtolower($methodName), ['snapshot', 'save', 'memento'], true)) {
-            return; // a copy handed out for later restoring is a memento, not a prototype
-        }
-        if ($methodName !== '__clone') {
-            foreach ($method->params as $param) {
-                if (!$param->variadic && $param->default === null) {
-                    return;
-                }
-            }
-        }
-        if ($methodName === '__clone') {
-            foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\Clone_::class) as $clone) {
-                if ($this->isKept($clone->expr)) {
-                    $this->copies[] = [$class, $methodName, $file, $method->getStartLine()];
-                    return;
-                }
-            }
-            return;
-        }
-        $copied = $mutated = [];
-        foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\Assign::class) as $assign) {
-            $name = $this->variable($assign->var);
-            if ($name !== null) {
-                if ($assign->expr instanceof Node\Expr\Clone_ && $this->variable($assign->expr->expr) === 'this') {
-                    $copied[$name] = true;
-                } else {
-                    unset($copied[$name]);
-                }
-            } else {
-                $root = $this->rootVariable($assign->var);
-                if ($root !== null && isset($copied[$root])) {
-                    $mutated[$root] = true;
-                }
-            }
-        }
-        foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Expr\MethodCall::class) as $call) {
-            $root = $this->rootVariable($call->var);
-            if ($root !== null && isset($copied[$root])) {
-                $mutated[$root] = true;
-            }
-        }
-        foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Stmt\Return_::class) as $return) {
-            if ($return->expr instanceof Node\Expr\Clone_ && $this->variable($return->expr->expr) === 'this') {
-                $this->copies[] = [$class, $methodName, $file, $method->getStartLine()];
-                return;
-            }
-            $name = $this->variable($return->expr);
-            if ($name !== null && isset($copied[$name]) && !isset($mutated[$name])) {
-                $this->copies[] = [$class, $methodName, $file, $method->getStartLine()];
-                return;
-            }
-        }
-    }
-
-    public function rootVariable(Node $node): ?string
-    {
-        while ($node instanceof Node\Expr\PropertyFetch || $node instanceof Node\Expr\ArrayDimFetch || $node instanceof Node\Expr\MethodCall) {
-            $node = $node->var;
-        }
-        return $this->variable($node);
-    }
-
     public function above(array $records, array $byName, string $name): array
     {
         $found = [];
@@ -637,151 +422,6 @@ class PhpSigns
         return $children;
     }
 
-    /** A context calls its state field, and another class of that family changes the field. */
-    private function joinStates(array &$records, array $byName): void
-    {
-        $children = $this->childrenOf($records);
-        $below = function (string $family, string $owner) use ($records, $byName, $children): array {
-            $parts = [];
-            for ($queue = [$family], $seen = [$family => true]; $queue;) {
-                $name = array_pop($queue);
-                foreach ($children[$name] ?? [] as $child) {
-                    if (!isset($seen[$child])) {
-                        $seen[$child] = true;
-                        $queue[] = $child;
-                        if (isset($byName[$child]) && ($records[$byName[$child]]['kind'] ?? null) === 'class' && $child !== $owner) {
-                            $parts[] = $child;
-                        }
-                    }
-                }
-            }
-            sort($parts);
-            return $parts;
-        };
-        $groups = [];
-        foreach ($this->stateCalls as [$context, $family, $field, $file, $line]) {
-            if (!isset($byName[$context], $byName[$family])) {
-                continue;
-            }
-            foreach (array_merge([$family], $this->above($records, $byName, $family)) as $candidate) {
-                if (!isset($byName[$candidate])) {
-                    continue;
-                }
-                $parts = $below($candidate, $context);
-                if (count($parts) < 3) {
-                    continue;
-                }
-                $familySet = array_fill_keys($parts, true);
-                $own = $this->setters[$context] ?? [];
-                $live = function (string $method) use ($context): bool {
-                    // a writing method counts unless it is the constructor or only constructors call it
-                    if ($method === '__construct') {
-                        return false;
-                    }
-                    $srcs = array_keys($this->callers[$context][$method] ?? []);
-                    return !$srcs || array_diff($srcs, ['__construct']);
-                };
-                $chosen = null;
-                foreach ($this->stateWrites as [$writer, $target, $name, $assigned, $wfile, $wline, $_caller]) {
-                    if ($name === $field && isset($familySet[$assigned]) && $assigned !== $family && $assigned !== $candidate
-                        && isset($familySet[$writer]) && $assigned !== $writer && in_array($target, [$context, null], true)) {
-                        $chosen = [$wfile, $wline];
-                        break;
-                    }
-                }
-                if ($chosen === null) {
-                    foreach ($this->setterCalls as [$writer, $target, $method, $assigned, $wfile, $wline, $_caller]) {
-                        if (isset($familySet[$assigned]) && $assigned !== $family && $assigned !== $candidate
-                            && ($own[$method] ?? null) === $field
-                            && isset($familySet[$writer]) && $assigned !== $writer && in_array($target, [$context, null], true)) {
-                            $chosen = [$wfile, $wline];
-                            break;
-                        }
-                    }
-                }
-                if ($chosen === null) {
-                    $byMethod = [];
-                    foreach ($this->stateWrites as [$writer, $target, $name, $assigned, $_f, $_l, $caller]) {
-                        if ($writer === $context && $target === $context && $name === $field && isset($familySet[$assigned])
-                            && $assigned !== $family && $assigned !== $candidate && $live($caller)) {
-                            $byMethod[$caller][$assigned] = true;
-                        }
-                    }
-                    foreach ($this->setterCalls as [$writer, $target, $method, $assigned, $_f, $_l, $caller]) {
-                        if ($writer === $context && $target === $context && ($own[$method] ?? null) === $field
-                            && isset($familySet[$assigned]) && $assigned !== $family && $assigned !== $candidate && $live($caller)) {
-                            $byMethod[$caller][$assigned] = true;
-                        }
-                    }
-                    $all = [];
-                    foreach ($byMethod as $assigned) {
-                        $all += $assigned;
-                    }
-                    if (count($byMethod) >= 2 && count($all) >= 2) {
-                        foreach ($this->stateWrites as [$writer, $target, $name, $assigned, $wfile, $wline, $caller]) {
-                            if ($writer === $context && $target === $context && $name === $field && isset($byMethod[$caller])) {
-                                $chosen = [$wfile, $wline];
-                                break;
-                            }
-                        }
-                        if ($chosen === null) {
-                            foreach ($this->setterCalls as [$writer, $target, $method, $assigned, $wfile, $wline, $caller]) {
-                                if ($writer === $context && $target === $context && isset($byMethod[$caller])) {
-                                    $chosen = [$wfile, $wline];
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-                if ($chosen !== null) {
-                    $groups[$context.'|'.$candidate] ??= [$context, $candidate, $field, $chosen[0], $chosen[1], $parts];
-                    break;
-                }
-            }
-        }
-        foreach ($groups as [$context, $family, $field, $file, $line, $parts]) {
-            $records[$byName[$context]]['groups'][] = ['kind' => 'state', 'name' => strtr($family, '\\', '.'), 'file' => $file,
-                'line' => $line, 'parts' => $parts];
-        }
-    }
-
-    /** A class gives copies of itself and a kept object of its type asks for one. */
-    private function joinPrototypes(array &$records, array $byName): void
-    {
-        $seen = [];
-        foreach ($this->copies as [$class, $method, $file, $line]) {
-            if (!isset($byName[$class]) || isset($seen[$class.'|'.$method])) {
-                continue;
-            }
-            $kind = $records[$byName[$class]]['kind'] ?? null;
-            if (in_array($kind, ['interface', 'module'], true)) {
-                continue;
-            }
-            $ok = false;
-            if ($method === '__clone') {
-                foreach ($this->keptClones as [$receiver, $cfile, $cline]) {
-                    if ($receiver === $class || in_array($class, $this->above($records, $byName, $receiver), true)) {
-                        $ok = true;
-                        break;
-                    }
-                }
-            } else {
-                foreach ($this->keptCalls as [$called, $receiver, $cfile, $cline]) {
-                    if ($called === $method && ($receiver === $class || in_array($class, $this->above($records, $byName, $receiver), true))) {
-                        $ok = true;
-                        break;
-                    }
-                }
-            }
-            if ($ok) {
-                $seen[$class.'|'.$method] = true;
-                $records[$byName[$class]]['groups'][] = ['kind' => 'prototype',
-                    'name' => strtr($class, '\\', '.').'::'.$method, 'file' => $file, 'line' => $line, 'parts' => [$class]];
-            }
-        }
-    }
-
     /** Give the class with the loop its group: the classes that implement the type of the parts, at least three. */
     public function join(array &$records): void
     {
@@ -793,8 +433,6 @@ class PhpSigns
             }
         }
         $this->joinFactoryMethods($records, $byName);
-        $this->joinStates($records, $byName);
-        $this->joinPrototypes($records, $byName);
         foreach ($this->loops as [$kind, $type, $file, $line, $owner]) {
             $typeKind = $records[$byName[$type] ?? -1]['kind'] ?? null;
             if (!in_array($typeKind, ['interface', 'abstract'], true)) {
@@ -891,7 +529,7 @@ class PhpSigns
     }
 
     /** $this->kept or $this->kept[$key] */
-    private function isKept(Node $expr): bool
+    public function isKept(Node $expr): bool
     {
         while ($expr instanceof Node\Expr\ArrayDimFetch) {
             $expr = $expr->var;
