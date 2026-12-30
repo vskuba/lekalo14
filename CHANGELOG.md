@@ -2,6 +2,10 @@
 
 A change that finds less is named first.
 
+## Unreleased
+
+- A project in a subfolder of a git repository keeps its lock: `check` compares its rules with the earlier tree of that subfolder, as for a project at the top.
+
 ## 1.5.5
 
 - The analyzer finds the same as 1.5.4. Its signs moved: `signs/<pattern>/<language>.*`, a folder for a design pattern and
