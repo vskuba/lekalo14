@@ -10,8 +10,6 @@ import re
 from .sign_groups import Types, join_one_class, one_name_per_class
 from .signs import signs_of
 from .signs.factory_method._join import join_factory_methods
-from .signs.prototype._join import join_prototypes
-from .signs.state._join import join_states
 
 
 def own_property(node):
@@ -435,112 +433,6 @@ def classes_of(tree, module):
     return found
 
 
-def method_returns_stored_copy(method):
-    """Whether the method name says it hands out a stored copy rather than a prototype."""
-    return method.name == '__init__' or method.name in ('snapshot', 'save', 'memento')
-
-
-def signature_is_plain(method):
-    """Whether a method takes optional parameters only with defaults, none required after the first."""
-    positional = method.args.posonlyargs + method.args.args
-    first_default = len(positional) - len(method.args.defaults)
-    return not (any(index < first_default for index in range(1, len(positional)))
-                or any(one is None for one in method.args.kw_defaults))
-
-
-def own_attribute(node):
-    """Whether an expression reads or writes an own field of self."""
-    return any(isinstance(one, ast.Attribute) and own_property(one) is not None for one in ast.walk(node))
-
-
-def copy_target(func, class_name, resolved):
-    """The class a call copies from, when it is self, type(self), self.__class__ or the class name."""
-    if (isinstance(func, ast.Call) and isinstance(func.func, ast.Name) and func.func.id == 'type'
-            and func.args and isinstance(func.args[0], ast.Name) and func.args[0].id == 'self'):
-        return class_name
-    if (isinstance(func, ast.Attribute) and func.attr == '__class__'
-            and isinstance(func.value, ast.Name) and func.value.id == 'self'):
-        return class_name
-    if isinstance(func, (ast.Name, ast.Attribute)) and resolved == class_name:
-        return class_name
-    return None
-
-
-def uses_own_value(value):
-    """Whether an argument is self or reads an own field of self."""
-    return (isinstance(value, ast.Name) and value.id == 'self') or own_attribute(value)
-
-
-def copy_call_uses_own(node):
-    """Whether a copy call hands self or an own field to the constructor."""
-    return any(uses_own_value(arg) for arg in node.args) or any(own_attribute(kw.value) for kw in node.keywords)
-
-
-def is_copy_call(node, class_name, resolver):
-    """Whether a call makes a copy of self or of the class with an own field or self in its arguments."""
-    if not isinstance(node, ast.Call):
-        return False
-    func = node.func
-    resolved = resolver.resolve_dotted(func) if isinstance(func, (ast.Name, ast.Attribute)) else None
-    if (resolved in ('copy.copy', 'copy.deepcopy') and node.args
-            and isinstance(node.args[0], ast.Name) and node.args[0].id == 'self'):
-        return True
-    if copy_target(func, class_name, resolved) is None:
-        return False
-    return copy_call_uses_own(node)
-
-
-def root_name(target):
-    """The root name a target reads or writes through attributes and subscripts."""
-    root = target
-    while isinstance(root, (ast.Attribute, ast.Subscript)):
-        root = root.value
-    return root.id if isinstance(root, ast.Name) else None
-
-
-def scan_copy_assign(one, copied, mutated, class_name, resolver):
-    """Scan assignments for copied locals and changes made through them."""
-    for target in one.targets:
-        if isinstance(target, ast.Name):
-            if is_copy_call(one.value, class_name, resolver):
-                copied.add(target.id)
-            else:
-                copied.discard(target.id)
-        else:
-            name = root_name(target)
-            if name in copied:
-                mutated.add(name)
-
-
-def scan_copy_mutation(one, copied, mutated):
-    """Scan an augmented or annotated assignment for a change made through a copied local."""
-    name = root_name(one.target)
-    if name in copied:
-        mutated.add(name)
-
-
-def copied_and_mutated(method, class_name, resolver):
-    """The locals holding a copy of self and the copied locals the method changes."""
-    copied = set()
-    mutated = set()
-    for node in ast.walk(method):
-        if isinstance(node, ast.Assign):
-            scan_copy_assign(node, copied, mutated, class_name, resolver)
-        elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
-            scan_copy_mutation(node, copied, mutated)
-    return copied, mutated
-
-
-def returns_copy(method, class_name, resolver, copied, mutated):
-    """Whether the method returns a copy of self or an unchanged copied local."""
-    for node in ast.walk(method):
-        if not (isinstance(node, ast.Return) and node.value is not None):
-            continue
-        if is_copy_call(node.value, class_name, resolver):
-            return True
-        if isinstance(node.value, ast.Name) and node.value.id in copied and node.value.id not in mutated:
-            return True
-    return False
 
 
 class PythonSigns:
@@ -556,27 +448,19 @@ class PythonSigns:
         self.class_fields = {}  # class -> field -> (base class, item class, is a collection)
         self.class_params = {}  # class -> constructor parameter -> the same
         self.module_registries = {}  # module.name -> the same
-        self.state_calls = []  # (context, family, field, file, line)
-        self.state_writes = []  # (writer, target or None, field, assigned class, file, line, writing method)
-        self.setters = {}  # context -> method -> field
-        self.setter_calls = []  # (writer, target or None, method, assigned class, file, line, calling method)
-        self.callers = {}  # class -> method -> {methods that call it on self}
-        self.copies = []  # (class, method, file, line)
-        self.kept_calls = []  # (method, receiver type, file, line)
+        self.registries = {}  # the registries of the file being read, by bare name
         self.classes = []  # (node, full name) of the module being read
         self.signs = signs_of('python')
 
     def read(self, tree, module, rel, resolver):
         """What the classes and the functions of one file show; the signs of signs/py read the same file last."""
         registries = self.read_registries(tree, module, resolver)
+        self.registries = registries
         classes = [(node, module + '.' + node.name if module else node.name)
                    for node in tree.body if isinstance(node, ast.ClassDef)]
         for _ in range(2):  # a second look lets a field name the class declared later in the file
             for node, full in classes:
                 self.class_fields[full], self.class_params[full] = self.fields_of(node, full, resolver, registries)
-        for node, full in classes:
-            self.read_state_prototype(node, full, rel, resolver, registries)
-        self.read_module_kept_calls(tree, rel, resolver, registries)
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
                 self.read_methods(node, module, resolver)
@@ -855,79 +739,6 @@ class PythonSigns:
             return info, bool(info[0] or info[1])
         return (None, None, False), False
 
-    def read_copy_method(self, method, class_name, rel, resolver, fields, params):
-        """A method that returns a copy of self, unless it builds a new value by changing the copy."""
-        if method_returns_stored_copy(method) or not signature_is_plain(method):
-            return
-        copied, mutated = copied_and_mutated(method, class_name, resolver)
-        if returns_copy(method, class_name, resolver, copied, mutated):
-            self.copies.append((class_name, method.name, rel, method.lineno))
-
-    def read_state_prototype(self, node, class_name, rel, resolver, registries):
-        """State: calls on a state field, and the places that put another state into it."""
-        fields = self.class_fields.get(class_name, {})
-        params = self.class_params.get(class_name, {})
-        methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        for method in methods:
-            for one in ast.walk(method):
-                if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute) and own_property(one.func.value) is not None:
-                    self.callers.setdefault(class_name, {}).setdefault(one.func.attr, set()).add(method.name)
-        for method in methods:
-            if method.name == '__init__':
-                continue
-            local = {one.arg for one in method.args.args + method.args.kwonlyargs}
-            for stmt in ast.walk(method):
-                if isinstance(stmt, ast.Assign):
-                    for target in stmt.targets:
-                        prop = own_property(target)
-                        if prop is not None and isinstance(stmt.value, ast.Name) and stmt.value.id in local:
-                            self.setters.setdefault(class_name, {})[method.name] = prop
-        for method in methods:
-            for one in ast.walk(method):
-                if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
-                    prop = own_property(one.func.value)
-                    if prop is not None and prop in fields:
-                        info = fields[prop]
-                        if info[0] and not info[2]:
-                            self.state_calls.append((class_name, info[0], prop, rel, one.lineno))
-                    info, kept = self.kept_receiver_info(one.func.value, class_name, fields, params, resolver, registries)
-                    if kept and info[0]:
-                        self.kept_calls.append((one.func.attr, info[0], rel, one.lineno))
-                    target_type = self.receiver_type(one.func.value, class_name, fields, params, resolver, registries)
-                    for arg in one.args:
-                        arg_info = self.value_info(arg, resolver, fields, params, class_name, registries)
-                        if arg_info[0]:
-                            self.setter_calls.append((class_name, target_type, one.func.attr, arg_info[0], rel, one.lineno, method.name))
-                elif isinstance(one, ast.Assign) and method.name != '__init__':
-                    for target in one.targets:
-                        prop = own_property(target)
-                        if prop is not None:
-                            info = self.value_info(one.value, resolver, fields, params, class_name, registries)
-                            if info[0]:
-                                self.state_writes.append((class_name, class_name, prop, info[0], rel, one.lineno, method.name))
-                        elif isinstance(target, ast.Attribute):
-                            target_type = self.receiver_type(target.value, class_name, fields, params, resolver, registries)
-                            info = self.value_info(one.value, resolver, fields, params, class_name, registries)
-                            if info[0]:
-                                self.state_writes.append((class_name, target_type, target.attr, info[0], rel, one.lineno, method.name))
-                elif isinstance(one, ast.AnnAssign) and method.name != '__init__':
-                    prop = own_property(one.target)
-                    if prop is not None:
-                        info = self.value_info(one.value, resolver, fields, params, class_name, registries)
-                        if info[0]:
-                            self.state_writes.append((class_name, class_name, prop, info[0], rel, one.lineno, method.name))
-            self.read_copy_method(method, class_name, rel, resolver, fields, params)
-
-    def read_module_kept_calls(self, tree, rel, resolver, registries):
-        """Calls on objects kept in module-level registries, outside class methods."""
-        for node in tree.body:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for call in ast.walk(node):
-                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
-                    info, kept = self.kept_receiver_info(call.func.value, '', {}, {}, resolver, registries)
-                    if kept and info[0]:
-                        self.kept_calls.append((call.func.attr, info[0], rel, call.lineno))
 
     def join(self, records):
         """Prove what was read: only now all classes and functions of the project are known."""
@@ -936,9 +747,6 @@ class PythonSigns:
         ours = {name: {one: {**facts, 'creates': bool(facts['creates']) and set(facts['creates']) <= set(types.all)} if 'creates' in facts else facts
                        for one, facts in own.items()} for name, own in self.methods.items()}
         join_factory_methods(ours, types)
-        join_states(self.state_calls, self.state_writes, self.setters, self.setter_calls, types,
-                    self.callers, {name: {'__init__'} for name in self.callers})
-        join_prototypes(self.copies, self.kept_calls, [], types)
         known = {one['name'] for one in records if one['kind'] != 'module'}
         known |= {one['name'] + '.' + fn if one['name'] else fn for one in records if one['kind'] == 'module' for fn in one['methods']}
         for (rel, _), rows in sorted(self.rules.items()):
