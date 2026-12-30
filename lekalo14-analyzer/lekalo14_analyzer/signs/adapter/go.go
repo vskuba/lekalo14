@@ -12,7 +12,7 @@ import (
 // class is not the adapted object, and a class that also answers the kept object's interface
 // forwards it, it does not adapt it.
 
-func findAdapter(sg *reader.Facts) {
+func (sg *sign) collect() {
 	type row struct {
 		StructType *reader.TypeInfo
 		Iface      *reader.TypeInfo
@@ -70,12 +70,12 @@ func findAdapter(sg *reader.Facts) {
 			parts = append(parts, one.StructType.Name)
 		}
 		first := list[0]
-		reader.AddGroup(first.StructType.Name, "adapter", it.Name, first.File, first.Line, parts)
+		sg.add(first.StructType.Name, "adapter", it.Name, first.File, first.Line, parts)
 	}
 }
 
 // adapterKeptField names the one foreign library object the class keeps, or nil.
-func adapterKeptField(sg *reader.Facts, t *reader.TypeInfo) *reader.FieldInfo {
+func adapterKeptField(sg *sign, t *reader.TypeInfo) *reader.FieldInfo {
 	var found *reader.FieldInfo
 	for i := range sg.Fields[t] {
 		f := &sg.Fields[t][i]
@@ -179,11 +179,35 @@ func callHasParam(call *ast.CallExpr, params map[string]bool) bool {
 	return found
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findAdapter(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}

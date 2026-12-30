@@ -15,7 +15,7 @@ var arWrites = map[string]bool{"Save": true, "Create": true, "Updates": true, "U
 	"Delete": true, "Insert": true, "FirstOrCreate": true, "FirstOrInit": true, "SaveChanges": true}
 
 // The mapper name for a struct that is a row by its own mark, or "" when it is not.
-func arOwnMark(sg *reader.Facts, t *reader.TypeInfo) string {
+func arOwnMark(sg *sign, t *reader.TypeInfo) string {
 	st, ok := t.Spec.Type.(*ast.StructType)
 	if !ok {
 		return ""
@@ -30,7 +30,7 @@ func arOwnMark(sg *reader.Facts, t *reader.TypeInfo) string {
 			}
 		}
 	}
-	if reader.GormModel(sg, t) {
+	if reader.GormModel(sg.Facts, t) {
 		return "gorm.Model"
 	}
 	if sg.MethodByName(t, "TableName") != nil {
@@ -39,7 +39,7 @@ func arOwnMark(sg *reader.Facts, t *reader.TypeInfo) string {
 	return ""
 }
 
-func arRow(sg *reader.Facts, t *reader.TypeInfo, seen map[*reader.TypeInfo]bool) string {
+func arRow(sg *sign, t *reader.TypeInfo, seen map[*reader.TypeInfo]bool) string {
 	if mark := arOwnMark(sg, t); mark != "" {
 		return mark
 	}
@@ -65,7 +65,7 @@ func arRow(sg *reader.Facts, t *reader.TypeInfo, seen map[*reader.TypeInfo]bool)
 	return ""
 }
 
-func arSelfWrite(sg *reader.Facts, t *reader.TypeInfo) bool {
+func arSelfWrite(sg *sign, t *reader.TypeInfo) bool {
 	for _, md := range sg.Methods[t] {
 		if md.Recv == "" || md.Decl.Body == nil {
 			continue
@@ -99,7 +99,7 @@ func arSelfWrite(sg *reader.Facts, t *reader.TypeInfo) bool {
 	return false
 }
 
-func findActiveRecord(sg *reader.Facts) {
+func (sg *sign) collect() {
 	byMark := map[string][]*reader.TypeInfo{}
 	lines := map[*reader.TypeInfo]int{}
 	for _, t := range sg.Structs {
@@ -126,7 +126,7 @@ func findActiveRecord(sg *reader.Facts) {
 			parts = append(parts, t.Name)
 		}
 		first := list[0]
-		reader.AddGroup(first.Name, "active_record", mark, first.From.Rel, lines[first], parts)
+		sg.add(first.Name, "active_record", mark, first.From.Rel, lines[first], parts)
 	}
 }
 
@@ -139,14 +139,38 @@ func sortedKeys(m map[string][]*reader.TypeInfo) []string {
 	return keys
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findActiveRecord(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}
 
 // Settle keeps an active record out of the domain model and repository groups.
 func (*sign) Settle(f *reader.Facts) {

@@ -38,7 +38,7 @@ func pageFramework(path string) string {
 	return ""
 }
 
-func pageConstructor(sg *reader.Facts, call *ast.CallExpr, from *reader.Source) string {
+func pageConstructor(sg *sign, call *ast.CallExpr, from *reader.Source) string {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return ""
@@ -184,7 +184,7 @@ func pageHandlerArg(fw, method string, args []ast.Expr) ast.Expr {
 	return args[len(args)-1]
 }
 
-func pageExprFramework(sg *reader.Facts, e ast.Expr, known map[string]string, from *reader.Source) string {
+func pageExprFramework(sg *sign, e ast.Expr, known map[string]string, from *reader.Source) string {
 	e = reader.UnwrapParen(e)
 	switch x := e.(type) {
 	case *ast.Ident:
@@ -205,7 +205,7 @@ func pageExprFramework(sg *reader.Facts, e ast.Expr, known map[string]string, fr
 	return ""
 }
 
-func pageExprType(sg *reader.Facts, e ast.Expr, from *reader.Source) *reader.TypeInfo {
+func pageExprType(sg *sign, e ast.Expr, from *reader.Source) *reader.TypeInfo {
 	e = reader.UnwrapParen(e)
 	switch x := e.(type) {
 	case *ast.CompositeLit:
@@ -225,7 +225,7 @@ func pageExprType(sg *reader.Facts, e ast.Expr, from *reader.Source) *reader.Typ
 	return nil
 }
 
-func pageVarType(sg *reader.Facts, vi *reader.VarInfo) *reader.TypeInfo {
+func pageVarType(sg *sign, vi *reader.VarInfo) *reader.TypeInfo {
 	if vi == nil {
 		return nil
 	}
@@ -235,7 +235,7 @@ func pageVarType(sg *reader.Facts, vi *reader.VarInfo) *reader.TypeInfo {
 	return pageExprType(sg, vi.Value, vi.From)
 }
 
-func pageMethodName(sg *reader.Facts, t *reader.TypeInfo, name string) string {
+func pageMethodName(sg *sign, t *reader.TypeInfo, name string) string {
 	if t == nil {
 		return ""
 	}
@@ -245,7 +245,7 @@ func pageMethodName(sg *reader.Facts, t *reader.TypeInfo, name string) string {
 	return ""
 }
 
-func pageHandler(sg *reader.Facts, e ast.Expr, from *reader.Source, localTypes map[string]*reader.TypeInfo) string {
+func pageHandler(sg *sign, e ast.Expr, from *reader.Source, localTypes map[string]*reader.TypeInfo) string {
 	e = reader.UnwrapParen(e)
 	if call, ok := e.(*ast.CallExpr); ok {
 		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "HandlerFunc" && len(call.Args) == 1 {
@@ -287,7 +287,7 @@ func pageHandler(sg *reader.Facts, e ast.Expr, from *reader.Source, localTypes m
 	return ""
 }
 
-func pageRoutes(sg *reader.Facts, node ast.Node, from *reader.Source, known map[string]string, localTypes map[string]*reader.TypeInfo, out map[string][]pageRoute) {
+func pageRoutes(sg *sign, node ast.Node, from *reader.Source, known map[string]string, localTypes map[string]*reader.TypeInfo, out map[string][]pageRoute) {
 	ast.Inspect(node, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.ValueSpec:
@@ -367,7 +367,7 @@ func pageRoutes(sg *reader.Facts, node ast.Node, from *reader.Source, known map[
 	})
 }
 
-func pageParams(sg *reader.Facts, fields *ast.FieldList, from *reader.Source, known map[string]string, localTypes map[string]*reader.TypeInfo) {
+func pageParams(sg *sign, fields *ast.FieldList, from *reader.Source, known map[string]string, localTypes map[string]*reader.TypeInfo) {
 	if fields == nil {
 		return
 	}
@@ -409,7 +409,7 @@ func gqlgenTypeName(e ast.Expr) string {
 	return reader.BaseName(e)
 }
 
-func gqlgenRootTypes(sg *reader.Facts, from *reader.Source) map[string]bool {
+func gqlgenRootTypes(sg *sign, from *reader.Source) map[string]bool {
 	roots := map[string]bool{}
 	for _, decl := range from.Tree.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -448,7 +448,7 @@ func gqlgenContextFirst(md reader.MethodInfo) bool {
 	return ok && sel.Sel.Name == "Context" && md.From.Imports[id.Name] == "context"
 }
 
-func pageGQLGen(sg *reader.Facts, routes map[string][]pageRoute) {
+func pageGQLGen(sg *sign, routes map[string][]pageRoute) {
 	for _, from := range sg.S.Sources {
 		known := false
 		for _, path := range from.Imports {
@@ -476,7 +476,7 @@ func pageGQLGen(sg *reader.Facts, routes map[string][]pageRoute) {
 	}
 }
 
-func findPageController(sg *reader.Facts) {
+func (sg *sign) collect() {
 	routes := map[string][]pageRoute{}
 	pageGQLGen(sg, routes)
 	varsBySource := map[*reader.Source][]*reader.VarInfo{}
@@ -541,15 +541,39 @@ func findPageController(sg *reader.Facts) {
 			return rows[i].handler < rows[j].handler
 		})
 		first := rows[0]
-		reader.AddGroup(first.From.Module, "page_controller", fw, first.From.Rel, first.Line, parts)
+		sg.add(first.From.Module, "page_controller", fw, first.From.Rel, first.Line, parts)
 	}
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findPageController(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}

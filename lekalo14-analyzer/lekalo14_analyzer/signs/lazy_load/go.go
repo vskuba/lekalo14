@@ -10,7 +10,7 @@ import (
 // and returns the field; with the field full it returns the same field, throwing no error,
 // and takes no key from the caller. A sync.Once that fills the field once counts the same.
 
-func findLazyLoad(sg *reader.Facts) {
+func (sg *sign) collect() {
 	for _, t := range sg.Structs {
 		if sg.S.Records[t.Name] == nil {
 			continue
@@ -25,7 +25,7 @@ func findLazyLoad(sg *reader.Facts) {
 					continue
 				}
 				if lazyLoadField(sg, md, f) {
-					reader.AddGroup(t.Name, "lazy_load", t.Name, md.From.Rel, md.Line, []string{t.Name})
+					sg.add(t.Name, "lazy_load", t.Name, md.From.Rel, md.Line, []string{t.Name})
 					break
 				}
 			}
@@ -33,7 +33,7 @@ func findLazyLoad(sg *reader.Facts) {
 	}
 }
 
-func lazyLoadField(sg *reader.Facts, md *reader.MethodInfo, f reader.FieldInfo) bool {
+func lazyLoadField(sg *sign, md *reader.MethodInfo, f reader.FieldInfo) bool {
 	// no caller key: no parameters, or only a context
 	if md.Decl.Type.Params != nil {
 		for _, p := range md.Decl.Type.Params.List {
@@ -43,7 +43,7 @@ func lazyLoadField(sg *reader.Facts, md *reader.MethodInfo, f reader.FieldInfo) 
 		}
 	}
 	// one answer only: the field itself, no error thrown
-	results := reader.FuncResults(md.Decl)
+	results := funcResults(md.Decl)
 	if len(results) != 1 {
 		return false
 	}
@@ -102,7 +102,7 @@ func lazyLoadField(sg *reader.Facts, md *reader.MethodInfo, f reader.FieldInfo) 
 // lazyFieldKind says the made thing is a pointer or an interface. A value type — text,
 // numbers, times, a position, a slice or a map of them — is plain data, however many
 // accessor methods it carries.
-func lazyFieldKind(sg *reader.Facts, f reader.FieldInfo) bool {
+func lazyFieldKind(sg *sign, f reader.FieldInfo) bool {
 	switch reader.UnwrapParen(f.Typ).(type) {
 	case *ast.StarExpr:
 		return true
@@ -120,7 +120,7 @@ func lazyFieldKind(sg *reader.Facts, f reader.FieldInfo) bool {
 }
 
 // promotedFields lists a type's own fields plus the fields of embedded local structs.
-func promotedFields(sg *reader.Facts, t *reader.TypeInfo) []reader.FieldInfo {
+func promotedFields(sg *sign, t *reader.TypeInfo) []reader.FieldInfo {
 	seen := map[string]bool{}
 	var out []reader.FieldInfo
 	var walk func(one *reader.TypeInfo, depth int)
@@ -147,7 +147,7 @@ func promotedFields(sg *reader.Facts, t *reader.TypeInfo) []reader.FieldInfo {
 }
 
 // hasSyncOnce says a sync.Once of the class fills the field inside Do.
-func hasSyncOnce(sg *reader.Facts, md *reader.MethodInfo, f reader.FieldInfo) bool {
+func hasSyncOnce(sg *sign, md *reader.MethodInfo, f reader.FieldInfo) bool {
 	for _, st := range reader.FlattenStmts(md.Decl.Body) {
 		call, ok := st.(*ast.ExprStmt)
 		if !ok {
@@ -210,11 +210,53 @@ func lazyMadeExpr(e ast.Expr) bool {
 	return false
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findLazyLoad(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}
+
+// funcResults lists the types a function gives back.
+func funcResults(decl *ast.FuncDecl) []ast.Expr {
+	var out []ast.Expr
+	if decl.Type.Results == nil {
+		return out
+	}
+	for _, r := range decl.Type.Results.List {
+		n := len(r.Names)
+		if n == 0 {
+			n = 1
+		}
+		for i := 0; i < n; i++ {
+			out = append(out, r.Type)
+		}
+	}
+	return out
+}

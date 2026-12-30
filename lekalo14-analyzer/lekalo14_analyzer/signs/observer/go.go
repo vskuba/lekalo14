@@ -34,7 +34,7 @@ type observerClass struct {
 	siblings map[string][]string // a field of the same objects invalidates its lists
 }
 
-func findObserver(sg *reader.Facts) {
+func (sg *sign) collect() {
 	findObserverMapTypes(sg)
 	findObserverSingleFunc(sg)
 	// read: one class at a time: which fields keep, which methods put, call or read.
@@ -79,14 +79,14 @@ func findObserver(sg *reader.Facts) {
 						break
 					}
 				}
-				reader.AddGroup(oc.Owner.Name, "observer", oc.Owner.Name, loop.From.Rel, sg.S.Line(loop.callPos), parts)
+				sg.add(oc.Owner.Name, "observer", oc.Owner.Name, loop.From.Rel, sg.S.Line(loop.callPos), parts)
 				break
 			}
 		}
 	}
 }
 
-func readObserver(sg *reader.Facts, t *reader.TypeInfo) *observerClass {
+func readObserver(sg *sign, t *reader.TypeInfo) *observerClass {
 	lists := map[string]ast.Expr{}
 	maps := map[string]bool{}
 	for _, f := range sg.Fields[t] {
@@ -110,12 +110,12 @@ func readObserver(sg *reader.Facts, t *reader.TypeInfo) *observerClass {
 	oc := &observerClass{Owner: t, lists: lists, maps: maps, puts: map[string][]ast.Expr{},
 		reads: map[string]bool{}, loops: map[string][]observerLoop{}, siblings: map[string][]string{}}
 	for name, elt := range lists {
-		key := sg.HeldKey(elt, t.From)
+		key := heldKey(sg, elt, t.From)
 		for _, f := range sg.Fields[t] {
 			if f.Embedded || f.Name == name {
 				continue
 			}
-			if sg.HeldKey(f.Typ, t.From) == key {
+			if heldKey(sg, f.Typ, t.From) == key {
 				oc.siblings[f.Name] = append(oc.siblings[f.Name], name)
 			}
 		}
@@ -133,11 +133,11 @@ func readObserver(sg *reader.Facts, t *reader.TypeInfo) *observerClass {
 // keptElt gives the type of one kept thing of a list field: `[]T` or a map of lists `map[K][]T`.
 func keptElt(e ast.Expr) ast.Expr {
 	e = reader.UnwrapParen(e)
-	if elt, ok := reader.SliceOf(e); ok {
+	if elt, ok := sliceOf(e); ok {
 		return elt
 	}
 	if _, val, ok := reader.MapOf(e); ok {
-		if elt, ok := reader.SliceOf(val); ok {
+		if elt, ok := sliceOf(val); ok {
 			return elt
 		}
 	}
@@ -171,7 +171,7 @@ func isNilExpr(e ast.Expr) bool {
 }
 
 // readObserverMethod writes down what one method does with the kept lists of its class.
-func readObserverMethod(sg *reader.Facts, oc *observerClass, md *reader.MethodInfo) {
+func readObserverMethod(sg *sign, oc *observerClass, md *reader.MethodInfo) {
 	recv, params := md.Recv, reader.ParamsOf(md.Decl)
 	copies := map[string]string{} // a local holding a kept list: name -> field
 	listBase := func(e ast.Expr) (string, bool) {
@@ -965,13 +965,13 @@ func usedAfter(body *ast.BlockStmt, name string, after token.Pos) bool {
 
 // findObserverMapTypes: a named map type of lists, e.g. `type LevelHooks map[Level][]Hook`,
 // whose own methods put a parameter in and walk a list calling every kept one.
-func findObserverMapTypes(sg *reader.Facts) {
+func findObserverMapTypes(sg *sign) {
 	for _, t := range sg.S.Types {
 		mt, ok := t.Spec.Type.(*ast.MapType)
 		if !ok {
 			continue
 		}
-		elt, ok := reader.SliceOf(mt.Value)
+		elt, ok := sliceOf(mt.Value)
 		if !ok {
 			continue
 		}
@@ -1036,7 +1036,7 @@ func findObserverMapTypes(sg *reader.Facts) {
 		if iface := sg.InterfaceOf(elt, t.From); iface != nil {
 			parts = append(parts, sg.BelowTypes(iface)...)
 		}
-		reader.AddGroup(t.Name, "observer", t.Name, notify.From.Rel, sg.S.Line(notifyPos), parts)
+		sg.add(t.Name, "observer", t.Name, notify.From.Rel, sg.S.Line(notifyPos), parts)
 	}
 }
 
@@ -1104,7 +1104,7 @@ func mapTypeNotifyCall(body *ast.BlockStmt, item string) (token.Pos, bool) {
 
 // findObserverSingleFunc: a class keeps one function, a method hands it a parameter, and
 // another method calls it from inside a loop.
-func findObserverSingleFunc(sg *reader.Facts) {
+func findObserverSingleFunc(sg *sign) {
 	for _, t := range sg.Structs {
 		if sg.S.Records[t.Name] == nil {
 			continue
@@ -1163,18 +1163,75 @@ func findObserverSingleFunc(sg *reader.Facts) {
 				}
 			}
 			if put && call {
-				reader.AddGroup(t.Name, "observer", t.Name, callMd.From.Rel, sg.S.Line(callPos), []string{t.Name})
+				sg.add(t.Name, "observer", t.Name, callMd.From.Rel, sg.S.Line(callPos), []string{t.Name})
 				break
 			}
 		}
 	}
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findObserver(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}
+
+// HeldKey names the type of one kept thing: the innermost element behind slices, maps and pointers.
+func heldKey(sg *sign, e ast.Expr, from *reader.Source) string {
+	for {
+		e = reader.UnwrapParen(e)
+		if elt, ok := sliceOf(e); ok {
+			e = elt
+			continue
+		}
+		if _, val, ok := reader.MapOf(e); ok {
+			e = val
+			continue
+		}
+		if star, ok := e.(*ast.StarExpr); ok {
+			e = reader.UnwrapParen(star.X)
+			continue
+		}
+		break
+	}
+	if one := sg.TypeInfoOf(e, from); one != nil {
+		return one.Name
+	}
+	return sg.ExprText(e)
+}
+
+// sliceOf gives the element type of a slice field.
+func sliceOf(e ast.Expr) (elt ast.Expr, ok bool) {
+	a, is := reader.UnwrapParen(e).(*ast.ArrayType)
+	if !is || a.Len != nil {
+		return nil, false
+	}
+	return a.Elt, true
+}

@@ -28,7 +28,7 @@ var dtoBinders = map[string]map[string]bool{
 	},
 }
 
-func dtoExprType(sg *reader.Facts, e ast.Expr, from *reader.Source) *reader.TypeInfo {
+func dtoExprType(sg *sign, e ast.Expr, from *reader.Source) *reader.TypeInfo {
 	e = reader.UnwrapParen(e)
 	switch x := e.(type) {
 	case *ast.CompositeLit:
@@ -80,7 +80,7 @@ func dtoIsRequestBody(e ast.Expr, from *reader.Source, requests map[string]bool)
 	return ok && requests[id.Name]
 }
 
-func dtoArgType(sg *reader.Facts, e ast.Expr, from *reader.Source, localTypes map[string]*reader.TypeInfo) *reader.TypeInfo {
+func dtoArgType(sg *sign, e ast.Expr, from *reader.Source, localTypes map[string]*reader.TypeInfo) *reader.TypeInfo {
 	e = reader.UnwrapParen(e)
 	if unary, ok := e.(*ast.UnaryExpr); ok && unary.Op == token.AND {
 		e = reader.UnwrapParen(unary.X)
@@ -91,7 +91,7 @@ func dtoArgType(sg *reader.Facts, e ast.Expr, from *reader.Source, localTypes ma
 	return dtoExprType(sg, e, from)
 }
 
-func dtoCarrier(sg *reader.Facts, t *reader.TypeInfo) bool {
+func dtoCarrier(sg *sign, t *reader.TypeInfo) bool {
 	if t == nil || t.Spec == nil {
 		return false
 	}
@@ -181,7 +181,7 @@ func dtoDecodeArg(call *ast.CallExpr) ast.Expr {
 	return nil
 }
 
-func findDataTransferObject(sg *reader.Facts) {
+func (sg *sign) collect() {
 	found := map[string]map[*reader.TypeInfo]int{} // framework -> struct -> its line
 	add := func(framework string, t *reader.TypeInfo) {
 		if !dtoCarrier(sg, t) {
@@ -360,15 +360,39 @@ func findDataTransferObject(sg *reader.Facts) {
 			parts = append(parts, one.t.Name)
 		}
 		first := list[0]
-		reader.AddGroup(first.t.Name, "data_transfer_object", framework, first.t.From.Rel, first.Line, parts)
+		sg.add(first.t.Name, "data_transfer_object", framework, first.t.From.Rel, first.Line, parts)
 	}
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findDataTransferObject(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}

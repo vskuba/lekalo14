@@ -2,7 +2,6 @@ package reader
 
 import (
 	"go/ast"
-	"strings"
 )
 
 // FlattenStmts lists every statement of a body, in file order, including nested blocks.
@@ -110,26 +109,6 @@ func GormModel(sg *Facts, t *TypeInfo) bool {
 			continue
 		}
 		if t.From.Imports[id.Name] == "gorm.io/gorm" {
-			return true
-		}
-	}
-	return false
-}
-
-// HasImport says a source imports the given path.
-func HasImport(from *Source, path string) bool {
-	for _, one := range from.Imports {
-		if one == path {
-			return true
-		}
-	}
-	return false
-}
-
-// HasImportPrefix says a source imports a path with the given prefix.
-func HasImportPrefix(from *Source, prefix string) bool {
-	for _, one := range from.Imports {
-		if strings.HasPrefix(one, prefix) {
 			return true
 		}
 	}

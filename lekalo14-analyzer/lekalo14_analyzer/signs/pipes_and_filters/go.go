@@ -138,12 +138,12 @@ func (sg *sign) Read(f *reader.Facts) {
 			}
 		}
 		visiting[name] = false
-		chain = reader.Dedupe(chain)
+		chain = dedupe(chain)
 		memo[name] = chain
 		return chain
 	}
 	for name, b := range stageBodies {
-		chain := reader.Dedupe(stageChain(name))
+		chain := dedupe(stageChain(name))
 		if len(chain) < 3 {
 			continue
 		}
@@ -153,7 +153,7 @@ func (sg *sign) Read(f *reader.Facts) {
 		if _, ok := stageBodies[b.FullName]; ok {
 			continue
 		}
-		chain := reader.Dedupe(sg.ChannelChain(b, stages, false))
+		chain := dedupe(sg.ChannelChain(b, stages, false))
 		if len(chain) < 3 {
 			continue
 		}
@@ -438,4 +438,17 @@ func (sg *sign) ChannelChain(b *reader.BodyRef, stages map[string]bool, strict b
 	}
 	walk(b.Decl.Body.List, chEnv)
 	return best
+}
+
+func dedupe(one []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(one))
+	for _, name := range one {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
 }

@@ -10,7 +10,7 @@ import (
 // GORM says so itself: the struct has gorm.Model inside, or the project gives the struct to
 // AutoMigrate of a gorm.DB. The import of gorm.io/gorm must resolve in the file that says so.
 
-func autoMigrateType(sg *reader.Facts, e ast.Expr, from *reader.Source) *reader.TypeInfo {
+func autoMigrateType(sg *sign, e ast.Expr, from *reader.Source) *reader.TypeInfo {
 	e = reader.UnwrapParen(e)
 	switch x := e.(type) {
 	case *ast.UnaryExpr:
@@ -25,10 +25,10 @@ func autoMigrateType(sg *reader.Facts, e ast.Expr, from *reader.Source) *reader.
 	return nil
 }
 
-func findDomainModel(sg *reader.Facts) {
+func (sg *sign) collect() {
 	rows := map[*reader.TypeInfo]int{} // the line of the struct that says it
 	for _, t := range sg.Structs {
-		if reader.GormModel(sg, t) {
+		if reader.GormModel(sg.Facts, t) {
 			rows[t] = sg.S.Line(t.Spec.Pos())
 		}
 	}
@@ -87,14 +87,38 @@ func findDomainModel(sg *reader.Facts) {
 		parts = append(parts, one.t.Name)
 	}
 	first := list[0]
-	reader.AddGroup(first.t.Name, "domain_model", "gorm.Model", first.t.From.Rel, first.Line, parts)
+	sg.add(first.t.Name, "domain_model", "gorm.Model", first.t.From.Rel, first.Line, parts)
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findDomainModel(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}

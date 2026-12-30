@@ -31,7 +31,7 @@ func (sg *sign) Read(f *reader.Facts) {
 		if reader.CountFields(b.Decl.Type.Params) != 1 || reader.CountFields(b.Decl.Type.Results) != 1 {
 			continue
 		}
-		param := reader.FirstFieldName(b.Decl.Type.Params)
+		param := firstFieldName(b.Decl.Type.Params)
 		if param == "" {
 			continue
 		}
@@ -289,4 +289,14 @@ func (sg *sign) TypeName(e ast.Expr, from *reader.Source) string {
 		}
 	}
 	return sg.S.TypeText(e, from)
+}
+
+func firstFieldName(f *ast.FieldList) string {
+	if f == nil || len(f.List) == 0 {
+		return ""
+	}
+	if len(f.List[0].Names) > 0 {
+		return f.List[0].Names[0].Name
+	}
+	return ""
 }

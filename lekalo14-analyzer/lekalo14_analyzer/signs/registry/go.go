@@ -10,7 +10,7 @@ import (
 // hands the kept thing back by its parameter as the key, without making a missing entry. A map
 // of data, of ints, or filled only by a constructor, is a table, not a registry.
 
-func findRegistry(sg *reader.Facts) {
+func (sg *sign) collect() {
 	for _, t := range sg.Structs {
 		if sg.S.Records[t.Name] == nil {
 			continue
@@ -47,14 +47,14 @@ func findRegistry(sg *reader.Facts) {
 			if iface := sg.InterfaceOf(val, f.From); iface != nil {
 				parts = append(parts, sg.BelowTypes(iface)...)
 			}
-			reader.AddGroup(t.Name, "registry", t.Name, getters[0].From.Rel, getters[0].Line, parts)
+			sg.add(t.Name, "registry", t.Name, getters[0].From.Rel, getters[0].Line, parts)
 			break
 		}
 	}
 }
 
 // registryVisible says a method is exported or is called from a method of another type.
-func registryVisible(sg *reader.Facts, t *reader.TypeInfo, name string) bool {
+func registryVisible(sg *sign, t *reader.TypeInfo, name string) bool {
 	if name != "" && name[0] >= 'A' && name[0] <= 'Z' {
 		return true
 	}
@@ -95,7 +95,7 @@ type registryGet struct {
 	Line   int
 }
 
-func registryFacts(sg *reader.Facts, t *reader.TypeInfo, f reader.FieldInfo) ([]registryPut, []registryGet) {
+func registryFacts(sg *sign, t *reader.TypeInfo, f reader.FieldInfo) ([]registryPut, []registryGet) {
 	var puts []registryPut
 	var getters []registryGet
 	for i := range sg.Methods[t] {
@@ -140,7 +140,7 @@ func registryFacts(sg *reader.Facts, t *reader.TypeInfo, f reader.FieldInfo) ([]
 }
 
 // registryGetter answers whether a method hands a kept thing back by a parameter key, without writing.
-func registryGetter(sg *reader.Facts, md *reader.MethodInfo, f reader.FieldInfo, params map[string]bool) (registryGet, bool) {
+func registryGetter(sg *sign, md *reader.MethodInfo, f reader.FieldInfo, params map[string]bool) (registryGet, bool) {
 	// a getter that writes the map makes a missing entry: a cache, not a registry
 	for _, st := range reader.FlattenStmts(md.Decl.Body) {
 		a, ok := st.(*ast.AssignStmt)
@@ -213,7 +213,7 @@ func registryKeyIsParam(key ast.Expr, params map[string]bool) bool {
 }
 
 // isStringKey says a map key type is string or a named string type.
-func isStringKey(e ast.Expr, from *reader.Source, sg *reader.Facts) bool {
+func isStringKey(e ast.Expr, from *reader.Source, sg *sign) bool {
 	e = reader.UnwrapParen(e)
 	if id, ok := e.(*ast.Ident); ok {
 		if id.Name == "string" {
@@ -228,11 +228,35 @@ func isStringKey(e ast.Expr, from *reader.Source, sg *reader.Facts) bool {
 	return false
 }
 
-type sign struct{}
+type row struct {
+	record string
+	kind   string
+	name   string
+	file   string
+	line   int
+	parts  []string
+}
+
+type sign struct {
+	*reader.Facts
+	rows []row
+}
 
 // New makes the sign of this pattern.
 func New() reader.Sign { return &sign{} }
 
-func (*sign) Read(*reader.Facts) {}
+func (sg *sign) Read(f *reader.Facts) {
+	sg.Facts = f
+	sg.rows = nil
+	sg.collect()
+}
 
-func (*sign) Join(f *reader.Facts) { findRegistry(f) }
+func (sg *sign) Join(f *reader.Facts) {
+	for _, one := range sg.rows {
+		reader.AddGroup(one.record, one.kind, one.name, one.file, one.line, one.parts)
+	}
+}
+
+func (sg *sign) add(record, kind, name, file string, line int, parts []string) {
+	sg.rows = append(sg.rows, row{record: record, kind: kind, name: name, file: file, line: line, parts: parts})
+}

@@ -59,19 +59,6 @@ func UniqueSorted(one []string) []string {
 	return out
 }
 
-func Dedupe(one []string) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(one))
-	for _, name := range one {
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		out = append(out, name)
-	}
-	return out
-}
-
 func AddGroup(record, kind, name, file string, line int, parts []string) {
 	if record == "" {
 		return
@@ -199,16 +186,6 @@ func CountFields(f *ast.FieldList) int {
 		n += len(one.Names)
 	}
 	return n
-}
-
-func FirstFieldName(f *ast.FieldList) string {
-	if f == nil || len(f.List) == 0 {
-		return ""
-	}
-	if len(f.List[0].Names) > 0 {
-		return f.List[0].Names[0].Name
-	}
-	return ""
 }
 
 func (sg *Facts) TypeInfoOf(e ast.Expr, from *Source) *TypeInfo {
@@ -847,7 +824,7 @@ func (sg *Facts) EnvOf(b *BodyRef) map[string]*TypeInfo {
 	return env
 }
 
-// --- the helpers the signs of the own files share, they stand here once ---
+// --- the helpers several signs share, they stand here once ---
 
 // the kinds a type of a field, a parameter or an answer can be.
 const (
@@ -972,30 +949,6 @@ func (sg *Facts) IsPointerRecv(md *MethodInfo) bool {
 	return ok
 }
 
-// HeldKey names the type of one kept thing: the innermost element behind slices, maps and pointers.
-func (sg *Facts) HeldKey(e ast.Expr, from *Source) string {
-	for {
-		e = UnwrapParen(e)
-		if elt, ok := SliceOf(e); ok {
-			e = elt
-			continue
-		}
-		if _, val, ok := MapOf(e); ok {
-			e = val
-			continue
-		}
-		if star, ok := e.(*ast.StarExpr); ok {
-			e = UnwrapParen(star.X)
-			continue
-		}
-		break
-	}
-	if one := sg.TypeInfoOf(e, from); one != nil {
-		return one.Name
-	}
-	return sg.ExprText(e)
-}
-
 // mapOf gives the key and value types of a map field.
 func MapOf(e ast.Expr) (key, val ast.Expr, ok bool) {
 	m, ok := UnwrapParen(e).(*ast.MapType)
@@ -1003,33 +956,6 @@ func MapOf(e ast.Expr) (key, val ast.Expr, ok bool) {
 		return nil, nil, false
 	}
 	return m.Key, m.Value, true
-}
-
-// sliceOf gives the element type of a slice field.
-func SliceOf(e ast.Expr) (elt ast.Expr, ok bool) {
-	a, is := UnwrapParen(e).(*ast.ArrayType)
-	if !is || a.Len != nil {
-		return nil, false
-	}
-	return a.Elt, true
-}
-
-// funcResults lists the types a function gives back.
-func FuncResults(decl *ast.FuncDecl) []ast.Expr {
-	var out []ast.Expr
-	if decl.Type.Results == nil {
-		return out
-	}
-	for _, r := range decl.Type.Results.List {
-		n := len(r.Names)
-		if n == 0 {
-			n = 1
-		}
-		for i := 0; i < n; i++ {
-			out = append(out, r.Type)
-		}
-	}
-	return out
 }
 
 // BelowTypes names the structs of this project that answer an interface.
