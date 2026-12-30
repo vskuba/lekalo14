@@ -454,8 +454,17 @@ func (sg *Facts) IfRest(ifs *ast.IfStmt, steps []ast.Stmt, i int) []ast.Node {
 	return nil
 }
 
+// WrapBehavior says how a wrapper treats the call it forwards.
+type WrapBehavior int
+
+const (
+	WrapPasses WrapBehavior = iota
+	WrapRefuses
+	WrapDecides
+)
+
 // WayOf says how a wrapper method treats the call it forwards, as in the Python signs.
-func (sg *Facts) WayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method string) string {
+func (sg *Facts) WayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method string) WrapBehavior {
 	for i, step := range steps {
 		if ifs, ok := step.(*ast.IfStmt); ok && sg.Holds(StmtNodes(ifs.Body.List), call) {
 			keeps := false
@@ -482,15 +491,15 @@ func (sg *Facts) WayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method string
 			alone := len(steps) == 1 && ifs.Else == nil && !tried
 			rest := sg.IfRest(ifs, steps, i)
 			if keeps || alone {
-				return "proxy"
+				return WrapRefuses
 			}
 			if sg.Passes(rest, method) {
-				return "decorator"
+				return WrapPasses
 			}
-			return "chain_of_responsibility"
+			return WrapDecides
 		}
 		if sg.Holds([]ast.Node{step}, call) {
-			return "decorator"
+			return WrapPasses
 		}
 		var last ast.Stmt
 		if ifs, ok := step.(*ast.IfStmt); ok && !sg.Passes([]ast.Node{ifs}, method) {
@@ -500,21 +509,21 @@ func (sg *Facts) WayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method string
 		}
 		if last != nil {
 			if sg.IsRaise(last) {
-				return "proxy"
+				return WrapRefuses
 			}
 			if ret, ok := last.(*ast.ReturnStmt); ok {
 				if len(ret.Results) == 0 {
-					return "proxy"
+					return WrapRefuses
 				}
 				lastVal := ret.Results[len(ret.Results)-1]
 				if sg.IsPlain(lastVal) || sg.IsKept(lastVal, recv) {
-					return "proxy"
+					return WrapRefuses
 				}
-				return "chain_of_responsibility"
+				return WrapDecides
 			}
 		}
 	}
-	return "decorator"
+	return WrapPasses
 }
 
 type signRow struct {
@@ -526,12 +535,22 @@ type signRow struct {
 	Methods    map[string]bool
 }
 
-func (sg *Facts) decorators() {
+// WrapRow is one wrapper of a contract: its shape and the way it treats the forwarded call.
+type WrapRow struct {
+	Behavior   WrapBehavior
+	Iface      *TypeInfo
+	StructType *TypeInfo
+	File       string
+	Line       int
+}
+
+// WrapRows lists the wrappers of every contract of the project.
+func (sg *Facts) WrapRows() []WrapRow {
 	type key struct {
 		st    *TypeInfo
 		iface *TypeInfo
 	}
-	per := map[key]*signRow{}
+	per := map[key]WrapRow{}
 	for _, t := range sg.Structs {
 		r := sg.S.Records[t.Name]
 		if r == nil {
@@ -551,7 +570,7 @@ func (sg *Facts) decorators() {
 			if len(fieldNames) == 0 {
 				continue
 			}
-			ways := map[string]bool{}
+			ways := map[WrapBehavior]bool{}
 			same := map[string]bool{}
 			held := map[string]bool{}
 			var firstFile string
@@ -594,287 +613,28 @@ func (sg *Facts) decorators() {
 			if len(same) > 0 && 2*len(same) < len(can) {
 				continue
 			}
-			kind := "decorator"
-			if !ways["decorator"] {
-				if ways["chain_of_responsibility"] {
-					kind = "chain_of_responsibility"
+			behavior := WrapPasses
+			if !ways[WrapPasses] {
+				if ways[WrapDecides] {
+					behavior = WrapDecides
 				} else {
-					kind = "proxy"
+					behavior = WrapRefuses
 				}
 			}
-			per[key{t, it}] = &signRow{Kind: kind, Iface: it, StructType: t, File: firstFile, Line: firstLine, Methods: same}
+			per[key{t, it}] = WrapRow{Behavior: behavior, Iface: it, StructType: t, File: firstFile, Line: firstLine}
 		}
 	}
-	type gkey struct {
-		Kind  string
-		Iface *TypeInfo
-	}
-	groups := map[gkey][]*signRow{}
+	rows := make([]WrapRow, 0, len(per))
 	for _, row := range per {
-		groups[gkey{row.Kind, row.Iface}] = append(groups[gkey{row.Kind, row.Iface}], row)
+		rows = append(rows, row)
 	}
-	for k, rows := range groups {
-		sort.Slice(rows, func(i, j int) bool { return rows[i].StructType.Name < rows[j].StructType.Name })
-		parts := make([]string, 0, len(rows))
-		for _, row := range rows {
-			parts = append(parts, row.StructType.Name)
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Iface.Name != rows[j].Iface.Name {
+			return rows[i].Iface.Name < rows[j].Iface.Name
 		}
-		first := rows[0]
-		AddGroup(first.StructType.Name, k.Kind, k.Iface.Name, first.File, first.Line, parts)
-	}
-}
-
-func (sg *Facts) CallsParam(body *ast.BlockStmt, param string) bool {
-	if body == nil {
-		return false
-	}
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		switch f := call.Fun.(type) {
-		case *ast.Ident:
-			if f.Name == param {
-				found = true
-			}
-		case *ast.SelectorExpr:
-			if id, ok := f.X.(*ast.Ident); ok && id.Name == param {
-				found = true
-			}
-		}
-		return !found
+		return rows[i].StructType.Name < rows[j].StructType.Name
 	})
-	return found
-}
-
-func (sg *Facts) ParamAssigned(body *ast.BlockStmt, param string) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		if found {
-			return false
-		}
-		switch x := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.AssignStmt:
-			for _, lhs := range x.Lhs {
-				if id, ok := lhs.(*ast.Ident); ok && id.Name == param {
-					found = true
-					return false
-				}
-			}
-		case *ast.ValueSpec:
-			for _, name := range x.Names {
-				if name.Name == param {
-					found = true
-					return false
-				}
-			}
-		}
-		return true
-	})
-	return found
-}
-
-func funcLitOf(e ast.Expr) *ast.FuncLit {
-	e = UnwrapParen(e)
-	if fl, ok := e.(*ast.FuncLit); ok {
-		return fl
-	}
-	if call, ok := e.(*ast.CallExpr); ok && len(call.Args) == 1 {
-		if fl, ok := UnwrapParen(call.Args[0]).(*ast.FuncLit); ok {
-			return fl
-		}
-	}
-	return nil
-}
-
-func (sg *Facts) FuncLitCallsParam(fl *ast.FuncLit, param string) bool {
-	if fl == nil {
-		return false
-	}
-	if fl.Type.Params != nil {
-		for _, p := range fl.Type.Params.List {
-			for _, n := range p.Names {
-				if n.Name == param {
-					return false
-				}
-			}
-		}
-	}
-	shadow := false
-	ast.Inspect(fl.Body, func(n ast.Node) bool {
-		if shadow {
-			return false
-		}
-		switch x := n.(type) {
-		case *ast.AssignStmt:
-			if x.Tok == token.DEFINE {
-				for _, lhs := range x.Lhs {
-					if id, ok := lhs.(*ast.Ident); ok && id.Name == param {
-						shadow = true
-						return false
-					}
-				}
-			}
-		case *ast.ValueSpec:
-			for _, name := range x.Names {
-				if name.Name == param {
-					shadow = true
-					return false
-				}
-			}
-		}
-		return true
-	})
-	if shadow {
-		return false
-	}
-	return sg.CallsParam(fl.Body, param)
-}
-
-func (sg *Facts) ExprReturnsFuncCalling(e ast.Expr, param string, funcs map[string]*ast.FuncLit) bool {
-	e = UnwrapParen(e)
-	switch x := e.(type) {
-	case *ast.FuncLit:
-		return sg.FuncLitCallsParam(x, param)
-	case *ast.Ident:
-		if fl := funcs[x.Name]; fl != nil {
-			return sg.FuncLitCallsParam(fl, param)
-		}
-	case *ast.CallExpr:
-		for _, arg := range x.Args {
-			if sg.ExprReturnsFuncCalling(arg, param, funcs) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (sg *Facts) ReturnsFuncCalling(decl *ast.FuncDecl, param string) bool {
-	if sg.ParamAssigned(decl.Body, param) {
-		return false
-	}
-	funcs := map[string]*ast.FuncLit{}
-	ast.Inspect(decl.Body, func(n ast.Node) bool {
-		switch x := n.(type) {
-		case *ast.AssignStmt:
-			if len(x.Lhs) == len(x.Rhs) {
-				for i, lhs := range x.Lhs {
-					id, ok := lhs.(*ast.Ident)
-					if !ok {
-						continue
-					}
-					if fl := funcLitOf(x.Rhs[i]); fl != nil {
-						funcs[id.Name] = fl
-					} else {
-						delete(funcs, id.Name)
-					}
-				}
-			} else if len(x.Rhs) == 1 && len(x.Lhs) > 0 {
-				fl := funcLitOf(x.Rhs[0])
-				for _, lhs := range x.Lhs {
-					id, ok := lhs.(*ast.Ident)
-					if !ok {
-						continue
-					}
-					if fl != nil {
-						funcs[id.Name] = fl
-					} else {
-						delete(funcs, id.Name)
-					}
-				}
-			}
-		case *ast.ValueSpec:
-			for i, name := range x.Names {
-				var fl *ast.FuncLit
-				if len(x.Values) == len(x.Names) {
-					fl = funcLitOf(x.Values[i])
-				} else if len(x.Values) == 1 && len(x.Names) > 1 && i == 0 {
-					fl = funcLitOf(x.Values[0])
-				}
-				if fl != nil {
-					funcs[name.Name] = fl
-				} else {
-					delete(funcs, name.Name)
-				}
-			}
-		}
-		return true
-	})
-	found := false
-	ast.Inspect(decl.Body, func(n ast.Node) bool {
-		ret, ok := n.(*ast.ReturnStmt)
-		if !ok {
-			return true
-		}
-		for _, res := range ret.Results {
-			if sg.ExprReturnsFuncCalling(res, param, funcs) {
-				found = true
-				return false
-			}
-		}
-		return !found
-	})
-	return found
-}
-
-func (sg *Facts) TypeName(e ast.Expr, from *Source) string {
-	if t := sg.TypeInfoOf(e, from); t != nil {
-		return t.Name
-	}
-	if sel, ok := UnwrapParen(e).(*ast.SelectorExpr); ok {
-		if id, ok := sel.X.(*ast.Ident); ok {
-			if p, ok := from.Imports[id.Name]; ok {
-				return p + "." + sel.Sel.Name
-			}
-		}
-	}
-	return sg.S.TypeText(e, from)
-}
-
-func (sg *Facts) middleware() {
-	byType := map[string][]*FuncInfo{}
-	for _, b := range sg.Bodies {
-		if b.Decl.Recv != nil || b.Decl.Body == nil {
-			continue
-		}
-		if CountFields(b.Decl.Type.Params) != 1 || CountFields(b.Decl.Type.Results) != 1 {
-			continue
-		}
-		param := FirstFieldName(b.Decl.Type.Params)
-		if param == "" {
-			continue
-		}
-		pt := sg.TypeName(b.Decl.Type.Params.List[0].Type, b.From)
-		rt := sg.TypeName(b.Decl.Type.Results.List[0].Type, b.From)
-		if pt == "" || pt != rt {
-			continue
-		}
-		if !sg.ReturnsFuncCalling(b.Decl, param) {
-			continue
-		}
-		byType[pt] = append(byType[pt], &FuncInfo{Name: b.FullName, Short: b.Short, Decl: b.Decl, From: b.From, Line: b.Line})
-	}
-	for typ, list := range byType {
-		if len(list) < 3 {
-			continue
-		}
-		sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
-		parts := make([]string, 0, len(list))
-		for _, fn := range list {
-			parts = append(parts, fn.Name)
-		}
-		first := list[0]
-		rec := sg.S.Records[first.From.Module]
-		if rec == nil {
-			continue
-		}
-		AddGroup(rec.Name, "decorator", typ, first.From.Rel, first.Line, parts)
-	}
+	return rows
 }
 
 func (sg *Facts) ExprText(e ast.Expr) string {
@@ -2605,8 +2365,6 @@ func (sg *Facts) stateFunctions() {
 
 // legacy runs the sign methods that still live in this file until they move to their pattern packages.
 func (sg *Facts) legacy() {
-	sg.decorators()
-	sg.middleware()
 	sg.composites()
 	sg.singletons()
 	sg.iterators()
