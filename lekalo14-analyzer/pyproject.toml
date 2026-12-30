@@ -40,17 +40,8 @@ Issues = "https://github.com/vskuba/lekalo14/issues"
 [project.scripts]
 lekalo14-analyzer = "lekalo14_analyzer.__main__:main"
 
-[tool.setuptools]
-packages = [
-    "lekalo14_analyzer",
-    "lekalo14_analyzer.signs",
-    "lekalo14_analyzer.signs.classes",
-    "lekalo14_analyzer.signs.py",
-    "lekalo14_analyzer.signs.rust",
-    "lekalo14_analyzer.steps",
-    "lekalo14_analyzer.trees",
-    "lekalo14_analyzer.trees.languages",
-]
+[tool.setuptools.packages.find]
+include = ["lekalo14_analyzer", "lekalo14_analyzer.signs*", "lekalo14_analyzer.steps", "lekalo14_analyzer.trees*"]
 
 [tool.setuptools.package-data]
 lekalo14_analyzer = [
@@ -58,8 +49,9 @@ lekalo14_analyzer = [
     "patterns.json",
     "scan.php",
     "signs_php.php",
-    "signs/js/*.js",
-    "signs/php/*.php",
+    "signs/*/*.js",
+    "signs/*/*.php",
+    "signs/*/*.go",
     "src/engine.js",
     "src/analyzer.js",
     "src/architecture.js",

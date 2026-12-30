@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .nodes import base, given, text
-from ..sign_groups import Types, join_factory_methods, join_loops, join_one_class, join_prototypes, join_states, one_name_per_class
+from ..sign_groups import Types, join_loops, join_one_class, one_name_per_class
+from ..signs.factory_method._join import join_factory_methods
+from ..signs.prototype._join import join_prototypes
+from ..signs.state._join import join_states
 
 CALLS = {'method_invocation', 'invocation_expression'}
 CREATES = {'object_creation_expression', 'implicit_object_creation_expression'}

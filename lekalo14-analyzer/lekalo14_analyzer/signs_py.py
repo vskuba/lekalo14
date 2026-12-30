@@ -9,7 +9,10 @@ import importlib
 import os
 import re
 
-from .sign_groups import Types, join_factory_methods, join_one_class, join_prototypes, join_states, one_name_per_class
+from .sign_groups import Types, join_one_class, one_name_per_class
+from .signs.factory_method._join import join_factory_methods
+from .signs.prototype._join import join_prototypes
+from .signs.state._join import join_states
 
 
 def own_property(node):
