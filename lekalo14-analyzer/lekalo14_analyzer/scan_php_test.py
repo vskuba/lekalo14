@@ -124,42 +124,6 @@ def test_not_a_factory_method(tmp_path, bodies, creator):
     assert created(tmp_path, bodies, creator) == []
 
 
-WRAPPED = """<?php
-namespace App;
-interface Mail { public function send($x); public function check($x); }
-class Plain implements Mail { public function send($x) {} public function check($x) {} }
-"""
-
-
-def one_class(tmp_path, body, *, head=WRAPPED, extra='', implements='implements Mail', given='private Mail $inner'):
-    """The groups of a class that holds an object and has this body of send()."""
-    (tmp_path / 'src').mkdir()
-    (tmp_path / 'vendor').symlink_to(VENDOR)
-    (tmp_path / 'src/a.php').write_text(f'{head}class Wrap {implements} {{ private $kept; private ?Mail $late = null; public function __construct({given}) {{}} '
-                                        f'public function send($x) {{ {body} }} public function check($x) {{}} {extra} }}')
-    out = tmp_path / 'facts.json'
-    subprocess.run(['php', str(HERE / 'scan.php'), str(tmp_path), str(out), 'src'], check=True, capture_output=True, timeout=30)
-    return [g['kind'] for one in json.loads(out.read_text()) for g in one.get('groups', ())]
-
-
-def test_composite_iterator_singleton_visitor(tmp_path):
-    """The other patterns one class shows alone."""
-    for i, (kind, how) in enumerate({
-        'composite': dict(body='foreach ($this->all as $one) { $one->send($x); }', given='/** @var Mail[] */ private array $all'),
-        'iterator': dict(body='', implements='implements \\IteratorAggregate'),
-        'visitor': dict(body='', extra='public function accept($v) { return $v->visitWrap($this); }'),
-    }.items()):
-        (tmp_path / str(i)).mkdir()
-        assert one_class(tmp_path / str(i), **how) == [kind]
-    (tmp_path / 's').mkdir()
-    head = '''<?php
-class Only { private static $one; private function __construct() {} public static function get() { return self::$one ??= new self; } }
-class Plain { private static $one; public function __construct() {} public static function get() { return self::$one ??= new self; } }
-interface Mail {}
-'''
-    assert one_class(tmp_path / 's', '', head=head) == ['singleton']
-
-
 def groups_of_files(tmp_path, files):
     """All groups of a PHP project with the given files."""
     (tmp_path / 'src').mkdir(parents=True, exist_ok=True)

@@ -9,8 +9,6 @@ class PhpSigns
     private array $loops = [];
     /** Class => method => [line where the class calls it on itself, whether it only returns new objects] */
     private array $methods = [];
-    /** One entry per class: [kind, class, type it must be, file, line] */
-    private array $single = [];
     /** Class => field => [base type, item type, is a collection] */
     private array $fields = [];
     /** [context, family, field, file, line] */
@@ -135,7 +133,6 @@ class PhpSigns
         foreach ($classes as $class) {
             $this->readMethods($class);
             $types = $this->partTypes($class, $names);
-            $this->readOneClass($class, $types, $file);
             $this->readStatePrototype($class, $names, $file);
             if (!$types) {
                 continue;
@@ -795,7 +792,6 @@ class PhpSigns
                 $children[$parent][] = $one['name'];
             }
         }
-        $this->joinSingle($records, $byName);
         $this->joinFactoryMethods($records, $byName);
         $this->joinStates($records, $byName);
         $this->joinPrototypes($records, $byName);
@@ -850,53 +846,6 @@ class PhpSigns
         }
 
         return $forwards;
-    }
-
-    /** Signs one class shows alone; join() then proves the type it names. */
-    private function readOneClass(Node\Stmt\Class_ $class, array $lists, string $file): void
-    {
-        $name = $class->namespacedName->toString();
-        $add = function (string $kind, Node $place, ?string $type = null, array $same = []) use ($name, $file): void {
-            $this->single[$kind.$name] ??= [$kind, $name, $type, $file, $place->getStartLine(), $same];
-        };
-        foreach ($class->implements as $one) {
-            if (in_array($one->toString(), ['Iterator', 'IteratorAggregate'], true)) {
-                $add('iterator', $class);
-            }
-        }
-        foreach ($class->getMethods() as $method) {
-            $steps = $method->stmts ?? [];
-            $own = $method->name->toString();
-            foreach ($this->finder->findInstanceOf($steps, Node\Expr\MethodCall::class) as $call) {
-                if (!$call->name instanceof Node\Identifier) {
-                    continue;
-                }
-                $visitor = $this->variable($call->var);
-                $handed = $call->args[0] ?? null;
-                if ($visitor !== null && $handed instanceof Node\Arg && $this->variable($handed->value) === 'this' && preg_match('~^(visit|walk)[A-Z]~', $call->name->toString())
-                    && array_filter($method->params, fn ($p) => $this->variable($p->var) === $visitor)) {
-                    $add('visitor', $call);
-                }
-            }
-            foreach ($this->finder->findInstanceOf($steps, Node\Stmt\Foreach_::class) as $loop) {
-                $property = $this->propertyIn($loop->expr);
-                $part = $this->variable($loop->valueVar);
-                if (isset($lists[$property]) && $part !== null && $this->finder->findFirst($loop->stmts, fn (Node $n) => $n instanceof Node\Expr
-                    && $this->callOf($n, $part)?->name instanceof Node\Identifier && $n->name->toString() === $own)) {
-                    $add('composite', $loop, $lists[$property]);
-                }
-            }
-        }
-        $create = $class->getMethod('__construct');
-        foreach ($create && !$create->isPublic() ? $class->getMethods() : [] as $method) {
-            // the only object is made here and kept in a static property
-            $kept = $method->isStatic() ? $this->finder->findFirst($method->stmts ?? [], fn (Node $n) => ($n instanceof Node\Expr\Assign || $n instanceof Node\Expr\AssignOp\Coalesce)
-                && $n->var instanceof Node\Expr\StaticPropertyFetch && $n->expr instanceof Node\Expr\New_ && $n->expr->class instanceof Node\Name
-                && in_array($n->expr->class->toString(), ['self', 'static', $name], true)) : null;
-            if ($kept) {
-                $add('singleton', $kept);
-            }
-        }
     }
 
     /**
@@ -1014,42 +963,6 @@ class PhpSigns
         }
 
         return $kept;
-    }
-
-    /** One group for all classes that wrap the same type; a class alone is a group too. */
-    private function joinSingle(array &$records, array $byName): void
-    {
-        $groups = [];
-        foreach ($this->single as [$kind, $name, $type, $file, $line, $same]) {
-            $above = [];
-            for ($queue = [$name]; $queue;) {
-                $one = $records[$byName[array_pop($queue)] ?? -1] ?? null;
-                foreach ($one ? [...$one['ext'], ...$one['impl']] : [] as $parent) {
-                    if (!isset($above[$parent])) {
-                        $above[$parent] = true;
-                        $queue[] = $parent;
-                    }
-                }
-            }
-            if ($type !== null && !isset($above[$type])) {
-                continue; // it only uses an object with a method of the same name
-            }
-            // a wrapper passes on at least half of what the type can do; one shared name is a question to a parent in a tree
-            $can = array_filter(array_keys($records[$byName[$type ?? ''] ?? -1]['methods'] ?? []), fn (string $one) => !str_starts_with($one, '__'));
-            if ($same && 2 * count(array_intersect($same, $can)) < count($can)) {
-                continue;
-            }
-            if ($type === null && $kind === 'visitor') {
-                $type = array_key_first($above);
-            }
-            $groups[$kind.' '.($type ?? $name)][] = [$kind, $type ?? $name, $name, $file, $line];
-        }
-        foreach ($groups as $all) {
-            [$kind, $type, $name, $file, $line] = $all[0];
-            $parts = array_column($all, 2);
-            sort($parts);
-            $records[$byName[$name]]['groups'][] = ['kind' => $kind, 'name' => strtr($type, '\\', '.'), 'file' => $file, 'line' => $line, 'parts' => $parts];
-        }
     }
 
     /** Which methods a class calls on itself, and which only create an object. */
@@ -1193,7 +1106,7 @@ class PhpSigns
     }
 
     /** Types the comments name for lists of parts: property => full name of the class */
-    private function partTypes(Node\Stmt\Class_ $class, array $names): array
+    public function partTypes(Node\Stmt\Class_ $class, array $names): array
     {
         $found = [];
         foreach ($class->getProperties() as $property) {
