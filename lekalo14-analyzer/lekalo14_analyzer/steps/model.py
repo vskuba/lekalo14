@@ -58,7 +58,6 @@ def load(facts, root, provider_rule, exclude=()):
         return s
 
     A = {n: anc(n, set()) for n in N}
-    SH = lambda n: n.split('\\')[-1]
     IMPL = collections.defaultdict(set)
     for c in D:
         c['prov'] = provider_of(c['file'], provider_rule)

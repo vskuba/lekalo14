@@ -4,7 +4,7 @@
 
 The tree comes from the grammar of the language (tree-sitter); a file whose tree has a hole is named, never hidden.
 """
-import json, os, sys
+import json, sys
 
 
 from .languages.csharp import CSharp

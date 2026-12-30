@@ -3,7 +3,6 @@ import json
 import subprocess
 import sys
 import textwrap
-from pathlib import Path
 
 
 def run_files(tmp_path, files, dirs=('.',)):

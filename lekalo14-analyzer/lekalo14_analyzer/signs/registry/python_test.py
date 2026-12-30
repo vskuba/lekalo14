@@ -3,24 +3,23 @@ import json
 import subprocess
 import sys
 import textwrap
-from pathlib import Path
+
+import pytest
 
 
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text), encoding='utf-8')
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'],
-                   check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts'])
-            for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
 
 
-def registries(tmp_path, text):
-    return [one for one in groups_of(tmp_path, text) if one[0] == 'registry']
+@pytest.fixture
 
 
-def test_registry_class_annotated_and_unannotated(tmp_path):
+def registries(groups_of):
+    def run(tmp_path, text):
+        return [one for one in groups_of(tmp_path, text) if one[0] == 'registry']
+
+    return run
+
+
+def test_registry_class_annotated_and_unannotated(tmp_path, registries):
     source = '''
         class Service:
             pass
@@ -50,7 +49,7 @@ def test_registry_class_annotated_and_unannotated(tmp_path):
     ]
 
 
-def test_registry_constructor_supplied_and_function_values(tmp_path):
+def test_registry_constructor_supplied_and_function_values(tmp_path, registries):
     source = '''
         from typing import Callable
 
@@ -82,7 +81,7 @@ def test_registry_constructor_supplied_and_function_values(tmp_path):
     ]
 
 
-def test_registry_module_level_and_decorator(tmp_path):
+def test_registry_module_level_and_decorator(tmp_path, registries):
     source = '''
         from typing import Callable
 
@@ -130,7 +129,7 @@ def test_registry_module_level_and_decorator(tmp_path):
     ]
 
 
-def test_registry_not_lazy_cache(tmp_path):
+def test_registry_not_lazy_cache(tmp_path, registries):
     source = '''
         class Service:
             def __init__(self, name):
@@ -161,7 +160,7 @@ def test_registry_not_lazy_cache(tmp_path):
     assert registries(tmp_path, source) == []
 
 
-def test_registry_not_plain_data_or_incomplete(tmp_path):
+def test_registry_not_plain_data_or_incomplete(tmp_path, registries):
     source = '''
         class Service:
             pass
@@ -239,7 +238,7 @@ def test_registry_not_plain_data_or_incomplete(tmp_path):
     assert registries(tmp_path, source) == []
 
 
-def test_registry_site_actions_and_registry(tmp_path):
+def test_registry_site_actions_and_registry(tmp_path, registries):
     source = '''
         class Model:
             pass
@@ -280,7 +279,7 @@ def test_registry_site_actions_and_registry(tmp_path):
         ('registry', 'shop.SiteActions', ['shop.SiteActions'])]
 
 
-def test_registry_kept_object_key_and_made_values(tmp_path):
+def test_registry_kept_object_key_and_made_values(tmp_path, registries):
     source = '''
         def bytes_to_str(value):
             return value.decode()
@@ -351,7 +350,7 @@ def test_registry_kept_object_key_and_made_values(tmp_path):
     ]
 
 
-def test_registry_not_dunder_sessions_cache_stats_or_queue(tmp_path):
+def test_registry_not_dunder_sessions_cache_stats_or_queue(tmp_path, registries):
     source = '''
         class Service:
             pass
@@ -412,7 +411,7 @@ def test_registry_not_dunder_sessions_cache_stats_or_queue(tmp_path):
     assert registries(tmp_path, source) == []
 
 
-def test_registry_alias_of_plain_data_is_no_proof(tmp_path):
+def test_registry_alias_of_plain_data_is_no_proof(tmp_path, registries):
     (tmp_path / 'shop').mkdir(parents=True, exist_ok=True)
     (tmp_path / 'shop' / '__init__.py').write_text('', encoding='utf-8')
     (tmp_path / 'shop' / 'kinds.py').write_text('AnyValue = str\n', encoding='utf-8')
@@ -437,7 +436,7 @@ def test_registry_alias_of_plain_data_is_no_proof(tmp_path):
     assert ('registry', 'shop.store.Bag') not in found
 
 
-def test_registry_class_makes_the_entry_itself(tmp_path):
+def test_registry_class_makes_the_entry_itself(tmp_path, registries):
     source = '''
         class Thing:
             def __init__(self, name):
@@ -469,7 +468,7 @@ def test_registry_class_makes_the_entry_itself(tmp_path):
     ]
 
 
-def test_registry_entry_embedding_the_maker_is_no_registry(tmp_path):
+def test_registry_entry_embedding_the_maker_is_no_registry(tmp_path, registries):
     source = '''
         class Node:
             def __init__(self, name, parent):
@@ -491,7 +490,7 @@ def test_registry_entry_embedding_the_maker_is_no_registry(tmp_path):
     assert registries(tmp_path, source) == []
 
 
-def test_registry_key_through_a_helper_of_any_name(tmp_path):
+def test_registry_key_through_a_helper_of_any_name(tmp_path, registries):
     source = '''
         class Thing:
             pass
@@ -514,7 +513,7 @@ def test_registry_key_through_a_helper_of_any_name(tmp_path):
     ]
 
 
-def test_registry_key_mixing_two_parameters_is_no_key(tmp_path):
+def test_registry_key_mixing_two_parameters_is_no_key(tmp_path, registries):
     source = '''
         class Thing:
             pass
@@ -535,7 +534,7 @@ def test_registry_key_mixing_two_parameters_is_no_key(tmp_path):
     assert registries(tmp_path, source) == []
 
 
-def test_registry_indexing_protocol_alone_is_a_container(tmp_path):
+def test_registry_indexing_protocol_alone_is_a_container(tmp_path, registries):
     source = '''
         class Item:
             pass
@@ -559,7 +558,7 @@ def test_registry_indexing_protocol_alone_is_a_container(tmp_path):
     assert registries(tmp_path, source) == []
 
 
-def test_registry_entry_from_a_handed_factory_is_an_object(tmp_path):
+def test_registry_entry_from_a_handed_factory_is_an_object(tmp_path, registries):
     source = '''
         class Thing:
             pass
@@ -579,7 +578,7 @@ def test_registry_entry_from_a_handed_factory_is_an_object(tmp_path):
     ]
 
 
-def test_registry_value_class_reached_through_the_package_import(tmp_path):
+def test_registry_value_class_reached_through_the_package_import(tmp_path, registries):
     (tmp_path / 'pkg').mkdir(parents=True, exist_ok=True)
     (tmp_path / 'pkg' / '__init__.py').write_text('from .model import Item\n', encoding='utf-8')
     (tmp_path / 'pkg' / 'model.py').write_text('class Item:\n    pass\n', encoding='utf-8')

@@ -1,22 +1,7 @@
 """Proves the strategy sign on small Rust sources: the shapes it must find and the look-alikes it must pass by."""
-from lekalo14_analyzer.trees import scan_tree
 
 
-def scanned(tmp_path, files):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
-    return {one['name']: one for one in rows}, bad
-
-
-def groups(tmp_path, text):
-    at, bad = scanned(tmp_path, {'a.rs': text})
-    assert not bad
-    return {(g['kind'], g['name'].split('.')[-1], len(g['parts'])) for one in at.values() for g in one.get('groups', ())}
-
-
-def test_rust_strategy_takes_one_of_a_table_by_key(tmp_path):
+def test_rust_strategy_takes_one_of_a_table_by_key(tmp_path, groups):
     head = '''pub fn f_a(a: i32) -> i32 { a + 1 }
         pub fn f_b(a: i32) -> i32 { a + 2 }
         pub fn f_c(a: i32) -> i32 { a + 3 }

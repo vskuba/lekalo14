@@ -1,18 +1,7 @@
 """Proves the abstract_factory sign on small C# sources."""
-from lekalo14_analyzer.trees import scan_tree
 
 
-def found(tmp_path, lang, files, kind='abstract_factory'):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan(lang, str(tmp_path), ['.'])
-    assert not bad
-    return [(g['name'], sorted(p.split('.')[-1] for p in g['parts']), g['line'])
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind]
-
-
-def test_csharp_abstract_factory(tmp_path):
+def test_csharp_abstract_factory(tmp_path, found):
     text = '''
 public interface IFactory { IWeapon MakeWeapon(); IShield MakeShield(); }
 public interface IWeapon {}
@@ -29,7 +18,7 @@ public class PeaceFactory : IFactory {
     public IWeapon MakeWeapon() { return new PeaceWeapon(); }
     public IShield MakeShield() { return new PeaceShield(); }
 }'''
-    assert found(tmp_path, 'cs', {'Factory.cs': text}) == [
+    assert found(tmp_path, {'Factory.cs': text}) == [
         ('IFactory', ['IFactory', 'PeaceFactory', 'WarFactory'], 10)]
 
 
@@ -52,9 +41,9 @@ public class XmlFactory : IReaderFactory, IWriterFactory {
 }'''
 
 
-def test_cs_split_contract_over_two_interfaces(tmp_path):
+def test_cs_split_contract_over_two_interfaces(tmp_path, found):
     """Two one-method interfaces, the same two factories answering for both."""
-    assert found(tmp_path, 'cs', {'Split.cs': CS_SPLIT}) == [
+    assert found(tmp_path, {'Split.cs': CS_SPLIT}) == [
         ('IReaderFactory', ['CsvFactory', 'IReaderFactory', 'XmlFactory'], 11)]
 
 
@@ -91,14 +80,14 @@ public class CFactory : IDeltaFactory, IGammaFactory {
 }'''
 
 
-def test_cs_split_chain_of_factories_is_one_find(tmp_path):
+def test_cs_split_chain_of_factories_is_one_find(tmp_path, found):
     """A shares two interfaces with B, B shares two others with C, A and C share
     none: one family, one find with three factories."""
-    assert found(tmp_path, 'cs', {'Chain.cs': CS_CHAIN}) == [
+    assert found(tmp_path, {'Chain.cs': CS_CHAIN}) == [
         ('IAlphaFactory', ['AFactory', 'BFactory', 'CFactory', 'IAlphaFactory'], 19)]
 
 
-def test_cs_split_chain_result_does_not_depend_on_file_order(tmp_path):
+def test_cs_split_chain_result_does_not_depend_on_file_order(tmp_path, found):
     """The same chain with the factories written in the other order gives the
     same find (name and parts; only the first made line moves)."""
     head, rest = CS_CHAIN.split('public class AFactory', 1)
@@ -107,13 +96,13 @@ def test_cs_split_chain_result_does_not_depend_on_file_order(tmp_path):
     b_block, c_block = b_and_c.split('public class CFactory', 1)
     c_block = 'public class CFactory' + b_and_c.split('public class CFactory', 1)[1]
     reversed_text = head + c_block + b_block + a_block
-    forward = found(tmp_path, 'cs', {'Chain.cs': CS_CHAIN})
-    backward = found(tmp_path, 'cs', {'Chain.cs': reversed_text})
+    forward = found(tmp_path, {'Chain.cs': CS_CHAIN})
+    backward = found(tmp_path, {'Chain.cs': reversed_text})
     assert len(forward) == 1 and len(backward) == 1
     assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
 
 
-def test_cs_split_making_only_an_iterator_over_itself_is_not_a_kind(tmp_path):
+def test_cs_split_making_only_an_iterator_over_itself_is_not_a_kind(tmp_path, found):
     """A method giving an iterator over the factory itself makes no kind of its own."""
     text = '''
 public interface IReader {}
@@ -132,10 +121,10 @@ public class Catalog : IReaderFactory, ICursorFactory {
     public IReader CreateReader() { return new CatalogReader(); }
     public ICursor CreateCursor() { return new CatalogCursor(); }
 }'''
-    assert found(tmp_path, 'cs', {'Split.cs': text}) == []
+    assert found(tmp_path, {'Split.cs': text}) == []
 
 
-def test_cs_split_making_itself_is_not_a_kind(tmp_path):
+def test_cs_split_making_itself_is_not_a_kind(tmp_path, found):
     """A method giving the factory class itself makes no kind of its own."""
     text = '''
 public interface IReader {}
@@ -152,25 +141,25 @@ public class Catalog : IReaderFactory, ICopyFactory {
     public IReader CreateReader() { return new CatalogReader(); }
     public ICopy CreateCopy() { return new Catalog(); }
 }'''
-    assert found(tmp_path, 'cs', {'Split.cs': text}) == []
+    assert found(tmp_path, {'Split.cs': text}) == []
 
 
-def test_cs_split_one_shared_interface_only(tmp_path):
+def test_cs_split_one_shared_interface_only(tmp_path, found):
     """Both factories answer for the reader only."""
     text = CS_SPLIT.replace(': IReaderFactory, IWriterFactory {', ': IReaderFactory {')
     text = text.replace('    public IWriter CreateWriter() { return new CsvWriter(); }\n', '')
     text = text.replace('    public IWriter CreateWriter() { return new XmlWriter(); }\n', '')
-    assert found(tmp_path, 'cs', {'Split.cs': text}) == []
+    assert found(tmp_path, {'Split.cs': text}) == []
 
 
-def test_cs_split_same_made_classes(tmp_path):
+def test_cs_split_same_made_classes(tmp_path, found):
     """Both factories make the same reader and the same writer: one family, not two."""
     text = CS_SPLIT.replace('return new XmlReader();', 'return new CsvReader();') \
                     .replace('return new XmlWriter();', 'return new CsvWriter();')
-    assert found(tmp_path, 'cs', {'Split.cs': text}) == []
+    assert found(tmp_path, {'Split.cs': text}) == []
 
 
-def test_cs_split_method_giving_a_string(tmp_path):
+def test_cs_split_method_giving_a_string(tmp_path, found):
     """A method giving a string is not a making interface, so only one is shared."""
     text = CS_SPLIT.replace('public interface IWriterFactory { IWriter CreateWriter(); }',
                             'public interface IWriterFactory { string CreateWriter(); }') \
@@ -178,15 +167,15 @@ def test_cs_split_method_giving_a_string(tmp_path):
                              'public string CreateWriter() { return "csv"; }') \
                     .replace('public IWriter CreateWriter() { return new XmlWriter(); }',
                              'public string CreateWriter() { return "xml"; }')
-    assert found(tmp_path, 'cs', {'Split.cs': text}) == []
+    assert found(tmp_path, {'Split.cs': text}) == []
 
 
-def test_cs_split_one_factory(tmp_path):
+def test_cs_split_one_factory(tmp_path, found):
     """Two factories are needed, even when one answers for both interfaces."""
-    assert found(tmp_path, 'cs', {'Split.cs': CS_SPLIT[:CS_SPLIT.index('public class XmlFactory')]}) == []
+    assert found(tmp_path, {'Split.cs': CS_SPLIT[:CS_SPLIT.index('public class XmlFactory')]}) == []
 
 
-def test_cs_split_inheriting_a_making_method(tmp_path):
+def test_cs_split_inheriting_a_making_method(tmp_path, found):
     """A making method inherited from a parent answers for the concrete factory."""
     text = '''
 public interface IReader {}
@@ -209,5 +198,5 @@ public class CsvFactory : CsvBase, IWriterFactory {
 public class XmlFactory : XmlBase, IWriterFactory {
     public IWriter CreateWriter() { return new XmlWriter(); }
 }'''
-    assert found(tmp_path, 'cs', {'Split.cs': text}) == [
+    assert found(tmp_path, {'Split.cs': text}) == [
         ('IReaderFactory', ['CsvFactory', 'IReaderFactory', 'XmlFactory'], 11)]

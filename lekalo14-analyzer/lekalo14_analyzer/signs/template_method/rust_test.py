@@ -1,5 +1,4 @@
 """Proves the template method sign on small Rust sources: a trait with a skeleton and the types that write its steps."""
-from lekalo14_analyzer.trees import scan_tree
 
 TRAIT = '''pub trait Report {
     fn send(&mut self, text: &str);
@@ -12,15 +11,7 @@ TRAIT = '''pub trait Report {
 '''
 
 
-def seen(tmp_path, text, kind='template_method'):
-    (tmp_path / 'a.rs').write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
-    assert not bad
-    return {(g['name'].split('.')[-1], g['line'], tuple(p.split('.')[-1] for p in g['parts']))
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind}
-
-
-def test_two_types_write_the_steps_of_the_ready_method(tmp_path):
+def test_two_types_write_the_steps_of_the_ready_method(tmp_path, seen):
     text = TRAIT + '''pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) { println!("{}", text); }
         fn sign(&mut self) -> String { "mail".into() } }
         pub struct Fax; impl Report for Fax { fn send(&mut self, text: &str) { println!("{}", text); }
@@ -28,7 +19,7 @@ def test_two_types_write_the_steps_of_the_ready_method(tmp_path):
     assert seen(tmp_path, text) == {('Report::run', 5, ('Fax', 'Mail', 'Report'))}
 
 
-def test_one_find_for_a_parent(tmp_path):
+def test_one_find_for_a_parent(tmp_path, seen):
     """Two ready methods walk steps: the one that calls more of them names the find."""
     text = TRAIT + '''pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) { println!("{}", text); }
         fn sign(&mut self) -> String { println!("s"); "mail".into() } }
@@ -38,7 +29,7 @@ def test_one_find_for_a_parent(tmp_path):
     assert len(seen(tmp_path, text)) == 1
 
 
-def test_a_step_may_be_written_only_once_per_type(tmp_path):
+def test_a_step_may_be_written_only_once_per_type(tmp_path, seen):
     text = TRAIT + '''pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) { println!("{}", text); }
         fn sign(&mut self) -> String { "mail".into() } }
         pub struct Fax; impl Report for Fax { fn send(&mut self, text: &str) { println!("{}", text); }
@@ -48,7 +39,7 @@ def test_a_step_may_be_written_only_once_per_type(tmp_path):
     assert seen(tmp_path, text) == {('Report::run', 5, ('Fax', 'Mail', 'Report', 'Telex'))}
 
 
-def test_a_single_call_handed_on_is_no_skeleton(tmp_path):
+def test_a_single_call_handed_on_is_no_skeleton(tmp_path, seen):
     """The ready method only passes its answer along: a short form of the step."""
     text = '''pub trait Report { fn send(&mut self, text: &str) -> String; fn run(&mut self) -> String { self.send("x") } }
         pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) -> String { text.into() } }
@@ -56,7 +47,7 @@ def test_a_single_call_handed_on_is_no_skeleton(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_step_written_by_one_type_only_is_no_skeleton(tmp_path):
+def test_a_step_written_by_one_type_only_is_no_skeleton(tmp_path, seen):
     text = TRAIT + '''pub trait Other { fn sign(&mut self) -> String; }
         pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) { println!("{}", text); }
         fn sign(&mut self) -> String { "mail".into() } }
@@ -70,7 +61,7 @@ def test_a_step_written_by_one_type_only_is_no_skeleton(tmp_path):
     del text2
 
 
-def test_a_step_whose_bodies_are_all_a_constant_is_no_skeleton(tmp_path):
+def test_a_step_whose_bodies_are_all_a_constant_is_no_skeleton(tmp_path, seen):
     text = '''pub trait Report { fn send(&mut self, text: &str); fn sign(&mut self) -> i32; fn mark(&mut self) -> i32;
         fn run(&mut self) { let a = self.sign(); let b = self.mark(); self.send("x"); println!("{}", a + b); } }
         pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) { } fn sign(&mut self) -> i32 { 1 }
@@ -80,7 +71,7 @@ def test_a_step_whose_bodies_are_all_a_constant_is_no_skeleton(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_step_that_only_makes_an_object_is_a_factory_method(tmp_path):
+def test_a_step_that_only_makes_an_object_is_a_factory_method(tmp_path, seen):
     text = '''pub struct Note { pub text: String }
         pub trait Report { fn make(&mut self) -> Note; fn other(&mut self) -> Note;
             fn run(&mut self) { let a = self.make(); let b = self.other(); println!("{}{}", a.text, b.text); } }
@@ -91,7 +82,7 @@ def test_a_step_that_only_makes_an_object_is_a_factory_method(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_step_that_nobody_writes_with_work_is_no_skeleton(tmp_path):
+def test_a_step_that_nobody_writes_with_work_is_no_skeleton(tmp_path, seen):
     text = '''pub trait Report { fn send(&mut self, text: &str); fn sign(&mut self);
         fn run(&mut self) { self.sign(); self.send("x"); } }
         pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) { } fn sign(&mut self) { } }
@@ -99,7 +90,7 @@ def test_a_step_that_nobody_writes_with_work_is_no_skeleton(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_call_on_another_object_is_no_step(tmp_path):
+def test_a_call_on_another_object_is_no_step(tmp_path, seen):
     text = TRAIT.replace('self.send(&head);', 'other.send(&head);').replace('self.send("done");', 'other.send("done");') + \
         '''static other: Mail = Mail;
         pub struct Mail; impl Report for Mail { fn send(&mut self, text: &str) { println!("{}", text); }
@@ -109,7 +100,7 @@ def test_a_call_on_another_object_is_no_step(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_skeleton_of_only_ready_methods_is_no_template(tmp_path):
+def test_a_skeleton_of_only_ready_methods_is_no_template(tmp_path, seen):
     """The ready method calls hooks the parent itself wrote, even where a type changes them."""
     text = '''pub trait Report { fn send(&mut self, text: &str); fn note(&mut self) { println!("n"); }
         fn head(&mut self) { println!("h"); }
@@ -121,7 +112,7 @@ def test_a_skeleton_of_only_ready_methods_is_no_template(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_trait_of_the_language_itself_is_no_contract(tmp_path):
+def test_a_trait_of_the_language_itself_is_no_contract(tmp_path, seen):
     """`Default`, `Display` and their kin: every type may have them, ordering them is no pattern."""
     text = '''pub struct Count { pub hits: i32 }
         pub trait Iterator { fn take(&mut self) -> i32; fn give(&mut self) -> i32;
@@ -135,7 +126,7 @@ def test_a_trait_of_the_language_itself_is_no_contract(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_two_getters_over_one_expression_are_no_skeleton(tmp_path):
+def test_two_getters_over_one_expression_are_no_skeleton(tmp_path, seen):
     """The ready method computes from two getters of stored data: a property, not an order of steps."""
     text = '''pub trait Shape { fn width(&self) -> usize; fn height(&self) -> usize;
         fn area(&self) -> usize { self.width() * self.height() } }
@@ -146,7 +137,7 @@ def test_two_getters_over_one_expression_are_no_skeleton(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_forward_to_another_step_is_a_getter(tmp_path):
+def test_a_forward_to_another_step_is_a_getter(tmp_path, seen):
     """`fn height(&self) -> usize { self.width() }` hands the other step back: no work stands behind it."""
     text = '''pub trait Shape { fn width(&self) -> usize; fn height(&self) -> usize;
         fn area(&self) -> usize { self.width() + self.height() } }
@@ -157,7 +148,7 @@ def test_a_forward_to_another_step_is_a_getter(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_one_step_and_a_word_of_its_own_is_a_skeleton(tmp_path):
+def test_one_step_and_a_word_of_its_own_is_a_skeleton(tmp_path, seen):
     """The parent asks one real step and says something of its own around it: the order is the pattern."""
     text = '''pub struct Note { pub text: String }
         pub trait Send2 { fn body(&mut self) -> Note; fn rest(&mut self) -> i32;
@@ -172,7 +163,7 @@ def test_one_step_and_a_word_of_its_own_is_a_skeleton(tmp_path):
     assert seen(tmp_path, text) == {('Send2::ship', 3, ('Fax', 'Mail', 'Send2'))}
 
 
-def test_one_step_and_no_word_of_its_own_is_no_skeleton(tmp_path):
+def test_one_step_and_no_word_of_its_own_is_no_skeleton(tmp_path, seen):
     """The parent calls steps and nothing else: one of them works, the other reads — no order of its own."""
     text = '''pub trait Send2 { fn body(&mut self) -> i32; fn rest(&mut self) -> i32;
         fn ship(&mut self) { self.body(); self.rest(); } }
@@ -183,7 +174,7 @@ def test_one_step_and_no_word_of_its_own_is_no_skeleton(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_step_declared_to_give_its_own_type_is_a_factory(tmp_path):
+def test_a_step_declared_to_give_its_own_type_is_a_factory(tmp_path, seen):
     """Both types make the product through a function declared to give that very type back."""
     text = '''pub struct Note { pub text: String }
         impl Note { pub fn blank() -> Note { Note { text: String::new() } } }

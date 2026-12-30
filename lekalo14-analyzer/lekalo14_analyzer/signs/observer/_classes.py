@@ -4,12 +4,14 @@ filled by a method with its parameter, walked by a method that calls each kept o
 from dataclasses import dataclass
 
 from ...sign_groups import add
-from ...trees.class_signs import (FUNCTION_SHORTS, LIST_TYPES, MAP_TYPES, Call, LOOPS, bare, field_type_node,
+from ...trees.class_signs import (LIST_TYPES, MAP_TYPES, Call, LOOPS, field_type_node,
                                   generic_arguments, is_plain_type, resolve, root_name, short_of, walk)
 from ...trees.nodes import base, given, text
 
 
 @dataclass
+
+
 class ObserverRun:
     """One class being reported: its kept fields, written fields and local copies."""
     one: object

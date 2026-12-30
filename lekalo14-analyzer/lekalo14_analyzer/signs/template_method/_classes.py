@@ -2,8 +2,8 @@
 method abstract in the parent, and two or more children of the project write that step."""
 from ...sign_groups import add
 from ...trees.class_signs import (CREATES, Call, bare, function_name, is_abstract_function,
-                                  marks, return_type, return_values, steps_of, walk)
-from ...trees.nodes import base, given, text
+                                  marks, return_values, steps_of, walk)
+from ...trees.nodes import given, text
 
 
 class TemplateMethodSign:
@@ -249,7 +249,7 @@ class TemplateMethodSign:
                 for step, line in sorted({c[0]: min(l for s, l in info['calls'] if s == c[0])
                                           for c in info['calls']}.items()):
                     impls = [child for child in types.below(parent)
-                             if (body := self.implementation(child, step, types)) is not None]
+                             if (_body := self.implementation(child, step, types)) is not None]
                     bodies = [self.implementation(child, step, types) for child in impls]
                     if sum(1 for b in bodies if b == 'other') >= 2:
                         work_steps.append((step, line, impls))

@@ -3,11 +3,8 @@ empty or with a neutral value, a sibling writes the same with work, and the pare
 ready method that does something."""
 from ...sign_groups import add
 from ...trees.class_signs import (COLLECTIONS, CREATES, bare, function_name, is_abstract_function, marks,
-                                  return_values, short_of, steps_of, walk)
+                                  short_of, steps_of)
 from ...trees.nodes import text
-
-
-
 class NullObjectSign:
     def __init__(self):
         self.classes = {}  # class -> {'methods': {name: (kind, line)}, 'has_neutral_return': bool}

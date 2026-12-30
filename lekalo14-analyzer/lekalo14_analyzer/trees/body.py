@@ -28,7 +28,7 @@ class Body:
         return full
 
     def walk(self, node):
-        kind, at = node.type, node.child_by_field_name
+        kind, _at = node.type, node.child_by_field_name
         if kind in self.reader.types_of and kind != 'enum_declaration':
             return  # a type inside has its own record
         loop = self.direct.get(kind) == 'loop'

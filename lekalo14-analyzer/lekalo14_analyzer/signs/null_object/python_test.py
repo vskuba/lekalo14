@@ -1,26 +1,21 @@
 """Tests for null_object.py: a class whose own methods do nothing for a real parent."""
-import json
-import subprocess
-import sys
-import textwrap
-from pathlib import Path
+
+import pytest
 
 
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text), encoding='utf-8')
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'],
-                   check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts'])
-            for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
 
 
-def nulls(tmp_path, text):
-    return [one for one in groups_of(tmp_path, text) if one[0] == 'null_object']
+@pytest.fixture
 
 
-def test_null_object_real_parent_and_real_sibling(tmp_path):
+def nulls(groups_of):
+    def run(tmp_path, text):
+        return [one for one in groups_of(tmp_path, text) if one[0] == 'null_object']
+
+    return run
+
+
+def test_null_object_real_parent_and_real_sibling(tmp_path, nulls):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -45,7 +40,7 @@ def test_null_object_real_parent_and_real_sibling(tmp_path):
     ]
 
 
-def test_null_object_two_contract_methods_all_written(tmp_path):
+def test_null_object_two_contract_methods_all_written(tmp_path, nulls):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -80,7 +75,7 @@ def test_null_object_two_contract_methods_all_written(tmp_path):
     ]
 
 
-def test_null_object_base_with_subclasses_is_not_null(tmp_path):
+def test_null_object_base_with_subclasses_is_not_null(tmp_path, nulls):
     source = '''
         class Renderer:
             def render(self, value):
@@ -101,7 +96,7 @@ def test_null_object_base_with_subclasses_is_not_null(tmp_path):
     assert nulls(tmp_path, source) == []
 
 
-def test_null_object_not_hook_or_abstract_or_raising(tmp_path):
+def test_null_object_not_hook_or_abstract_or_raising(tmp_path, nulls):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -150,7 +145,7 @@ def test_null_object_not_hook_or_abstract_or_raising(tmp_path):
     assert nulls(tmp_path, source) == []
 
 
-def test_null_object_one_switched_off_and_inherited_work(tmp_path):
+def test_null_object_one_switched_off_and_inherited_work(tmp_path, nulls):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -184,7 +179,7 @@ def test_null_object_one_switched_off_and_inherited_work(tmp_path):
     ]
 
 
-def test_null_object_leaves_an_abstract_unwritten(tmp_path):
+def test_null_object_leaves_an_abstract_unwritten(tmp_path, nulls):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -204,7 +199,7 @@ def test_null_object_leaves_an_abstract_unwritten(tmp_path):
     assert nulls(tmp_path, source) == []
 
 
-def test_null_object_sibling_writes_the_same_method(tmp_path):
+def test_null_object_sibling_writes_the_same_method(tmp_path, nulls):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -228,7 +223,7 @@ def test_null_object_sibling_writes_the_same_method(tmp_path):
     assert nulls(tmp_path, source) == []
 
 
-def test_null_object_switching_off_one_deep_method_is_not_null(tmp_path):
+def test_null_object_switching_off_one_deep_method_is_not_null(tmp_path, nulls):
     source = '''
         from abc import ABC, abstractmethod
 

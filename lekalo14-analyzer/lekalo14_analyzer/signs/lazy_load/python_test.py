@@ -1,27 +1,21 @@
 """Tests for lazy_load.py: a field is checked empty, an object is made once, kept and returned."""
-import json
-import subprocess
-import sys
 import textwrap
-from pathlib import Path
 
 import pytest
 
 
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text), encoding='utf-8')
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'],
-                   check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts'])
-            for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
 
 
-def lazy(tmp_path, body, more=''):
-    """The methods found in one class with the given body."""
-    text = 'class Client:\n    pass\n\n\nclass Shop:\n' + textwrap.indent(textwrap.dedent(body), '    ') + textwrap.dedent(more)
-    return [name for kind, name, _ in groups_of(tmp_path, text) if kind == 'lazy_load']
+@pytest.fixture
+
+
+def lazy(groups_of):
+    def run(tmp_path, body, more=''):
+        """The methods found in one class with the given body."""
+        text = 'class Client:\n    pass\n\n\nclass Shop:\n' + textwrap.indent(textwrap.dedent(body), '    ') + textwrap.dedent(more)
+        return [name for kind, name, _ in groups_of(tmp_path, text) if kind == 'lazy_load']
+
+    return run
 
 
 FOUND = {
@@ -114,10 +108,14 @@ NOT_FOUND = {
 
 
 @pytest.mark.parametrize('body', FOUND.values(), ids=FOUND)
-def test_an_object_made_on_first_use_is_lazy_load(tmp_path, body):
+
+
+def test_an_object_made_on_first_use_is_lazy_load(tmp_path, body, lazy):
     assert lazy(tmp_path, body) == ['shop.Shop::client']
 
 
 @pytest.mark.parametrize('body', NOT_FOUND.values(), ids=NOT_FOUND)
-def test_what_is_no_lazy_load(tmp_path, body):
+
+
+def test_what_is_no_lazy_load(tmp_path, body, lazy):
     assert lazy(tmp_path, body) == []

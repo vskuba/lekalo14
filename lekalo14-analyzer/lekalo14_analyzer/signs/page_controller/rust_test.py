@@ -1,27 +1,7 @@
 """Proves the page controller sign on small Rust sources: the shapes it must find and the look-alikes it must pass by."""
-from lekalo14_analyzer.trees import scan_tree
 
 
-def seen(tmp_path, text, kind='page_controller'):
-    (tmp_path / 'a.rs').write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
-    assert not bad
-    return {(g['name'], tuple(p.split('.')[-1] for p in g['parts']))
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind}
-
-
-def seen_src(tmp_path, files, kind='page_controller'):
-    for name, text in files.items():
-        path = tmp_path / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
-    assert not bad
-    return {(g['name'], tuple(p.split('.')[-1] for p in g['parts']))
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind}
-
-
-def test_axum_router_routes_are_page_controller(tmp_path):
+def test_axum_router_routes_are_page_controller(tmp_path, seen):
     text = '''use axum::routing::{get, post};
 use axum::Router;
 fn one() {}
@@ -38,7 +18,7 @@ fn routes() {
     assert seen(tmp_path, text) == {('axum', ('one', 'three', 'two'))}
 
 
-def test_actix_attributes_and_method_routes_are_page_controller(tmp_path):
+def test_actix_attributes_and_method_routes_are_page_controller(tmp_path, seen):
     text = '''use actix_web::{get, post, web};
 #[get("/one")]
 async fn one() {}
@@ -52,7 +32,7 @@ fn routes(cfg: &mut web::ServiceConfig) {
     assert seen(tmp_path, text) == {('actix-web', ('one', 'three', 'two'))}
 
 
-def test_rocket_attributes_are_page_controller(tmp_path):
+def test_rocket_attributes_are_page_controller(tmp_path, seen):
     text = '''use rocket::{get, post};
 #[get("/one")]
 fn one() {}
@@ -64,7 +44,7 @@ fn three() {}
     assert seen(tmp_path, text) == {('rocket', ('one', 'three', 'two'))}
 
 
-def test_a_plain_warp_chain_is_page_controller(tmp_path):
+def test_a_plain_warp_chain_is_page_controller(tmp_path, seen):
     text = '''use warp::Filter;
 fn one() {}
 fn two() {}
@@ -78,7 +58,7 @@ fn routes() {
     assert seen(tmp_path, text) == {('warp', ('one', 'three', 'two'))}
 
 
-def test_the_framework_must_be_imported(tmp_path):
+def test_the_framework_must_be_imported(tmp_path, seen):
     fake = '''use other::Router;
 use other::routing::get;
 fn one() {}
@@ -91,7 +71,7 @@ fn routes() {
     assert not seen(tmp_path, fake)
 
 
-def test_two_routes_or_names_only_are_no_page_controller(tmp_path):
+def test_two_routes_or_names_only_are_no_page_controller(tmp_path, seen):
     two = '''use axum::routing::get;
 use axum::Router;
 fn one() {}
@@ -110,7 +90,7 @@ fn threeController() {}
     assert not seen(tmp_path, names)
 
 
-def test_a_closure_or_a_complex_warp_chain_is_no_page_controller(tmp_path):
+def test_a_closure_or_a_complex_warp_chain_is_no_page_controller(tmp_path, seen):
     closure = '''use axum::routing::get;
 use axum::Router;
 fn routes() {
@@ -132,7 +112,7 @@ fn routes() {
     assert not seen(tmp_path, combined)
 
 
-def test_routes_under_cfg_test_are_left_out(tmp_path):
+def test_routes_under_cfg_test_are_left_out(tmp_path, seen, seen_src):
     inline = '''use axum::routing::get;
 use axum::Router;
 #[cfg(test)]
@@ -165,7 +145,7 @@ fn routes() {
     assert not seen_src(tmp_path, separate)
 
 
-def test_utoipa_marks_and_routes_count_each_handler_once(tmp_path):
+def test_utoipa_marks_and_routes_count_each_handler_once(tmp_path, seen):
     text = '''use axum::Router;
 use utoipa_axum::routes;
 use utoipa_axum::router::OpenApiRouter;
@@ -182,7 +162,7 @@ fn routes() {
     assert seen(tmp_path, text) == {('axum', ('one', 'three', 'two'))}
 
 
-def test_utoipa_routes_add_an_unmarked_function_and_a_bare_path_needs_the_import(tmp_path):
+def test_utoipa_routes_add_an_unmarked_function_and_a_bare_path_needs_the_import(tmp_path, seen):
     text = '''use axum::Router;
 use utoipa::path;
 use utoipa_axum::routes;
@@ -209,7 +189,7 @@ fn three() {}
     assert not seen(tmp_path, bare)
 
 
-def test_a_nested_utoipa_function_counts_but_routes_without_openapi_do_not_add(tmp_path):
+def test_a_nested_utoipa_function_counts_but_routes_without_openapi_do_not_add(tmp_path, seen):
     text = '''use axum::Router;
 #[utoipa::path(get, path = "/one")]
 fn one() {}
@@ -226,7 +206,7 @@ fn routes() {
     assert seen(tmp_path, text) == {('axum', ('one', 'two', 'nested'))}
 
 
-def test_async_graphql_root_impls_are_page_controllers(tmp_path):
+def test_async_graphql_root_impls_are_page_controllers(tmp_path, seen):
     text = '''use async_graphql::Object;
 #[Object]
 impl QueryRoot {

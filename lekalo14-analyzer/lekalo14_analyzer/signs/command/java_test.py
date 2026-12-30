@@ -1,18 +1,7 @@
 """Proves the command sign on small Java sources."""
-from lekalo14_analyzer.trees import scan_tree
 
 
-def found(tmp_path, lang, files, kind='command'):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan(lang, str(tmp_path), ['.'])
-    assert not bad
-    return [(g['name'], sorted(p.split('.')[-1] for p in g['parts']), g['line'])
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind]
-
-
-def test_java_command_loop(tmp_path):
+def test_java_command_loop(tmp_path, found):
     text = '''
 import java.util.*;
 interface Command { void execute(); }
@@ -23,11 +12,11 @@ public class Invoker {
     public void add(Command command) { queue.add(command); }
     public void runAll() { for (Command one : queue) { one.execute(); } }
 }'''
-    assert found(tmp_path, 'java', {'Invoker.java': text}) == [
+    assert found(tmp_path, {'Invoker.java': text}) == [
         ('Command', ['Command', 'Invoker', 'LightOff', 'LightOn'], 9)]
 
 
-def test_java_single_command_set_by_method(tmp_path):
+def test_java_single_command_set_by_method(tmp_path, found):
     text = '''
 interface Command { void execute(); }
 class LightOn implements Command { public LightOn(String room) {} public void execute() {} }
@@ -37,11 +26,11 @@ public class Invoker {
     public void set(Command command) { this.current = command; }
     public void run() { current.execute(); }
 }'''
-    assert found(tmp_path, 'java', {'Invoker.java': text}) == [
+    assert found(tmp_path, {'Invoker.java': text}) == [
         ('Command', ['Command', 'Invoker', 'LightOff', 'LightOn'], 8)]
 
 
-def test_command_implementers_with_their_own_public_work_are_not_commands(tmp_path):
+def test_command_implementers_with_their_own_public_work_are_not_commands(tmp_path, found):
     text = '''
 import java.util.*;
 interface Task { void run(); }
@@ -64,10 +53,10 @@ public class Invoker {
     public void add(Task task) { tasks.add(task); }
     public void runAll() { for (Task one : tasks) { one.run(); } }
 }'''
-    assert found(tmp_path, 'java', {'Invoker.java': text}) == []
+    assert found(tmp_path, {'Invoker.java': text}) == []
 
 
-def test_command_accessors_and_object_overrides_are_still_whole_work(tmp_path):
+def test_command_accessors_and_object_overrides_are_still_whole_work(tmp_path, found):
     text = '''
 import java.util.*;
 interface Task { void run(); }
@@ -88,5 +77,5 @@ public class Invoker {
     public void add(Task task) { tasks.add(task); }
     public void runAll() { for (Task one : tasks) { one.run(); } }
 }'''
-    assert found(tmp_path, 'java', {'Invoker.java': text}) == [
+    assert found(tmp_path, {'Invoker.java': text}) == [
         ('Task', ['Invoker', 'Second', 'Task', 'Whole'], 19)]

@@ -1,16 +1,4 @@
 """Proves the observer sign on small Java sources."""
-from lekalo14_analyzer.trees import scan_tree
-
-
-def found(tmp_path, lang, files, kind='observer'):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan(lang, str(tmp_path), ['.'])
-    assert not bad
-    return [(g['name'], sorted(p.split('.')[-1] for p in g['parts']), g['line'])
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind]
-
 
 JAVA_HEAD = '''
 import java.util.*;
@@ -20,29 +8,29 @@ class Second implements Listener { public void notify(Object e) {} }
 '''
 
 
-def test_java_list_of_listeners_is_observer(tmp_path):
+def test_java_list_of_listeners_is_observer(tmp_path, found):
     text = JAVA_HEAD + '''
 public class Publisher {
     private List<Listener> listeners = new ArrayList<>();
     public void add(Listener listener) { listeners.add(listener); }
     public void send(Object event) { for (Listener one : listeners) { one.notify(event); } }
 }'''
-    assert found(tmp_path, 'java', {'Pub.java': text}) == [
+    assert found(tmp_path, {'Pub.java': text}) == [
         ('Publisher', ['First', 'Publisher', 'Second'], 10)]
 
 
-def test_java_map_of_lists_is_observer(tmp_path):
+def test_java_map_of_lists_is_observer(tmp_path, found):
     text = JAVA_HEAD + '''
 public class Publisher {
     private Map<String, List<Listener>> listeners = new HashMap<>();
     public void add(String event, Listener listener) { listeners.get(event).add(listener); }
     public void send(String event) { for (Listener one : listeners.get(event)) { one.notify(event); } }
 }'''
-    assert found(tmp_path, 'java', {'Pub.java': text}) == [
+    assert found(tmp_path, {'Pub.java': text}) == [
         ('Publisher', ['First', 'Publisher', 'Second'], 10)]
 
 
-def test_java_functions_in_a_list_are_observer(tmp_path):
+def test_java_functions_in_a_list_are_observer(tmp_path, found):
     text = '''
 import java.util.*;
 public class Bus {
@@ -50,10 +38,10 @@ public class Bus {
     public void on(Runnable handler) { handlers.add(handler); }
     public void emit() { for (Runnable one : handlers) { one.run(); } }
 }'''
-    assert found(tmp_path, 'java', {'Bus.java': text}) == [('Bus', ['Bus'], 6)]
+    assert found(tmp_path, {'Bus.java': text}) == [('Bus', ['Bus'], 6)]
 
 
-def test_java_loop_that_gathers_or_stops_is_not_observer(tmp_path):
+def test_java_loop_that_gathers_or_stops_is_not_observer(tmp_path, found):
     for loop in (
         'for (Listener one : listeners) { answers.add(one.notify(event)); }',
         'for (Listener one : listeners) { if (one.notify(event)) { return; } }',
@@ -66,16 +54,16 @@ public class Publisher {{
     public void add(Listener listener) {{ listeners.add(listener); }}
     public void send(Object event) {{ {loop} }}
 }}'''
-        assert found(tmp_path / str(abs(hash(loop))), 'java', {'Pub.java': text}) == []
+        assert found(tmp_path / str(abs(hash(loop))), {'Pub.java': text}) == []
 
 
-def test_java_no_put_or_composite_is_not_observer(tmp_path):
+def test_java_no_put_or_composite_is_not_observer(tmp_path, found):
     text = JAVA_HEAD + '''
 public class Publisher {
     private List<Listener> listeners = new ArrayList<>();
     public void send(Object event) { for (Listener one : listeners) { one.notify(event); } }
 }'''
-    assert found(tmp_path, 'java', {'Pub.java': text}) == []
+    assert found(tmp_path, {'Pub.java': text}) == []
     text2 = '''
 interface Node { void run(Object x); }
 class Leaf implements Node { public void run(Object x) {} }
@@ -84,10 +72,10 @@ public class Group implements Node {
     public void add(Node child) { children.add(child); }
     public void run(Object x) { for (Node one : children) { one.run(x); } }
 }'''
-    assert found(tmp_path, 'java', {'Group.java': text2}) == []
+    assert found(tmp_path, {'Group.java': text2}) == []
 
 
-def test_observer_close_of_kept_resources_is_not_notification(tmp_path):
+def test_observer_close_of_kept_resources_is_not_notification(tmp_path, found):
     text = '''
 import java.util.*;
 public class Session {
@@ -99,10 +87,10 @@ public class Session {
     }
 }
 interface Cursor { void close(); }'''
-    assert found(tmp_path, 'java', {'Session.java': text}) == []
+    assert found(tmp_path, {'Session.java': text}) == []
 
 
-def test_observer_concrete_class_is_a_child_not_a_subscriber(tmp_path):
+def test_observer_concrete_class_is_a_child_not_a_subscriber(tmp_path, found):
     text = '''
 import java.util.*;
 class Child { public void update(Object event) {} }
@@ -111,10 +99,10 @@ public class Parent {
     public void add(Child child) { children.add(child); }
     public void updateAll(Object event) { for (Child one : children) { one.update(event); } }
 }'''
-    assert found(tmp_path, 'java', {'Parent.java': text}) == []
+    assert found(tmp_path, {'Parent.java': text}) == []
 
 
-def test_observer_abstract_or_function_subscriber_stays(tmp_path):
+def test_observer_abstract_or_function_subscriber_stays(tmp_path, found):
     text = '''
 import java.util.*;
 abstract class Child { public abstract void update(Object event); }
@@ -124,7 +112,7 @@ public class Parent {
     public void add(Child child) { children.add(child); }
     public void updateAll(Object event) { for (Child one : children) { one.update(event); } }
 }'''
-    assert found(tmp_path, 'java', {'Parent.java': text}) == [
+    assert found(tmp_path, {'Parent.java': text}) == [
         ('Parent', ['Leaf', 'Parent'], 8)]
     text2 = '''
 import java.util.*;
@@ -133,4 +121,4 @@ public class Bus {
     public void on(Runnable handler) { handlers.add(handler); }
     public void emit() { for (Runnable one : handlers) { one.run(); } }
 }'''
-    assert found(tmp_path / 'bus', 'java', {'Bus.java': text2}) == [('Bus', ['Bus'], 6)]
+    assert found(tmp_path / 'bus', {'Bus.java': text2}) == [('Bus', ['Bus'], 6)]

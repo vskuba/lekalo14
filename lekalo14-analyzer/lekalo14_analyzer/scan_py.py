@@ -162,7 +162,6 @@ class Resolver:
         self.kinds = {}
         self.locals = {}
         self.local_classes = set()
-        package = module if is_package else module.rpartition('.')[0]
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
@@ -601,6 +600,8 @@ def _receiver_families(receiver, ctx):
 
 
 @dataclass
+
+
 class CallView:
     """One call with its name, resolved target and receiver families."""
     node: object
@@ -737,6 +738,7 @@ def detect_call(node, ctx, names=None):
     out += catalog_full_criteria(view)
     out += catalog_new_criteria(view)
     return out
+
 
 class FunctionWalker(ast.NodeVisitor):
     """Walks one method or module function; nested functions count to the outer one."""
@@ -923,6 +925,8 @@ def analyze_module(tree, module, is_package, file, text, resolver, facts):
 
 
 @functools.lru_cache(None)
+
+
 def beside(root, here):
     """{name: its folder with dots}: what a script imports by a bare name, a file or a folder of its own or a higher folder.
 

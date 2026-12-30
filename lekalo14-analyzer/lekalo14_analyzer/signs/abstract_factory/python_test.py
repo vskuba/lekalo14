@@ -1,21 +1,8 @@
 """Tests for abstract_factory.py: every step of a parent makes another kind, every child its own family."""
-import json
-import subprocess
-import sys
-import textwrap
-from pathlib import Path
 
 import pytest
 
 
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text), encoding='utf-8')
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'],
-                   check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts'])
-            for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
 
 
 FAMILIES = """
@@ -60,16 +47,22 @@ CHANGES = {
 }
 
 
-def factories(tmp_path, text):
-    """The abstract factories of a small project."""
-    return [(name, parts) for kind, name, parts in groups_of(tmp_path, text) if kind == 'abstract_factory']
+@pytest.fixture
 
 
-def test_two_families_of_one_parent_are_abstract_factory(tmp_path):
+def factories(groups_of):
+    def run(tmp_path, text):
+        """The abstract factories of a small project."""
+        return [(name, parts) for kind, name, parts in groups_of(tmp_path, text) if kind == 'abstract_factory']
+
+    return run
+
+
+def test_two_families_of_one_parent_are_abstract_factory(tmp_path, groups_of, factories):
     assert factories(tmp_path, FAMILIES) == [('shop.Look', ['shop.Dark', 'shop.Light', 'shop.Look'])]
 
 
-def test_a_factory_may_first_ask_the_one_it_keeps(tmp_path):
+def test_a_factory_may_first_ask_the_one_it_keeps(tmp_path, groups_of, factories):
     text = FAMILIES.replace('            return LightWindow()',
                             '            if self.real:\n                return self.real.window()\n            return LightWindow()')
     assert text != FAMILIES
@@ -77,6 +70,8 @@ def test_a_factory_may_first_ask_the_one_it_keeps(tmp_path):
 
 
 @pytest.mark.parametrize('old, new', CHANGES.values(), ids=CHANGES)
-def test_what_is_no_abstract_factory(tmp_path, old, new):
+
+
+def test_what_is_no_abstract_factory(tmp_path, old, new, groups_of, factories):
     assert old in FAMILIES
     assert factories(tmp_path, FAMILIES.replace(old, new)) == []

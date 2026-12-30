@@ -1,17 +1,6 @@
 """Tests for state/python.py: a context whose state field really changes to another member of its family."""
-import json
-import subprocess
-import sys
-import textwrap
-from pathlib import Path
 
 
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text))
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'], check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts']) for row in json.loads(out.read_text()) for one in row.get('groups', ())]
 
 
 STATE = '''
@@ -36,7 +25,7 @@ STATE = '''
 '''
 
 
-def test_a_context_whose_state_changes_is_state(tmp_path):
+def test_a_context_whose_state_changes_is_state(tmp_path, groups_of):
     parts = ['shop.Closed', 'shop.Locked', 'shop.Open']
     assert groups_of(tmp_path / 'a', STATE.format(change='door.state = Open()')) == [('state', 'shop.DoorState', parts)]
     own = STATE.format(change='door.state = Open()').replace(
@@ -49,7 +38,7 @@ def test_a_context_whose_state_changes_is_state(tmp_path):
     assert groups_of(tmp_path / 'c', setter) == [('state', 'shop.DoorState', parts)]
 
 
-def test_state_chosen_in_one_method_is_a_choice_not_a_state(tmp_path):
+def test_state_chosen_in_one_method_is_a_choice_not_a_state(tmp_path, groups_of):
     choice = '''
         class DoorState:
             def open(self, door): ...
@@ -82,7 +71,7 @@ def test_state_chosen_in_one_method_is_a_choice_not_a_state(tmp_path):
     assert groups_of(tmp_path / 'b', booted) == []
 
 
-def test_state_put_in_by_two_context_methods_is_state(tmp_path):
+def test_state_put_in_by_two_context_methods_is_state(tmp_path, groups_of):
     two = '''
         class DoorState:
             def open(self, door): ...
@@ -116,7 +105,7 @@ def test_state_put_in_by_two_context_methods_is_state(tmp_path):
     assert groups_of(tmp_path / 'b', via_setter) == [('state', 'shop.DoorState', parts)]
 
 
-def test_state_needs_three_heirs_a_change_to_another_heir_and_a_class_field(tmp_path):
+def test_state_needs_three_heirs_a_change_to_another_heir_and_a_class_field(tmp_path, groups_of):
     assert groups_of(tmp_path / 'a', STATE.format(change='door.state = Open()').replace('class Locked(DoorState):', 'class Locked:')) == []
     assert groups_of(tmp_path / 'b', STATE.format(change='door.state = Other()')) == []
     assert groups_of(tmp_path / 'c', STATE.format(change='door.state = door.state')) == []

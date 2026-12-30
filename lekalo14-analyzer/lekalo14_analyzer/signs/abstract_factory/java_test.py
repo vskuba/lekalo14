@@ -1,18 +1,7 @@
 """Proves the abstract_factory sign on small Java sources."""
-from lekalo14_analyzer.trees import scan_tree
 
 
-def found(tmp_path, lang, files, kind='abstract_factory'):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan(lang, str(tmp_path), ['.'])
-    assert not bad
-    return [(g['name'], sorted(p.split('.')[-1] for p in g['parts']), g['line'])
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind]
-
-
-def test_java_abstract_factory(tmp_path):
+def test_java_abstract_factory(tmp_path, found):
     text = '''
 interface Factory { Weapon makeWeapon(); Shield makeShield(); }
 class Weapon {}
@@ -26,18 +15,18 @@ class PeaceFactory implements Factory {
     public Shield makeShield() { return new Shield(); }
 }'''
     # both makers make the same classes: not an abstract factory
-    assert found(tmp_path, 'java', {'Factory.java': text}) == []
+    assert found(tmp_path, {'Factory.java': text}) == []
     text2 = text.replace('class Shield {}', 'class Shield {}\nclass PeaceShield {}') \
                 .replace('public Shield makeShield() { return new Shield(); }\n}\nclass PeaceFactory',
                            'public Shield makeShield() { return new Shield(); }\n}\nclass PeaceFactory') \
                 .replace('class PeaceFactory implements Factory {\n    public Weapon makeWeapon() { return new Weapon(); }\n    public Shield makeShield() { return new Shield(); }',
                            'class PeaceFactory implements Factory {\n    public Weapon makeWeapon() { return new PeaceWeapon(); }\n    public Shield makeShield() { return new PeaceShield(); }') \
                 .replace('class Weapon {}', 'class Weapon {}\nclass PeaceWeapon {}')
-    assert found(tmp_path, 'java', {'Factory.java': text2}) == [
+    assert found(tmp_path, {'Factory.java': text2}) == [
         ('Factory', ['Factory', 'PeaceFactory', 'WarFactory'], 8)]
 
 
-def test_abstract_factory_one_kind_only_is_not_factory(tmp_path):
+def test_abstract_factory_one_kind_only_is_not_factory(tmp_path, found):
     text = '''
 interface SessionFactory { Session open(); Configuration getConfiguration(); }
 public class DefaultSessionFactory implements SessionFactory {
@@ -53,7 +42,7 @@ class OtherSession implements Session {}
 class Configuration {}
 interface Session {}'''
     # both factories make only one kind of their own (Session); Configuration is shared
-    assert found(tmp_path, 'java', {'Factory.java': text}) == []
+    assert found(tmp_path, {'Factory.java': text}) == []
 
 
 JAVA_SPLIT = '''
@@ -75,9 +64,9 @@ class XmlFactory implements ReaderFactory, WriterFactory {
 }'''
 
 
-def test_java_split_contract_over_two_interfaces(tmp_path):
+def test_java_split_contract_over_two_interfaces(tmp_path, found):
     """Two one-method interfaces, the same two factories answering for both."""
-    assert found(tmp_path, 'java', {'Split.java': JAVA_SPLIT}) == [
+    assert found(tmp_path, {'Split.java': JAVA_SPLIT}) == [
         ('ReaderFactory', ['CsvFactory', 'ReaderFactory', 'XmlFactory'], 11)]
 
 
@@ -114,14 +103,14 @@ class CFactory implements DeltaFactory, GammaFactory {
 }'''
 
 
-def test_java_split_chain_of_factories_is_one_find(tmp_path):
+def test_java_split_chain_of_factories_is_one_find(tmp_path, found):
     """A shares two interfaces with B, B shares two others with C, A and C share
     none: one family, one find with three factories."""
-    assert found(tmp_path, 'java', {'Chain.java': JAVA_CHAIN}) == [
+    assert found(tmp_path, {'Chain.java': JAVA_CHAIN}) == [
         ('AlphaFactory', ['AFactory', 'AlphaFactory', 'BFactory', 'CFactory'], 19)]
 
 
-def test_java_split_chain_result_does_not_depend_on_file_order(tmp_path):
+def test_java_split_chain_result_does_not_depend_on_file_order(tmp_path, found):
     """The same chain with the factories written in the other order gives the
     same find (name and parts; only the first made line moves)."""
     head, rest = JAVA_CHAIN.split('class AFactory', 1)
@@ -130,13 +119,13 @@ def test_java_split_chain_result_does_not_depend_on_file_order(tmp_path):
     b_block, c_block = b_and_c.split('class CFactory', 1)
     c_block = 'class CFactory' + b_and_c.split('class CFactory', 1)[1]
     reversed_text = head + c_block + b_block + a_block
-    forward = found(tmp_path, 'java', {'Chain.java': JAVA_CHAIN})
-    backward = found(tmp_path, 'java', {'Chain.java': reversed_text})
+    forward = found(tmp_path, {'Chain.java': JAVA_CHAIN})
+    backward = found(tmp_path, {'Chain.java': reversed_text})
     assert len(forward) == 1 and len(backward) == 1
     assert (forward[0][0], forward[0][1]) == (backward[0][0], backward[0][1])
 
 
-def test_java_split_making_only_an_iterator_over_itself_is_not_a_kind(tmp_path):
+def test_java_split_making_only_an_iterator_over_itself_is_not_a_kind(tmp_path, found):
     """A method giving an iterator over the factory itself makes no kind of its own."""
     text = '''
 import java.util.Iterator;
@@ -156,10 +145,10 @@ class Catalog implements ReaderFactory, CursorFactory {
     public Reader createReader() { return new CatalogReader(); }
     public Cursor createCursor() { return new CatalogCursor(); }
 }'''
-    assert found(tmp_path, 'java', {'Split.java': text}) == []
+    assert found(tmp_path, {'Split.java': text}) == []
 
 
-def test_java_split_making_itself_is_not_a_kind(tmp_path):
+def test_java_split_making_itself_is_not_a_kind(tmp_path, found):
     """A method giving the factory class itself makes no kind of its own."""
     text = '''
 interface Reader {}
@@ -176,25 +165,25 @@ class Catalog implements ReaderFactory, CopyFactory {
     public Reader createReader() { return new CatalogReader(); }
     public Copy createCopy() { return new Catalog(); }
 }'''
-    assert found(tmp_path, 'java', {'Split.java': text}) == []
+    assert found(tmp_path, {'Split.java': text}) == []
 
 
-def test_java_split_one_shared_interface_only(tmp_path):
+def test_java_split_one_shared_interface_only(tmp_path, found):
     """Both factories answer for the reader only."""
     text = JAVA_SPLIT.replace('implements ReaderFactory, WriterFactory {', 'implements ReaderFactory {')
     text = text.replace('    public Writer createWriter() { return new CsvWriter(); }\n', '')
     text = text.replace('    public Writer createWriter() { return new XmlWriter(); }\n', '')
-    assert found(tmp_path, 'java', {'Split.java': text}) == []
+    assert found(tmp_path, {'Split.java': text}) == []
 
 
-def test_java_split_same_made_classes(tmp_path):
+def test_java_split_same_made_classes(tmp_path, found):
     """Both factories make the same reader and the same writer: one family, not two."""
     text = JAVA_SPLIT.replace('return new XmlReader();', 'return new CsvReader();') \
                       .replace('return new XmlWriter();', 'return new CsvWriter();')
-    assert found(tmp_path, 'java', {'Split.java': text}) == []
+    assert found(tmp_path, {'Split.java': text}) == []
 
 
-def test_java_split_method_giving_a_string(tmp_path):
+def test_java_split_method_giving_a_string(tmp_path, found):
     """A method giving a string is not a making interface, so only one is shared."""
     text = JAVA_SPLIT.replace('interface WriterFactory { Writer createWriter(); }',
                               'interface WriterFactory { String createWriter(); }') \
@@ -202,15 +191,15 @@ def test_java_split_method_giving_a_string(tmp_path):
                                'public String createWriter() { return "csv"; }') \
                       .replace('public Writer createWriter() { return new XmlWriter(); }',
                                'public String createWriter() { return "xml"; }')
-    assert found(tmp_path, 'java', {'Split.java': text}) == []
+    assert found(tmp_path, {'Split.java': text}) == []
 
 
-def test_java_split_one_factory(tmp_path):
+def test_java_split_one_factory(tmp_path, found):
     """Two factories are needed, even when one answers for both interfaces."""
-    assert found(tmp_path, 'java', {'Split.java': JAVA_SPLIT[:JAVA_SPLIT.index('class XmlFactory')]}) == []
+    assert found(tmp_path, {'Split.java': JAVA_SPLIT[:JAVA_SPLIT.index('class XmlFactory')]}) == []
 
 
-def test_java_split_inheriting_a_making_method(tmp_path):
+def test_java_split_inheriting_a_making_method(tmp_path, found):
     """A making method inherited from a parent answers for the concrete factory."""
     text = '''
 interface Reader {}
@@ -233,11 +222,11 @@ class CsvFactory extends CsvBase implements WriterFactory {
 class XmlFactory extends XmlBase implements WriterFactory {
     public Writer createWriter() { return new XmlWriter(); }
 }'''
-    assert found(tmp_path, 'java', {'Split.java': text}) == [
+    assert found(tmp_path, {'Split.java': text}) == [
         ('ReaderFactory', ['CsvFactory', 'ReaderFactory', 'XmlFactory'], 11)]
 
 
-def test_java_split_not_reported_when_a_single_interface_gives_the_find(tmp_path):
+def test_java_split_not_reported_when_a_single_interface_gives_the_find(tmp_path, found):
     """A second shared interface does not report the same two factories twice."""
     text = '''
 interface Weapon {}
@@ -261,5 +250,5 @@ class PeaceFactory implements Factory, ExtraFactory {
     public Shield makeShield() { return new PeaceShield(); }
     public Extra makeExtra() { return new PeaceExtra(); }
 }'''
-    assert found(tmp_path, 'java', {'Split.java': text}) == [
+    assert found(tmp_path, {'Split.java': text}) == [
         ('Factory', ['Factory', 'PeaceFactory', 'WarFactory'], 14)]

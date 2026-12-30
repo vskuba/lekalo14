@@ -1,24 +1,9 @@
 """Proves the decorator sign on small Rust sources: the shapes it must find and the look-alikes it must pass by."""
-from lekalo14_analyzer.trees import scan_tree
 
 SHOP = 'pub trait Shop { fn sell(&self, a: i32) -> i32; fn other(&self) -> i32; }\n'
 
 
-def scanned(tmp_path, files):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
-    return {one['name']: one for one in rows}, bad
-
-
-def groups(tmp_path, text):
-    at, bad = scanned(tmp_path, {'a.rs': text})
-    assert not bad
-    return {(g['kind'], g['name'].split('.')[-1], len(g['parts'])) for one in at.values() for g in one.get('groups', ())}
-
-
-def test_rust_decorator_wraps_box_dyn_and_generic(tmp_path):
+def test_rust_decorator_wraps_box_dyn_and_generic(tmp_path, groups):
     assert groups(tmp_path, SHOP + '''pub struct Wrap { inner: Box<dyn Shop> }
         impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) + 1 } fn other(&self) -> i32 { 0 } }''') == {
         ('decorator', 'Shop', 1)}
@@ -37,14 +22,14 @@ def test_rust_decorator_wraps_box_dyn_and_generic(tmp_path):
         impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) } fn other(&self) -> i32 { 0 } }''')
 
 
-def test_rust_one_wrapper_is_one_pattern(tmp_path):
+def test_rust_one_wrapper_is_one_pattern(tmp_path, groups):
     """One method always passes the call on, the other only on a condition: one decorator, not two patterns."""
     assert groups(tmp_path, SHOP + '''pub struct Wrap { inner: Box<dyn Shop>, open: bool }
         impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { if self.open { self.inner.sell(a) } else { 0 } }
             fn other(&self) -> i32 { self.inner.other() } }''') == {('decorator', 'Shop', 1)}
 
 
-def test_rust_two_sides_and_everyday_traits_are_no_wrappers(tmp_path):
+def test_rust_two_sides_and_everyday_traits_are_no_wrappers(tmp_path, groups):
     """A pair with two sides, and printing passed to a field."""
     assert not groups(tmp_path, SHOP + '''pub struct Pair { left: Box<dyn Shop>, right: Box<dyn Shop> }
         impl Shop for Pair { fn sell(&self, a: i32) -> i32 { self.left.sell(a) } fn other(&self) -> i32 { self.right.other() } }''')

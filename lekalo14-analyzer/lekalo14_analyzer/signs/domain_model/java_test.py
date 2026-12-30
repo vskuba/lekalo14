@@ -1,16 +1,4 @@
 """Proves the domain_model sign on small Java sources."""
-from lekalo14_analyzer.trees import scan_tree
-
-
-def found(tmp_path, lang, files, kind='domain_model'):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan(lang, str(tmp_path), ['.'])
-    assert not bad
-    return [(g['name'], sorted(p.split('.')[-1] for p in g['parts']), g['file'], g['line'])
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind]
-
 
 JAVA = '''
 import jakarta.persistence.Entity;
@@ -21,13 +9,13 @@ import jakarta.persistence.Embeddable;
 public class Plain { private Long id; }'''
 
 
-def test_jpa_entities_are_a_domain_model(tmp_path):
-    assert found(tmp_path, 'java', {'A.java': JAVA}) == [
+def test_jpa_entities_are_a_domain_model(tmp_path, found):
+    assert found(tmp_path, {'A.java': JAVA}) == [
         ('Entity', ['Address', 'Shop', 'User'], 'A.java', 4)]
 
 
-def test_two_or_another_library_entity_are_no_domain_model(tmp_path):
-    assert found(tmp_path / 'two', 'java', {'A.java': JAVA.replace(
+def test_two_or_another_library_entity_are_no_domain_model(tmp_path, found):
+    assert found(tmp_path / 'two', {'A.java': JAVA.replace(
         '@Embeddable public class Address { private String street; }', '')}) == []
     other = JAVA.replace('import jakarta.persistence.Entity;', 'import com.example.Entity;')
-    assert found(tmp_path / 'other', 'java', {'A.java': other}) == []
+    assert found(tmp_path / 'other', {'A.java': other}) == []

@@ -1,26 +1,21 @@
 """Tests for observer.py: a kept list, set or map of callables, a public method puts a handed one in, another method calls each one itself."""
-import json
-import subprocess
-import sys
-import textwrap
-from pathlib import Path
+
+import pytest
 
 
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text), encoding='utf-8')
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'],
-                   check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts'])
-            for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
 
 
-def observers(tmp_path, text):
-    return [one for one in groups_of(tmp_path, text) if one[0] == 'observer']
+@pytest.fixture
 
 
-def test_observer_list_map_and_callbacks(tmp_path):
+def observers(groups_of):
+    def run(tmp_path, text):
+        return [one for one in groups_of(tmp_path, text) if one[0] == 'observer']
+
+    return run
+
+
+def test_observer_list_map_and_callbacks(tmp_path, observers):
     source = '''
         from typing import Callable
 
@@ -76,7 +71,7 @@ def test_observer_list_map_and_callbacks(tmp_path):
     assert ('observer', 'shop.MapBus', ['shop.MapBus']) in found
 
 
-def test_observer_not_result_gathering_or_early_stop(tmp_path):
+def test_observer_not_result_gathering_or_early_stop(tmp_path, observers):
     source = '''
         class ResultGatherer:
             def __init__(self):
@@ -119,7 +114,7 @@ def test_observer_not_result_gathering_or_early_stop(tmp_path):
     assert observers(tmp_path, source) == []
 
 
-def test_observer_not_pipeline_or_plain_data(tmp_path):
+def test_observer_not_pipeline_or_plain_data(tmp_path, observers):
     pipeline = '''
         def first(x):
             return x + 1
@@ -146,7 +141,7 @@ def test_observer_not_pipeline_or_plain_data(tmp_path):
     assert observers(tmp_path, plain) == []
 
 
-def test_observer_not_a_list_filled_by_the_class_and_emptied_before_the_loop(tmp_path):
+def test_observer_not_a_list_filled_by_the_class_and_emptied_before_the_loop(tmp_path, observers):
     source = '''
         class Loader:
             def __init__(self):
@@ -181,7 +176,7 @@ def test_observer_not_a_list_filled_by_the_class_and_emptied_before_the_loop(tmp
     assert all(one[1] != 'shop.Loader' for one in found)
 
 
-def test_observer_loop_over_a_list_no_parameter_was_put_into(tmp_path):
+def test_observer_loop_over_a_list_no_parameter_was_put_into(tmp_path, observers):
     source = '''
         from typing import Callable
 
@@ -205,7 +200,7 @@ def test_observer_loop_over_a_list_no_parameter_was_put_into(tmp_path):
     assert observers(tmp_path, source) == []
 
 
-def test_observer_callbacks_called_without_arguments(tmp_path):
+def test_observer_callbacks_called_without_arguments(tmp_path, observers):
     source = '''
         from typing import Callable
 
@@ -225,7 +220,7 @@ def test_observer_callbacks_called_without_arguments(tmp_path):
     ]
 
 
-def test_observer_put_through_a_local_alias_of_a_map_entry(tmp_path):
+def test_observer_put_through_a_local_alias_of_a_map_entry(tmp_path, observers):
     source = '''
         from typing import Callable
 
@@ -248,7 +243,7 @@ def test_observer_put_through_a_local_alias_of_a_map_entry(tmp_path):
     ]
 
 
-def test_observer_put_through_a_helper_of_the_module(tmp_path):
+def test_observer_put_through_a_helper_of_the_module(tmp_path, observers):
     source = '''
         from typing import Callable
 
@@ -274,7 +269,7 @@ def test_observer_put_through_a_helper_of_the_module(tmp_path):
     ]
 
 
-def test_observer_requires_a_public_putter(tmp_path):
+def test_observer_requires_a_public_putter(tmp_path, observers):
     source = '''
         class Hidden:
             def __init__(self):
@@ -290,7 +285,7 @@ def test_observer_requires_a_public_putter(tmp_path):
     assert observers(tmp_path, source) == []
 
 
-def test_observer_through_try_and_a_copy_of_the_list(tmp_path):
+def test_observer_through_try_and_a_copy_of_the_list(tmp_path, observers):
     source = '''
         class Safe:
             def __init__(self):
@@ -311,7 +306,7 @@ def test_observer_through_try_and_a_copy_of_the_list(tmp_path):
     ]
 
 
-def test_observer_tuple_unpacked_beside_its_arguments(tmp_path):
+def test_observer_tuple_unpacked_beside_its_arguments(tmp_path, observers):
     source = '''
         class Deferred:
             def __init__(self):

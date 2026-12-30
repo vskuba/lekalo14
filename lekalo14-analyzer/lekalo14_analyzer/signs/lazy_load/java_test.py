@@ -1,18 +1,7 @@
 """Proves the lazy_load sign on small Java sources."""
-from lekalo14_analyzer.trees import scan_tree
 
 
-def found(tmp_path, lang, files, kind='lazy_load'):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan(lang, str(tmp_path), ['.'])
-    assert not bad
-    return [(g['name'], sorted(p.split('.')[-1] for p in g['parts']), g['line'])
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind]
-
-
-def test_java_null_guard_is_lazy_load(tmp_path):
+def test_java_null_guard_is_lazy_load(tmp_path, found):
     text = '''
 public class Service {
     private Helper helper;
@@ -22,17 +11,17 @@ public class Service {
     }
 }
 class Helper {}'''
-    assert found(tmp_path, 'java', {'Service.java': text}) == [('Service', ['Service'], 4)]
+    assert found(tmp_path, {'Service.java': text}) == [('Service', ['Service'], 4)]
 
 
-def test_java_unguarded_or_throwing_is_not_lazy_load(tmp_path):
+def test_java_unguarded_or_throwing_is_not_lazy_load(tmp_path, found):
     text = '''
 public class Service {
     private Helper helper;
     public Helper helper() { return helper; }
 }
 class Helper {}'''
-    assert found(tmp_path, 'java', {'Service.java': text}) == []
+    assert found(tmp_path, {'Service.java': text}) == []
     text2 = '''
 public class Service {
     private Helper helper;
@@ -43,10 +32,10 @@ public class Service {
     }
 }
 class Helper {}'''
-    assert found(tmp_path, 'java', {'Service.java': text2}) == []
+    assert found(tmp_path, {'Service.java': text2}) == []
 
 
-def test_lazy_load_copied_list_is_plain_data(tmp_path):
+def test_lazy_load_copied_list_is_plain_data(tmp_path, found):
     text = '''
 import java.util.*;
 public class Runner {
@@ -59,10 +48,10 @@ public class Runner {
     }
     private List<Child> getChildren() { return List.of(); }
 }'''
-    assert found(tmp_path, 'java', {'Runner.java': text}) == []
+    assert found(tmp_path, {'Runner.java': text}) == []
 
 
-def test_lazy_load_recomputed_content_is_not_lazy(tmp_path):
+def test_lazy_load_recomputed_content_is_not_lazy(tmp_path, found):
     text = '''
 public class Service {
     private Result result;
@@ -73,10 +62,10 @@ public class Service {
     }
 }
 class Result { public void refresh() {} }'''
-    assert found(tmp_path, 'java', {'Service.java': text}) == []
+    assert found(tmp_path, {'Service.java': text}) == []
 
 
-def test_lazy_load_with_lock_and_validation_stays(tmp_path):
+def test_lazy_load_with_lock_and_validation_stays(tmp_path, found):
     text = '''
 public class Service {
     private Helper helper;
@@ -94,4 +83,4 @@ public class Service {
     private boolean helperAllowed() { return true; }
 }
 class Helper {}'''
-    assert found(tmp_path, 'java', {'Service.java': text}) == [('Service', ['Service'], 4)]
+    assert found(tmp_path, {'Service.java': text}) == [('Service', ['Service'], 4)]

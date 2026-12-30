@@ -1,9 +1,8 @@
 """Lazy load for Java and C#: a method looks whether its own field is empty, makes the value,
 keeps it and gives it back; with a full field it gives the same field, with no error thrown."""
 from ...sign_groups import add
-from ...trees.class_signs import (COLLECTIONS, CREATES, LOOPS, Call, bare, field_type_node, function_name,
-                                  is_plain_type, return_type, return_values, short_of, steps_of, walk)
-from ...trees.nodes import base, given, text
+from ...trees.class_signs import (CREATES, LOOPS, Call, bare, is_plain_type, return_type, return_values, steps_of, walk)
+from ...trees.nodes import given, text
 
 TRANSPARENT = {'block', 'synchronized_statement', 'lock_statement', 'using_statement'}
 

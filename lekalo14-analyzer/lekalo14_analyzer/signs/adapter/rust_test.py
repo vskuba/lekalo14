@@ -1,5 +1,4 @@
 """Proves the adapter sign on small Rust sources: one library object behind a trait of the project, and its look-alikes."""
-from lekalo14_analyzer.trees import scan_tree
 
 LIB = '''pub mod far { pub struct Far; impl Far { pub fn read(&self, key: &str) -> String { key.into() }
     pub fn reset(&mut self) -> i32 { 0 } pub fn name(&self) -> String { "f".into() } } }
@@ -8,15 +7,7 @@ LIB = '''pub mod far { pub struct Far; impl Far { pub fn read(&self, key: &str) 
     '''
 
 
-def seen(tmp_path, text, kind='adapter'):
-    (tmp_path / 'a.rs').write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
-    assert not bad
-    return {(g['name'].split('.')[-1], g['line'], tuple(p.split('.')[-1] for p in g['parts']))
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind}
-
-
-def test_a_library_object_behind_the_contract_is_adapter(tmp_path):
+def test_a_library_object_behind_the_contract_is_adapter(tmp_path, seen):
     """The class answers for a trait of this project and gives every call to one object of a library."""
     text = '''extern crate far_lib;
         use far_lib::Far;
@@ -28,7 +19,7 @@ def test_a_library_object_behind_the_contract_is_adapter(tmp_path):
     assert seen(tmp_path, text) == {('Source', 6, ('Bridge',))}
 
 
-def test_half_of_the_contract_is_enough(tmp_path):
+def test_half_of_the_contract_is_enough(tmp_path, seen):
     text = '''extern crate far_lib;
         use far_lib::Far;
         pub trait Source { fn take(&mut self, key: &str) -> String; fn reset(&mut self) -> i32;
@@ -41,7 +32,7 @@ def test_half_of_the_contract_is_enough(tmp_path):
     assert seen(tmp_path, text) == {('Source', 7, ('Bridge',))}
 
 
-def test_a_object_of_this_project_is_no_library(tmp_path):
+def test_a_object_of_this_project_is_no_library(tmp_path, seen):
     """The kept thing is a type of the same project: the class delegates, it adapts no foreign interface."""
     text = LIB.replace('pub mod far {', 'pub mod near {') + '''pub struct Bridge { inner: near::Far }
         impl Source for Bridge {
@@ -51,7 +42,7 @@ def test_a_object_of_this_project_is_no_library(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_two_library_objects_are_not_one_adapter(tmp_path):
+def test_two_library_objects_are_not_one_adapter(tmp_path, seen):
     text = '''extern crate far_lib;
         use far_lib::Far;
         pub trait Source { fn take(&mut self, key: &str) -> String; fn reset(&mut self) -> i32; }
@@ -63,7 +54,7 @@ def test_two_library_objects_are_not_one_adapter(tmp_path):
     assert not seen(tmp_path, text) and not seen(tmp_path, struct)
 
 
-def test_data_and_streams_are_not_the_adapted_object(tmp_path):
+def test_data_and_streams_are_not_the_adapted_object(tmp_path, seen):
     """The calls do go to the one field it keeps — but a file is a stream, not an adapted interface."""
     text = '''use std::fs::File;
         pub trait Source { fn take(&mut self, key: &str) -> String; fn reset(&mut self) -> i32; }
@@ -74,7 +65,7 @@ def test_data_and_streams_are_not_the_adapted_object(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_contract_of_a_library_is_no_contract_of_the_project(tmp_path):
+def test_a_contract_of_a_library_is_no_contract_of_the_project(tmp_path, seen):
     """Answering a foreign trait is what the library asks, not what this project names."""
     text = '''extern crate far_lib;
         use far_lib::{Far, Source};
@@ -85,7 +76,7 @@ def test_a_contract_of_a_library_is_no_contract_of_the_project(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_an_answer_left_on_the_side_is_no_hand_over(tmp_path):
+def test_an_answer_left_on_the_side_is_no_hand_over(tmp_path, seen):
     text = '''extern crate far_lib;
         use far_lib::Far;
         pub trait Source { fn take(&mut self, key: &str) -> String; }
@@ -94,7 +85,7 @@ def test_an_answer_left_on_the_side_is_no_hand_over(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_less_than_half_of_the_contract_hands_over(tmp_path):
+def test_less_than_half_of_the_contract_hands_over(tmp_path, seen):
     text = '''extern crate far_lib;
         use far_lib::Far;
         pub trait Source { fn take(&mut self, key: &str) -> String; fn reset(&mut self) -> i32;
@@ -107,7 +98,7 @@ def test_less_than_half_of_the_contract_hands_over(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_an_answer_worked_on_further_is_no_hand_over(tmp_path):
+def test_an_answer_worked_on_further_is_no_hand_over(tmp_path, seen):
     text = '''extern crate far_lib;
         use far_lib::Far;
         pub trait Source { fn take(&mut self, key: &str) -> i32; }
@@ -116,7 +107,7 @@ def test_an_answer_worked_on_further_is_no_hand_over(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_the_parameters_never_reach_the_object(tmp_path):
+def test_the_parameters_never_reach_the_object(tmp_path, seen):
     text = '''extern crate far_lib;
         use far_lib::Far;
         pub trait Source { fn take(&mut self, key: &str) -> String; }
@@ -125,7 +116,7 @@ def test_the_parameters_never_reach_the_object(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_trait_of_the_language_is_no_contract(tmp_path):
+def test_a_trait_of_the_language_is_no_contract(tmp_path, seen):
     text = '''extern crate far_lib;
         use far_lib::Far;
         use std::fmt;
@@ -135,7 +126,7 @@ def test_a_trait_of_the_language_is_no_contract(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_generic_name_is_no_library_object(tmp_path):
+def test_a_generic_name_is_no_library_object(tmp_path, seen):
     """`T` of a type parameter: the class wraps what it is given, it does not adapt a library."""
     text = '''use far_lib::*;
         pub trait Source { fn take(&mut self, key: &str) -> String; }
@@ -144,7 +135,7 @@ def test_a_generic_name_is_no_library_object(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_an_associated_type_of_a_parameter_is_no_library(tmp_path):
+def test_an_associated_type_of_a_parameter_is_no_library(tmp_path, seen):
     """`item: U::Output` names no class of a library: a type parameter stands for anything."""
     text = '''pub trait Source { fn take(&mut self, key: &str) -> String; }
         pub struct Bridge<U> { inner: U, item: U }
@@ -152,7 +143,7 @@ def test_an_associated_type_of_a_parameter_is_no_library(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_parameter_mentioned_in_a_closure_is_no_hand_over(tmp_path):
+def test_a_parameter_mentioned_in_a_closure_is_no_hand_over(tmp_path, seen):
     """The key only appears inside a closure the class runs itself: the object is asked, not handed to."""
     text = '''extern crate far_lib;
         use far_lib::Far;
@@ -163,7 +154,7 @@ def test_a_parameter_mentioned_in_a_closure_is_no_hand_over(tmp_path):
     assert not seen(tmp_path, text)
 
 
-def test_a_foreign_object_kept_in_brackets(tmp_path):
+def test_a_foreign_object_kept_in_brackets(tmp_path, seen):
     """`struct Bridge(Far);` — a tuple struct keeps its one library object by place."""
     text = '''extern crate far_lib;
         use far_lib::Far;

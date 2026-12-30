@@ -1,5 +1,5 @@
 """What every language must answer, and the steps that are the same for all of them."""
-import abc, collections, os, re
+import abc, os, re
 
 import tree_sitter
 

@@ -1,21 +1,6 @@
 """Tests for specification/python.py: many rules of one kind whose answers go into one list."""
-import json
-import subprocess
-import sys
-import textwrap
-from pathlib import Path
 
 from .python import last_word
-
-
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text))
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'], check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts']) for row in json.loads(out.read_text()) for one in row.get('groups', ())]
-
-
 def test_last_word():
     """Brothers may be named in the singular and in the plural."""
     assert {last_word(one) for one in ('a.debt_loss', '_move_losses', 'loss')} == {'loss'}
@@ -36,7 +21,7 @@ RULES = """
 FOUR = ('specification', 'shop.check', ['shop._date_error', 'shop.name_errors', 'shop.price_errors', 'shop.size_errors'])
 
 
-def test_many_rules_whose_answers_go_into_one_list_are_a_specification(tmp_path):
+def test_many_rules_whose_answers_go_into_one_list_are_a_specification(tmp_path, groups_of):
     ways = ("found = size_errors(x)\n        found += name_errors(x)\n        found.extend(_date_error(x))\n"
             "        more = price_errors(x)\n        found.extend(more)\n        found += note(x)\n        return found",
             "return [*size_errors(x), *name_errors(x), *_date_error(x), *price_errors(x), *note(x)]",
@@ -47,7 +32,7 @@ def test_many_rules_whose_answers_go_into_one_list_are_a_specification(tmp_path)
     assert groups_of(tmp_path, text) == [FOUR]
 
 
-def test_rules_that_collect_rules_are_one_specification(tmp_path):
+def test_rules_that_collect_rules_are_one_specification(tmp_path, groups_of):
     more = """
     def slow_errors(x):
         return [*size_errors(x), *name_errors(x), *_date_error(x)]
@@ -58,7 +43,7 @@ def test_rules_that_collect_rules_are_one_specification(tmp_path):
     assert groups_of(tmp_path, RULES + more) == [('specification', 'shop.slow_errors', sorted([*FOUR[2], 'shop.old_errors']))]
 
 
-def test_rows_of_a_report_three_rules_or_other_names_are_no_specification(tmp_path):
+def test_rows_of_a_report_three_rules_or_other_names_are_no_specification(tmp_path, groups_of):
     for body in ("return [*size_errors(x), *name_errors(x), *_date_error(x)]",
                  "return [*size_errors(x), *name_errors(x), *_date_error(x), *note(x)]",
                  # functions that gather data judge nothing

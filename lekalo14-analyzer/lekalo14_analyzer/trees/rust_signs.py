@@ -7,7 +7,7 @@ The answer is the same for every language: a record gets `groups`, each {kind, n
 import re
 
 from .nodes import base, text
-from ..sign_groups import Types, add, one_name_per_class
+from ..sign_groups import Types, add, one_name_per_class  # noqa: F401  (re-exported for the rust signs)
 from ..signs import signs_of
 
 BOXES = {'Box', 'Arc', 'Rc'}

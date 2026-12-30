@@ -1,26 +1,22 @@
 """Tests for template_method.py: a parent's ready method calls steps that children fill in."""
-import json
-import subprocess
-import sys
 import textwrap
-from pathlib import Path
+
+import pytest
 
 
-def groups_of(tmp_path, text):
-    tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'shop.py').write_text(textwrap.dedent(text), encoding='utf-8')
-    out = tmp_path / 'out.json'
-    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'],
-                   check=True, capture_output=True)
-    return [(one['kind'], one['name'], one['parts'])
-            for row in json.loads(out.read_text(encoding='utf-8')) for one in row.get('groups', ())]
 
 
-def templates(tmp_path, text):
-    return [one for one in groups_of(tmp_path, text) if one[0] == 'template_method']
+@pytest.fixture
 
 
-def test_template_method_abstract_decorator(tmp_path):
+def templates(groups_of):
+    def run(tmp_path, text):
+        return [one for one in groups_of(tmp_path, text) if one[0] == 'template_method']
+
+    return run
+
+
+def test_template_method_abstract_decorator(tmp_path, templates):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -47,7 +43,7 @@ def test_template_method_abstract_decorator(tmp_path):
     ]
 
 
-def test_template_method_a_step_handed_on_in_one_line_is_another_name(tmp_path):
+def test_template_method_a_step_handed_on_in_one_line_is_another_name(tmp_path, templates):
     """One step and nothing beside it keeps no order; the arguments worked out before the step are work."""
     source = '''
         class Asker:
@@ -71,7 +67,7 @@ def test_template_method_a_step_handed_on_in_one_line_is_another_name(tmp_path):
     assert [one[1] for one in templates(tmp_path / 'worked', worked)] == ['shop.Asker::ask']
 
 
-def test_template_method_raising_not_implemented(tmp_path):
+def test_template_method_raising_not_implemented(tmp_path, templates):
     source = '''
         class Renderer:
             def write(self, payload):
@@ -95,7 +91,7 @@ def test_template_method_raising_not_implemented(tmp_path):
     ]
 
 
-def test_template_method_two_steps(tmp_path):
+def test_template_method_two_steps(tmp_path, templates):
     source = '''
         class Workflow:
             def prepare(self):
@@ -128,7 +124,7 @@ def test_template_method_two_steps(tmp_path):
     ]
 
 
-def test_template_method_not_factory_or_constant(tmp_path):
+def test_template_method_not_factory_or_constant(tmp_path, templates):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -172,7 +168,7 @@ def test_template_method_not_factory_or_constant(tmp_path):
     assert templates(tmp_path, source) == []
 
 
-def test_template_method_not_single_child_or_plain_call(tmp_path):
+def test_template_method_not_single_child_or_plain_call(tmp_path, templates):
     source = '''
         class OneChildBase:
             def step(self):
@@ -205,7 +201,7 @@ def test_template_method_not_single_child_or_plain_call(tmp_path):
     assert templates(tmp_path, source) == []
 
 
-def test_template_method_one_find_per_parent_best_then_first(tmp_path):
+def test_template_method_one_find_per_parent_best_then_first(tmp_path, templates):
     source = '''
         class Workflow:
             def prepare(self):
@@ -282,7 +278,7 @@ def test_template_method_one_find_per_parent_best_then_first(tmp_path):
     ]
 
 
-def test_template_method_factory_step_does_not_count(tmp_path):
+def test_template_method_factory_step_does_not_count(tmp_path, templates):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -311,7 +307,7 @@ def test_template_method_factory_step_does_not_count(tmp_path):
     assert templates(tmp_path, source) == []
 
 
-def test_template_method_parent_with_another_step_stays(tmp_path):
+def test_template_method_parent_with_another_step_stays(tmp_path, templates):
     source = '''
         class Connection:
             pass
@@ -348,7 +344,7 @@ def test_template_method_parent_with_another_step_stays(tmp_path):
     ]
 
 
-def test_template_method_making_objects_is_no_step_whatever_its_name(tmp_path):
+def test_template_method_making_objects_is_no_step_whatever_its_name(tmp_path, templates):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -377,7 +373,7 @@ def test_template_method_making_objects_is_no_step_whatever_its_name(tmp_path):
     assert templates(tmp_path, source) == []
 
 
-def test_template_method_step_named_like_a_factory_returns_data(tmp_path):
+def test_template_method_step_named_like_a_factory_returns_data(tmp_path, templates):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -403,7 +399,7 @@ def test_template_method_step_named_like_a_factory_returns_data(tmp_path):
     ]
 
 
-def test_template_method_a_step_calling_a_maker_of_one_kind_is_factory_work(tmp_path):
+def test_template_method_a_step_calling_a_maker_of_one_kind_is_factory_work(tmp_path, templates):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -436,7 +432,7 @@ def test_template_method_a_step_calling_a_maker_of_one_kind_is_factory_work(tmp_
     assert templates(tmp_path, source) == []
 
 
-def test_template_method_a_step_that_works_then_makes_an_object_stays(tmp_path):
+def test_template_method_a_step_that_works_then_makes_an_object_stays(tmp_path, templates):
     source = '''
         from abc import ABC, abstractmethod
 
@@ -488,16 +484,22 @@ ROUND = """
 """
 
 
-def function_groups(tmp_path, given, count=3, runner=RUNNER):
-    (tmp_path / 'app').mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'app/__init__.py').write_text('')
-    (tmp_path / 'app/runner.py').write_text(textwrap.dedent(runner))
-    for name in ('mail', 'bill', 'tax')[:count]:
-        (tmp_path / f'app/{name}.py').write_text(textwrap.dedent(ROUND.replace('{given}', given)))
-    return templates(tmp_path, '')
+@pytest.fixture
 
 
-def test_a_function_that_gets_its_steps_from_three_files_is_a_template_method(tmp_path):
+def function_groups(templates):
+    def run(tmp_path, given, count=3, runner=RUNNER):
+        (tmp_path / 'app').mkdir(parents=True, exist_ok=True)
+        (tmp_path / 'app/__init__.py').write_text('')
+        (tmp_path / 'app/runner.py').write_text(textwrap.dedent(runner))
+        for name in ('mail', 'bill', 'tax')[:count]:
+            (tmp_path / f'app/{name}.py').write_text(textwrap.dedent(ROUND.replace('{given}', given)))
+        return templates(tmp_path, '')
+
+    return run
+
+
+def test_a_function_that_gets_its_steps_from_three_files_is_a_template_method(tmp_path, function_groups):
     steps = sorted(f'app.{one}.{name}' for one in ('mail', 'bill', 'tax') for name in ('_gate', '_work', 'start'))
     found = [('template_method', 'app.runner.run_round', sorted(steps + ['app.runner.run_round']))]
     assert function_groups(tmp_path / 'by_name', 'shops, gate=_gate, work=_work') == found
@@ -506,7 +508,7 @@ def test_a_function_that_gets_its_steps_from_three_files_is_a_template_method(tm
     assert function_groups(tmp_path / 'handed_on', 'shops, gate=_gate, work=_work', runner=handed_on) == found
 
 
-def test_one_step_two_files_or_unused_steps_are_no_template_method(tmp_path):
+def test_one_step_two_files_or_unused_steps_are_no_template_method(tmp_path, function_groups):
     assert function_groups(tmp_path / 'callback', 'shops, work=_work') == []
     assert function_groups(tmp_path / 'two', 'shops, gate=_gate, work=_work', count=2) == []
     unused = RUNNER.replace('[work(one) for one in shops if gate(one)]', 'work(shops)')

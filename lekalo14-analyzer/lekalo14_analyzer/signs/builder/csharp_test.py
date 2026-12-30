@@ -1,18 +1,7 @@
 """Proves the builder sign on small C# sources."""
-from lekalo14_analyzer.trees import scan_tree
 
 
-def found(tmp_path, lang, files, kind='builder'):
-    for name, text in files.items():
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(text, encoding='utf8')
-    rows, _, bad = scan_tree.scan(lang, str(tmp_path), ['.'])
-    assert not bad
-    return [(g['name'], sorted(p.split('.')[-1] for p in g['parts']), g['line'])
-            for one in rows for g in one.get('groups', ()) if g['kind'] == kind]
-
-
-def test_csharp_memberwise_clone_builder(tmp_path):
+def test_csharp_memberwise_clone_builder(tmp_path, found):
     text = '''
 public class Builder {
     public string Name { get; set; }
@@ -24,4 +13,4 @@ public class Builder {
     public Product Build() { return new Product(Name, Age, Address); }
 }
 public class Product { public Product(string n, int a, string ad) {} }'''
-    assert found(tmp_path, 'cs', {'Builder.cs': text}) == [('Builder', ['Builder'], 9)]
+    assert found(tmp_path, {'Builder.cs': text}) == [('Builder', ['Builder'], 9)]

@@ -2,7 +2,7 @@
 two or more, of different kinds; two or more classes answer for it, each with its own classes."""
 from ...sign_groups import add
 from ...trees.class_signs import (CREATES, bare, function_name, is_abstract_function,
-                                  is_plain_type, resolve, return_type, return_values, short_of, walk)
+                                  is_plain_type, resolve, return_type, short_of, walk)
 from ...trees.nodes import base, text
 
 
