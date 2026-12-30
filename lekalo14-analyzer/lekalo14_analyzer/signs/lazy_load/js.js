@@ -15,7 +15,7 @@ class LazyLoadSign {
         if (entry.static || !entry.node || !entry.node.body || entry.node.body.type !== "BlockStatement") continue;
         const params = signs.methodParams(entry.node, file);
         if ([...params.values()].some(p => !p.hasDefault)) continue; // no required parameters
-        if (signs.plainReturnType(entry, file)) continue;
+        if (this.plainReturnType(entry, file)) continue;
         if (this.plainReturn(entry)) continue; // a boolean, text, number or collection reader gives plain data back
         const paramNames = new Set(params.keys());
         const found = this.lazyIn(signs, info, entry, paramNames, file);
@@ -48,14 +48,14 @@ class LazyLoadSign {
         if (field && !plainField(field) && this.makesObject(node.right)) assigns.push({ field, line: lineOf(node), node });
       }
     });
-    const returnsField = field => [...signs.ownStatements(entry)].some(ret => ret.argument && this.returnIsField(signs, ret.argument, field));
+    const returnsField = field => [...this.ownStatements(signs, entry)].some(ret => ret.argument && this.returnIsField(signs, ret.argument, field));
     const allGiveField = field => {
-      const rets = [...signs.ownStatements(entry)].filter(ret => ret.argument);
+      const rets = [...this.ownStatements(signs, entry)].filter(ret => ret.argument);
       return rets.length > 0 && rets.every(ret => this.returnIsField(signs, ret.argument, field));
     };
     for (const one of assigns) {
       if (this.keyedByCaller(entry, paramNames, one.field)) continue;
-      const returnedDirectly = [...signs.ownStatements(entry)].some(ret => ret.argument === one.node);
+      const returnedDirectly = [...this.ownStatements(signs, entry)].some(ret => ret.argument === one.node);
       if (returnedDirectly || allGiveField(one.field)) return { field: one.field, line: one.line };
     }
     // shape 2: if the field is empty, assign it; then return the field
@@ -186,6 +186,27 @@ class LazyLoadSign {
           this.usesParam(node.arguments[0], paramNames)) found = true;
     });
     return found;
+  }
+  /** Whether a method's declared answer is plain data: a primitive, a null, or an array of them. */
+  plainReturnType(entry, file) {
+    if (!entry || !entry.node || !entry.node.returnType) return false;
+    const node = entry.node.returnType.type === "TSTypeAnnotation" ? entry.node.returnType.typeAnnotation : entry.node.returnType;
+    if (!node) return false;
+    const primitive = t => /^(TSStringKeyword|TSNumberKeyword|TSBooleanKeyword|TSBigIntKeyword|TSSymbolKeyword|TSNullKeyword|TSUndefinedKeyword|TSVoidKeyword)$/.test(t.type);
+    if (primitive(node)) return true;
+    if (node.type === "TSArrayType") return this.plainReturnType({ node: { returnType: { type: "TSTypeAnnotation", typeAnnotation: node.elementType } } }, file);
+    if (node.type === "TSUnionType") return node.types.length > 0 && node.types.every(primitive);
+    return false;
+  }
+
+  /** The statements of a method's own body, without nested functions. */
+  ownStatements(signs, entry) {
+    if (!entry || !entry.node || !entry.node.body || entry.node.body.type !== "BlockStatement") return [];
+    const out = [];
+    signs.ownWalk(entry.node, node => {
+      if (node.type === "ReturnStatement") out.push(node);
+    });
+    return out;
   }
 }
 

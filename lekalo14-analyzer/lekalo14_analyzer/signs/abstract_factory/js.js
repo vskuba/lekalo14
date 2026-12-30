@@ -83,7 +83,7 @@ class AbstractFactorySign {
       if (!info) return null;
       for (const entry of info.methods.values()) {
         if (!signs.isAbstractEntry(entry)) continue;
-        const made = signs.returnClassName(entry, found.file);
+        const made = this.returnClassName(signs, entry, found.file);
         if (!made) return null;
         out.set(entry.name, made);
       }
@@ -144,6 +144,19 @@ class AbstractFactorySign {
       }
     });
     return found;
+  }
+  /** The class a method's answer is declared to be, unwrapping a nullable union, or null. */
+  returnClassName(signs, entry, file) {
+    if (!entry || !entry.node || !entry.node.returnType) return null;
+    const node = entry.node.returnType.type === "TSTypeAnnotation" ? entry.node.returnType.typeAnnotation : entry.node.returnType;
+    if (!node) return null;
+    if (node.type === "TSTypeReference") return signs.resolveName(node.typeName, file);
+    if (node.type === "TSUnionType") {
+      const refs = node.types.filter(t => t.type === "TSTypeReference");
+      if (refs.length === 1 && node.types.every(t => t.type === "TSTypeReference" || ["TSNullKeyword", "TSUndefinedKeyword", "TSVoidKeyword"].includes(t.type)))
+        return signs.resolveName(refs[0].typeName, file);
+    }
+    return null;
   }
 }
 

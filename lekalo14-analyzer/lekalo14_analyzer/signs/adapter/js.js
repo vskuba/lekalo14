@@ -35,7 +35,7 @@ class AdapterSign {
       for (const parent of fact.parents) {
         const kind = signs.contractKind(parent);
         if (kind !== "interface" && kind !== "abstract") continue;
-        const contract = signs.contractOf(parent);
+        const contract = this.contractOf(signs, parent);
         const written = [...contract].filter(name => fact.methods.has(name));
         if (!written.length) continue;
         const hands = written.filter(name => fact.methods.get(name).handField === keptField);
@@ -173,6 +173,26 @@ class AdapterSign {
         "TextEncoder", "TextDecoder", "Blob", "File", "FormData", "Headers", "Request", "Response", "AbortController", "AbortSignal",
         "ReadableStream", "WritableStream", "TransformStream", "Event", "EventTarget", "CustomEvent", "MessageEvent", "EventEmitter",
         "Iterator", "Generator", "AsyncIterator"].includes(short) || /Error$/.test(short) || /Exception$/.test(short);
+  }
+  /** The contract methods of a type: all of an interface, the abstract ones of an abstract class, including parents. */
+  contractOf(signs, full) {
+    const out = new Set();
+    const seen = new Set();
+    const queue = [full];
+    while (queue.length) {
+      const one = queue.pop();
+      if (seen.has(one)) continue;
+      seen.add(one);
+      const kind = signs.contractKind(one);
+      if (kind === "interface") for (const name of signs.methodsOfType(one)) out.add(name);
+      else if (kind === "abstract" || kind === "class") {
+        const abstract = signs.ownAbstractMethods(one);
+        if (abstract.size) for (const name of abstract) out.add(name);
+        else if (kind === "abstract") for (const name of signs.methodsOfType(one)) out.add(name);
+      }
+      for (const parent of signs.heritage(one)) if (!seen.has(parent)) queue.push(parent);
+    }
+    return out;
   }
 }
 

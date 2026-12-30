@@ -13,7 +13,7 @@ class RepositorySign {
   /** The library repository type an expression names, or null. */
   libraryName(signs, file, expr) {
     const root = expr && (expr.type === "TSQualifiedName" ? expr.left.name : rootName(expr));
-    if (!root || !signs.isOfLibrary(root, file)) return null;
+    if (!root || !this.isOfLibrary(signs, root, file)) return null;
     if (expr.type === "Identifier") {
       const imp = signs.imports.get(file)?.get(expr.name);
       if (imp && isNamed(imp.imported)) return signs.resolveName(expr, file);
@@ -82,6 +82,11 @@ class RepositorySign {
       const owner = signs.byName.get(home.full);
       if (owner) signs.addGroup(owner, "repository", base, home.file, lineOf(home.node), parts);
     }
+  }
+  /** Whether a name was brought in from a library, not from a file of the project. */
+  isOfLibrary(signs, name, file) {
+    const imported = signs.imports.get(file)?.get(name);
+    return !!imported && !imported.source.startsWith(".") && !signs.paths.fileOf(file, imported.source);
   }
 }
 

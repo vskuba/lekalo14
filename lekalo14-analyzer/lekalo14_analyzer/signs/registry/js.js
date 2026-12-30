@@ -15,7 +15,7 @@ class RegistrySign {
       this.shapes.set(info.full, { methods: info.methods.size, props: info.fields.size });
       const maps = new Map(); // field => mapFieldInfo
       for (const field of this.fieldNames(signs, info)) {
-        const mapInfo = signs.mapFieldInfo(info, field);
+        const mapInfo = this.mapFieldInfo(signs, info, field);
         if (mapInfo) maps.set(field, mapInfo);
       }
       if (!maps.size) continue;
@@ -179,16 +179,16 @@ class RegistrySign {
         const alias = signs.declOf(type.name);
         if (alias && alias.decl.kind === "type" && alias.decl.node.typeAnnotation && alias.decl.node.typeAnnotation.type === "TSFunctionType") return "callable";
       }
-      if (type.name && signs.isObjectName(type.name)) return type.name;
+      if (type.name && this.isObjectName(signs, type.name)) return type.name;
       if (this.touchesValue(entry, valueName) || this.instanceofType(signs, entry, valueName, file)) {
         return this.instanceofType(signs, entry, valueName, file) ||
-          (mapInfo && mapInfo.element && signs.isObjectName(mapInfo.element) ? mapInfo.element : null) ||
+          (mapInfo && mapInfo.element && this.isObjectName(signs, mapInfo.element) ? mapInfo.element : null) ||
           (params.get(valueName).annotation === "TSAnyKeyword" || params.get(valueName).annotation === null ? "any-object" : null);
       }
     } else if (value && value.type === "NewExpression") {
       return signs.newType(value, file);
     }
-    return mapInfo && mapInfo.element && signs.isObjectName(mapInfo.element) ? mapInfo.element : null;
+    return mapInfo && mapInfo.element && this.isObjectName(signs, mapInfo.element) ? mapInfo.element : null;
   }
 
   touchesValue(entry, valueName) {
@@ -266,6 +266,49 @@ class RegistrySign {
       if (signs.importedType(file, type)) return true;
     }
     return false;
+  }
+  /** A map-like field: {kind: "map" | "object", element, key} or null for lists and plain fields. */
+  mapFieldInfo(signs, info, field) {
+    const declared = info.fields.get(field);
+    if (declared && declared.type && declared.type.map) return { kind: "map", element: declared.type.element, key: declared.type.key ?? null };
+    const type = signs.fieldTypeInfo(info, field);
+    if (type && type.map) return { kind: "map", element: type.element, key: type.key ?? null };
+    if (type && type.list) return null;
+    const initIsMap = node => node && node.type === "NewExpression" && node.callee.type === "Identifier" && node.callee.name === "Map";
+    const initIsObject = node => node && (node.type === "ObjectExpression" ||
+        (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "create" &&
+         node.callee.object && node.callee.object.type === "Identifier" && node.callee.object.name === "Object" &&
+         node.arguments.length === 1 && node.arguments[0].type === "NullLiteral"));
+    if (declared && declared.value) {
+      if (initIsMap(declared.value)) return { kind: "map", element: null, key: null };
+      if (initIsObject(declared.value)) return { kind: "object", element: null, key: null };
+    }
+    const scan = node => {
+      let found = null;
+      walk(node, n => {
+        if (found) return;
+        if (n.type === "AssignmentExpression" && n.operator === "=" && signs.thisFieldName(n.left) === field) {
+          if (initIsMap(n.right)) found = { kind: "map", element: null, key: null };
+          else if (initIsObject(n.right)) found = { kind: "object", element: null, key: null };
+        }
+      });
+      return found;
+    };
+    if (info.ctor && info.ctor.body) {
+      const found = scan(info.ctor.body);
+      if (found) return found;
+    }
+    for (const entry of info.methods.values()) {
+      if (!entry.node || entry.noBody || !entry.node.body) continue;
+      const found = scan(entry.node.body);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /** Whether a type name can hold an object or a function, not plain data. */
+  isObjectName(signs, name) {
+    return !!name && !signs.isPlainName(name);
   }
 }
 

@@ -293,12 +293,6 @@ class Signs {
   }
 
   /** Whether a name was brought in from a library, not from a file of the project. */
-  isOfLibrary(name, file) {
-    const imported = this.imports.get(file)?.get(name);
-    return !!imported && !imported.source.startsWith(".") && !this.paths.fileOf(file, imported.source);
-  }
-
-  /** The module of a source file of the project, for namespace imports. */
   importTarget(file, source, what) {
     if (what !== "*") return null;
     const target = this.paths.fileOf(file, source);
@@ -689,27 +683,6 @@ class Signs {
   }
 
   /** The contract methods of a type: all of an interface, the abstract ones of an abstract class, including parents. */
-  contractOf(full) {
-    const out = new Set();
-    const seen = new Set();
-    const queue = [full];
-    while (queue.length) {
-      const one = queue.pop();
-      if (seen.has(one)) continue;
-      seen.add(one);
-      const kind = this.contractKind(one);
-      if (kind === "interface") for (const name of this.methodsOfType(one)) out.add(name);
-      else if (kind === "abstract" || kind === "class") {
-        const abstract = this.ownAbstractMethods(one);
-        if (abstract.size) for (const name of abstract) out.add(name);
-        else if (kind === "abstract") for (const name of this.methodsOfType(one)) out.add(name);
-      }
-      for (const parent of this.heritage(one)) if (!seen.has(parent)) queue.push(parent);
-    }
-    return out;
-  }
-
-  /** A method's parameters: name => {node, type, hasDefault, rest}. */
   methodParams(node, file) {
     const out = new Map();
     for (const raw of node.params || []) {
@@ -743,45 +716,6 @@ class Signs {
   }
 
   /** A map-like field: {kind: "map" | "object", element, key} or null for lists and plain fields. */
-  mapFieldInfo(info, field) {
-    const declared = info.fields.get(field);
-    if (declared && declared.type && declared.type.map) return { kind: "map", element: declared.type.element, key: declared.type.key ?? null };
-    const type = this.fieldTypeInfo(info, field);
-    if (type && type.map) return { kind: "map", element: type.element, key: type.key ?? null };
-    if (type && type.list) return null;
-    const initIsMap = node => node && node.type === "NewExpression" && node.callee.type === "Identifier" && node.callee.name === "Map";
-    const initIsObject = node => node && (node.type === "ObjectExpression" ||
-        (isCall(node) && isMember(node.callee) && !node.callee.computed && keyName(node.callee.property) === "create" &&
-         node.callee.object && node.callee.object.type === "Identifier" && node.callee.object.name === "Object" &&
-         node.arguments.length === 1 && node.arguments[0].type === "NullLiteral"));
-    if (declared && declared.value) {
-      if (initIsMap(declared.value)) return { kind: "map", element: null, key: null };
-      if (initIsObject(declared.value)) return { kind: "object", element: null, key: null };
-    }
-    const scan = node => {
-      let found = null;
-      walk(node, n => {
-        if (found) return;
-        if (n.type === "AssignmentExpression" && n.operator === "=" && this.thisFieldName(n.left) === field) {
-          if (initIsMap(n.right)) found = { kind: "map", element: null, key: null };
-          else if (initIsObject(n.right)) found = { kind: "object", element: null, key: null };
-        }
-      });
-      return found;
-    };
-    if (info.ctor && info.ctor.body) {
-      const found = scan(info.ctor.body);
-      if (found) return found;
-    }
-    for (const entry of info.methods.values()) {
-      if (!entry.node || entry.noBody || !entry.node.body) continue;
-      const found = scan(entry.node.body);
-      if (found) return found;
-    }
-    return null;
-  }
-
-  /** The name a decorator calls and the source it was brought in from, or null when it is not an import. */
   decoratorImport(decorator, file) {
     let expr = decorator && decorator.expression;
     if (!expr) return null;
@@ -806,38 +740,6 @@ class Signs {
   }
 
   /** The type of a method's answer from its annotation, or null without one. */
-  returnTypeOf(entry, file) {
-    if (!entry || !entry.node || !entry.node.returnType) return null;
-    return this.typeOf(entry.node.returnType, file);
-  }
-
-  /** The class a method's answer is declared to be, unwrapping a nullable union, or null. */
-  returnClassName(entry, file) {
-    if (!entry || !entry.node || !entry.node.returnType) return null;
-    const node = entry.node.returnType.type === "TSTypeAnnotation" ? entry.node.returnType.typeAnnotation : entry.node.returnType;
-    if (!node) return null;
-    if (node.type === "TSTypeReference") return this.resolveName(node.typeName, file);
-    if (node.type === "TSUnionType") {
-      const refs = node.types.filter(t => t.type === "TSTypeReference");
-      if (refs.length === 1 && node.types.every(t => t.type === "TSTypeReference" || ["TSNullKeyword", "TSUndefinedKeyword", "TSVoidKeyword"].includes(t.type)))
-        return this.resolveName(refs[0].typeName, file);
-    }
-    return null;
-  }
-
-  /** Whether a method's declared answer is plain data: a primitive, a null, or an array of them. */
-  plainReturnType(entry, file) {
-    if (!entry || !entry.node || !entry.node.returnType) return false;
-    const node = entry.node.returnType.type === "TSTypeAnnotation" ? entry.node.returnType.typeAnnotation : entry.node.returnType;
-    if (!node) return false;
-    const primitive = t => /^(TSStringKeyword|TSNumberKeyword|TSBooleanKeyword|TSBigIntKeyword|TSSymbolKeyword|TSNullKeyword|TSUndefinedKeyword|TSVoidKeyword)$/.test(t.type);
-    if (primitive(node)) return true;
-    if (node.type === "TSArrayType") return this.plainReturnType({ node: { returnType: { type: "TSTypeAnnotation", typeAnnotation: node.elementType } } }, file);
-    if (node.type === "TSUnionType") return node.types.length > 0 && node.types.every(primitive);
-    return false;
-  }
-
-  /** Whether a type name is a plain value: string, number, boolean and their kin. */
   isPlainName(name) {
     if (!name) return false;
     const short = name.split(".").pop().toLowerCase();
@@ -845,24 +747,6 @@ class Signs {
   }
 
   /** Whether a type name can hold an object or a function, not plain data. */
-  isObjectName(name) {
-    return !!name && !this.isPlainName(name);
-  }
-
-  /** The statements of a method's own body, without nested functions. */
-  ownStatements(entry) {
-    if (!entry || !entry.node || !entry.node.body || entry.node.body.type !== "BlockStatement") return [];
-    const out = [];
-    const visit = node => {
-      if (!isNode(node)) return;
-      if (node !== entry.node.body && isFunction(node)) return;
-      if (node.type === "ReturnStatement") out.push(node);
-      for (const c of children(node)) visit(c);
-    };
-    visit(entry.node.body);
-    return out;
-  }
-
   join() {
     for (const sign of this.signs || []) sign.join(this);
     for (const sign of this.signs || []) if (typeof sign.settle === "function") sign.settle(this);
@@ -984,7 +868,7 @@ class Signs {
     return null;
   }
 
-  /** The field type against the wrapper's own heritage: same type, or a common parent (a proxy). */
+  /** The field type against the class's own heritage: same type, or a common parent. */
   matchType(info, typeName, method) {
     if (!typeName) return null;
     if (typeName === info.full) return { of_type: typeName, exact: true };
