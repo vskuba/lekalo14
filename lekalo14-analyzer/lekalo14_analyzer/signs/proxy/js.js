@@ -1,7 +1,7 @@
 "use strict";
 // Proxy: a wrapper keeps the object it wraps and refuses, gives what it kept, or does
 // the same work under another interface.
-const { wrapperRows, joinWrappers } = require("../_shared/wrappers.js");
+const { wrapperRows, joinWrappers } = require("../../js/wrappers.js");
 
 class ProxySign {
   constructor() {

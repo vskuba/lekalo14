@@ -1,7 +1,7 @@
 "use strict";
 // Decorator: a wrapper keeps the object it wraps, implements its interface, and passes
 // the call on, doing its own work around it.
-const { wrapperRows, joinWrappers } = require("../_shared/wrappers.js");
+const { wrapperRows, joinWrappers } = require("../../js/wrappers.js");
 
 class DecoratorSign {
   constructor() {

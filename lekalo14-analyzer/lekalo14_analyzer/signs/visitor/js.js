@@ -1,7 +1,7 @@
 "use strict";
 // Visitor: a method receives the visitor as a parameter and calls visitX(this) on it.
 const { lineOf, isCall, isMember, walk, keyName } = require("../../js/signs_js.js");
-const { joinWrappers } = require("../_shared/wrappers.js");
+const { joinWrappers } = require("../../js/wrappers.js");
 
 class VisitorSign {
   constructor() {

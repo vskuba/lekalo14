@@ -1,7 +1,7 @@
 "use strict";
 // Chain of Responsibility: a wrapper keeps the next link, asks whether it has one, and
 // passes the call on.
-const { wrapperRows, joinWrappers } = require("../_shared/wrappers.js");
+const { wrapperRows, joinWrappers } = require("../../js/wrappers.js");
 
 class ChainOfResponsibilitySign {
   constructor() {

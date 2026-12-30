@@ -1,7 +1,7 @@
 "use strict";
 // Composite: a class loops over its children and calls its own method on each.
 const { lineOf, isCall, isMember, isFunction, walk, keyName, propName } = require("../../js/signs_js.js");
-const { joinWrappers } = require("../_shared/wrappers.js");
+const { joinWrappers } = require("../../js/wrappers.js");
 
 class CompositeSign {
   constructor() {

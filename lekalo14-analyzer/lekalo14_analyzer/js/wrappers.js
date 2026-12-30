@@ -1,7 +1,7 @@
 "use strict";
 // Shared by Decorator, Proxy, Chain of Responsibility, Composite and Visitor:
 // wrapper rows and the group shape they share.
-const { lineOf, isCall, isMember, walk, keyName, propName } = require("../../js/signs_js.js");
+const { lineOf, isCall, isMember, walk, keyName, propName } = require("./signs_js.js");
 
 function isKept(node) {
   if (!node) return false;
