@@ -55,7 +55,6 @@ func (p *Project) Run(signs []Sign) {
 	for _, one := range signs {
 		one.Read(p.Facts)
 	}
-	p.Facts.legacy()
 	for _, one := range signs {
 		one.Join(p.Facts)
 	}
