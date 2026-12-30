@@ -6,9 +6,8 @@ under such a name, and another method gives the kept thing back by the key it is
 objects as keys, plain data as values, a map filled only where the type is made, a getter that writes the map itself
 or asks another method to do it, because then it makes the missing entry instead of giving back what was put.
 """
-from ...trees.rust_signs import (add, field_root, given_back, given_names, head, kept, map_held, method_of,
-                                text, type_args,
-                                unwrapped, walk)
+from ...trees.rust_signs import (MAPS, add, field_root, given_back, given_names, given_nodes, head, kept, method_of,
+                                text, type_args, unwrapped, walk)
 
 NAMES = {'String', 'str', 'Cow', 'OsString', 'Path', 'PathBuf'}
 WRITES = {'insert', 'insert_with', 'or_insert', 'or_insert_with', 'get_or_insert', 'get_or_insert_with', 'append',
@@ -16,6 +15,20 @@ WRITES = {'insert', 'insert_with', 'or_insert', 'or_insert_with', 'get_or_insert
 READS = {'get', 'get_mut', 'remove', 'contains_key', 'values', 'keys'}
 MAKES = WRITES | {'entry', 'or_default'}
 CONVERSIONS = {'to_string', 'to_owned', 'as_str', 'as_ref', 'into', 'clone', 'borrow', 'borrow_mut', 'deref'}
+
+
+
+def map_held(node):
+    """What a map field holds: (key node, value node) for HashMap<K, V>, BTreeMap<K, V>, None otherwise."""
+    if node is None or head(node) not in MAPS:
+        return None
+    args = type_args(node)
+    return (args[0], args[1]) if len(args) == 2 else None
+
+
+def parameters(function):
+    """{name: type node} of the values a function takes."""
+    return dict(given_nodes(function.child_by_field_name('parameters')))
 
 
 def made_here(value):
@@ -108,7 +121,7 @@ class RegistrySign:
         for function in functions_of(blocks):
             if signs.is_ctor(function):
                 continue
-            names, types = given_names(function), signs.parameters(function)
+            names, types = given_names(function), parameters(function)
             for one in walk(function):
                 if one.type != 'call_expression':
                     continue

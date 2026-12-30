@@ -6,8 +6,8 @@ and calls every kept one as a line of its own, so that nobody answers the caller
 None of these: a loop that gathers answers or stops at the first one, a queue taken apart to be worked through,
 a list the class fills from itself, a group calling its own parts through the same method (that is a composite).
 """
-from ...trees.rust_signs import (MAPS, add, closure_names, dropped, field_root, given_names, head, kept, method_of,
-                                text, type_args, unwrapped, walk)
+from ...trees.rust_signs import (MAPS, add, field_root, given_names, head, kept, method_of, text, type_args,
+                                unwrapped, walk)
 
 ADDS = {'push', 'push_back', 'push_front', 'insert', 'insert_with', 'extend_one'}
 TAKES = {'pop', 'pop_front', 'pop_back', 'drain', 'take', 'split_off'}
@@ -18,6 +18,22 @@ LISTS_OF_MAP = {'values', 'values_mut', 'get', 'get_mut', 'remove', 'entry', 'or
                 'or_insert_with', 'get_or_insert', 'get_or_insert_with'}
 STEPS = {'for_each', 'try_for_each', 'map', 'filter', 'filter_map', 'flat_map', 'any', 'all', 'find', 'position',
          'retain', 'fold', 'collect', 'for_each'}
+
+
+def binds(node):
+    """Every name a pattern of the grammar gives: `x`, `&x`, `mut x`, `(a, b)`."""
+    return {text(one) for one in walk(node) if one.type == 'identifier'}
+
+
+def closure_names(closure):
+    """The names a closure is called with, through the patterns of the language."""
+    params = closure.child_by_field_name('parameters')
+    return binds(params) if params is not None else set()
+
+
+def dropped(node):
+    """A call made as a line of its own: what it gives back goes nowhere."""
+    return node is not None and node.parent is not None and node.parent.type == 'expression_statement'
 
 
 def list_kept(node):

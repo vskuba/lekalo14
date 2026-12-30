@@ -106,14 +106,6 @@ def type_args(node):
     return list(rows.named_children) if rows is not None else []
 
 
-def map_held(node):
-    """What a map field holds: (key node, value node) for HashMap<K, V>, BTreeMap<K, V>, None otherwise."""
-    if node is None or head(node) not in MAPS:
-        return None
-    args = type_args(node)
-    return (args[0], args[1]) if len(args) == 2 else None
-
-
 def kept(node):
     """An object or a function behind the type of a field: a trait object, a box, a reference, an Option.
     ('dyn', trait) | ('concrete', type) | ('fn', '') | None for plain data and containers."""
@@ -132,20 +124,6 @@ def kept(node):
             return None
         return 'concrete', word
     return None
-
-
-def kept_item(node):
-    """What a list, or a map of lists, holds: the answer of kept() for its items, or None."""
-    if node is None:
-        return None
-    word = head(node)
-    if word in ('Vec', 'VecDeque', 'BinaryHeap'):
-        args = type_args(node)
-        return kept(args[0]) if args else None
-    if word in MAPS:
-        args = type_args(node)
-        return kept_item(args[1]) if len(args) == 2 else None
-    return kept(node)
 
 
 def plain(word):
@@ -235,11 +213,6 @@ def called_on(node):
     return inner.child_by_field_name('value') if inner is not None and inner.type == 'field_expression' else None
 
 
-def dropped(node):
-    """A call made as a line of its own: what it gives back goes nowhere."""
-    return node is not None and node.parent is not None and node.parent.type == 'expression_statement'
-
-
 WRAPS = {'Box', 'Rc', 'Arc', 'Some', 'Ok', 'Err', 'clone', 'to_owned', 'cloned', 'into', 'borrow', 'borrow_mut'}
 
 
@@ -259,17 +232,6 @@ def unwrapped(node):
             continue
         return text(node) if node.type == 'identifier' else None
     return None
-
-
-def binds(node):
-    """Every name a pattern of the grammar gives: `x`, `&x`, `mut x`, `(a, b)`."""
-    return {text(one) for one in walk(node) if one.type == 'identifier'}
-
-
-def closure_names(closure):
-    """The names a closure is called with, through the patterns of the language."""
-    params = closure.child_by_field_name('parameters')
-    return binds(params) if params is not None else set()
 
 
 def bare_type(node):
@@ -509,23 +471,6 @@ class RustSigns:
         return_type = function.child_by_field_name('return_type')
         return return_type is not None and base(return_type) in ('Self', 'Self ::')
 
-    def parameters(self, function):
-        """{name: type node} of the values a function takes."""
-        return dict(given_nodes(function.child_by_field_name('parameters')))
-
-    def impls_of(self, record):
-        """Every impl block written for a record of this project."""
-        return [one for one in self.impls if one.record == record]
-
-    def contract(self, word, source, space):
-        """The trait of this project a written word names, or None."""
-        full = self.resolve(word, source, space) if word else None
-        if full and full in self.traits:
-            return self.traits[full]
-        if full and full in self.language.kinds and self.language.kinds[full] == 'interface':
-            return self.traits.get(full)
-        return None
-
     def below(self, trait_full):
         """The records of this project that answer for a trait, through its own parents."""
         keys = [one.trait_key for one in self.impls if one.trait_full == trait_full or one.trait_word == trait_full]
@@ -603,10 +548,6 @@ class RustSigns:
 
     # ---- facts shared by the signs of the folder signs/rust ----
 
-    def class_of(self, record):
-        """Whether a record is a type of this project: an impl written for `()` names no class."""
-        return self.language.records.get(record, {}).get('kind') == 'class'
-
     def works(self, record):
         """Whether a type of this project writes methods of its own: a value that only holds data does not."""
         for impl in self.record_impls.get(record, ()):
@@ -615,18 +556,6 @@ class RustSigns:
             if any(self.self_kind(one) is not None for one in impl.functions):
                 return True
         return False
-
-    def foreign(self, word, source, space):
-        """Whether a type word names a thing of a library: not declared in this project, yet named in its imports."""
-        if not word:
-            return False
-        full = self.resolve(word, source, space)
-        if full and (full in self.language.kinds or full in self.language.records):
-            return False
-        last = word.split('.')[-1]
-        if last in PLAIN or last in CONTAINERS or last in MAPS or last in LAZY or last in BOXES:
-            return False
-        return True
 
     def home_record(self, source, record):
         return self.language.records.get(record or self.language.at(source))

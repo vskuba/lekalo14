@@ -12,6 +12,12 @@ NEUTRAL_TEXT = {'""', 'r#""#', "''", "'\\0'"}
 CALLS = {'new', 'default'}   # `new` and `default` are the constructor convention of the language
 
 
+
+def class_of(signs, record):
+    """Whether a record is a type of this project: an impl written for `()` names no class."""
+    return signs.language.records.get(record, {}).get('kind') == 'class'
+
+
 def empty_of(struct):
     """Whether the type carries no data: no named field, and nothing behind the brackets but `()`."""
     if struct.fields:
@@ -111,7 +117,7 @@ class NullObjectSign:
 
     def read(self, signs, source):
         for impl in signs.file_impls.get(source, []):
-            if not impl.trait_full or not signs.class_of(impl.record):
+            if not impl.trait_full or not class_of(signs, impl.record):
                 continue  # a method written for `()` or a whole module names no object of its own
             info = signs.traits.get(impl.trait_full)
             if info is None or impl.trait_word in EVERYDAY:
