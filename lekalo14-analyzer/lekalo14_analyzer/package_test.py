@@ -66,3 +66,26 @@ def test_wheel_carries_every_source_file_and_no_test(tmp_path):
     assert 'lekalo14_analyzer/go.mod' in names
     tests = sorted(name for name in names if _is_test(name))
     assert not tests, tests
+
+
+def signs_without_test(signs_dir):
+    """The signs `<pattern>/<language>.*` that have no `<language>_test.*` beside them."""
+    signs = [path for path in sorted(signs_dir.glob('*/*.*'))
+             if path.is_file() and not path.name.startswith('_') and not path.stem.endswith('_test')]
+    assert signs
+    return [f'{path.parent.name}/{path.name}' for path in signs
+            if not list(path.parent.glob(f'{path.stem}_test.*'))]
+
+
+def test_every_sign_has_its_test_beside_it():
+    """A new sign without a proof is named here."""
+    assert signs_without_test(PACKAGE_DIR / 'signs') == []
+
+
+def test_a_sign_without_a_test_is_named(tmp_path):
+    """The check itself finds what is missing."""
+    folder = tmp_path / 'proxy'
+    folder.mkdir()
+    for name in ('__init__.py', '_classes.py', 'php.php', 'php_test.py', 'go.go'):
+        (folder / name).write_text('')
+    assert signs_without_test(tmp_path) == ['proxy/go.go']
