@@ -296,4 +296,3 @@ class ObserverSign:
         self.event_groups(types, groups)
         for owner, (rel, line, parts) in groups.items():
             add(types.all[owner], 'observer', owner, rel, line, parts)
-
