@@ -551,7 +551,7 @@ class RustSigns:
             return word
         return word if word == record.split('.')[-1] else ''
 
-    # ---- facts shared by the signs of the folder signs/rust ----
+    # ---- facts shared by the signs of the pattern folders ----
 
     def works(self, record):
         """Whether a type of this project writes methods of its own: a value that only holds data does not."""

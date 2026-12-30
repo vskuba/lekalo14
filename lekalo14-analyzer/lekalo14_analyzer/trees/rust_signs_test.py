@@ -1,4 +1,4 @@
-"""Small Rust programs with a known answer, one pattern at a time: what must be found, and what must not."""
+"""What makes Rust code code of tests, and what only speaks of tests."""
 from lekalo14_analyzer.trees import scan_tree
 from lekalo14_analyzer.trees.rust_signs import test_mark as is_test_mark
 
@@ -9,22 +9,6 @@ def scanned(tmp_path, files):
         (tmp_path / name).write_text(text, encoding='utf8')
     rows, _, bad = scan_tree.scan('rust', str(tmp_path), ['.'])
     return {one['name']: one for one in rows}, bad
-
-
-def groups(tmp_path, text):
-    at, bad = scanned(tmp_path, {'a.rs': text})
-    assert not bad
-    return {(g['kind'], g['name'].split('.')[-1], len(g['parts'])) for one in at.values() for g in one.get('groups', ())}
-
-
-
-
-
-
-
-
-
-
 
 
 def test_rust_attributes_that_make_code_of_tests():
