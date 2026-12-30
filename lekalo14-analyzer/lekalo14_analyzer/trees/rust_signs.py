@@ -189,21 +189,6 @@ def held(node):
     return None
 
 
-def list_held(node):
-    """What a Vec holds: ('dyn', trait) for Vec<Box<dyn T>>, ('concrete', type) for Vec<T>, None otherwise."""
-    if node is None or head(node) != 'Vec':
-        return None
-    args = type_args(node)
-    if not args:
-        return None
-    inner = held(args[0])
-    if inner:
-        return inner
-    if args[0].type in ('type_identifier', 'scoped_type_identifier'):
-        return 'concrete', base(args[0])
-    return None
-
-
 def is_self_field(node, field=None):
     """self.<field> (possibly behind a reference)."""
     while node is not None and node.type in ('reference_type', 'reference_expression', 'parenthesized_expression'):
@@ -427,7 +412,6 @@ class RustSigns:
     def join(self, records):
         Types(records)
         self.collect()
-        self.wrappers()
         self.iterator()
         self.singleton()
         self.visitor()
@@ -664,120 +648,6 @@ class RustSigns:
             full = self.resolve(word, source, space)
             return bool(full and impl.trait_full in self.language.records.get(full, {}).get('impl', ()))
         return False
-
-    def held_of(self, struct, field, impl, source, space):
-        """The (kind, word) a field holds for this impl, or None; a generic field counts by its bound."""
-        if field not in struct.fields:
-            return None
-        node = struct.fields[field][0]
-        if node.type in ('type_identifier', 'scoped_type_identifier'):
-            word = base(node)
-            if word in struct.bounds:
-                return ('dyn', impl.trait_word) if impl.trait_word in struct.bounds[word] else None
-            return 'concrete', word
-        return held(node)
-
-    # ---- wrappers: decorator, proxy, chain of responsibility, composite ----
-
-    def wrappers(self):
-        for impl in self.impls:
-            if not impl.trait_word or impl.trait_key in EVERYDAY:
-                continue
-            struct = self.structs.get(impl.record)
-            if struct is None or impl.record not in self.language.records:
-                continue
-            ways = []  # (kind, field, line), one per method that passes its own call on
-            for function in impl.functions:
-                own = text(function.child_by_field_name('name'))
-                aliases = {}
-                for one in walk(function):
-                    if one.type == 'let_condition' and one.child_by_field_name('pattern') is not None \
-                            and one.child_by_field_name('pattern').type == 'tuple_struct_pattern' \
-                            and text(one.child_by_field_name('pattern').child_by_field_name('type')) in ('Some', 'Ok'):
-                        type_child = one.child_by_field_name('pattern').child_by_field_name('type')
-                        binders = [c for c in one.child_by_field_name('pattern').named_children if c.type == 'identifier'
-                                   and c.start_byte != type_child.start_byte]
-                        root = field_root(one.child_by_field_name('value'))
-                        if binders and root:
-                            aliases[text(binders[0])] = root
-                for one in walk(function):
-                    if not (one.type == 'call_expression' and one.child_by_field_name('function') is not None
-                            and one.child_by_field_name('function').type == 'field_expression'):
-                        continue
-                    chain = one.child_by_field_name('function')
-                    inner = chain.child_by_field_name('value')
-                    if text(chain.child_by_field_name('field')) != own:
-                        continue
-                    if is_self_field(inner):
-                        field = text(inner.child_by_field_name('field'))
-                    elif inner is not None and inner.type == 'identifier' and text(inner) in aliases:
-                        field = aliases[text(inner)]
-                    else:
-                        continue
-                    held = self.held_of(struct, field, impl, impl.source, impl.space)
-                    if not held or not self.matches_trait(held, impl, struct, impl.source, impl.space):
-                        continue
-                    ways.append((self.way_of(function, one, field), field, one.start_point.row + 1))
-                    break
-            if len({field for _, field, _ in ways}) == 1:  # two fields: a node with two sides, not a wrapper
-                kind = next(one for one in ('decorator', 'proxy', 'chain_of_responsibility') if one in {way for way, _, _ in ways})
-                add(self.language.records[impl.record], kind, impl.trait_full, impl.source.rel, ways[0][2], [impl.record])
-            self.composite(impl, struct)
-
-    def way_of(self, function, call, field):
-        """Always passes the call on: decorator. Creates the object when first needed, or lets the call through
-        only on a condition: proxy. Does the work itself on some way and passes it on otherwise: chain."""
-        body = function.child_by_field_name('body')
-        if body is None:
-            return 'decorator'
-        for one in walk(body):
-            if one.type == 'assignment_expression' and is_self_field(one.child_by_field_name('left'), field):
-                return 'proxy'  # the object is made inside, when first needed
-        up = call.parent
-        while up is not None and up != body:
-            if up.type == 'if_expression':
-                condition = up.child_by_field_name('condition')
-                if condition is not None and any(is_self_field(x, field) for x in walk(condition)):
-                    return 'chain_of_responsibility'  # if let Some(next) = &self.next
-                other = up.child_by_field_name('alternative')
-                if other is not None and any(x.type == 'return_statement' for x in walk(up.child_by_field_name('consequence'))) \
-                        or other is not None and any(x.type == 'return_statement' for x in walk(other)):
-                    return 'chain_of_responsibility'  # one way works itself, the other passes on
-                return 'proxy'
-            if up.type == 'match_expression':
-                scrutinee = up.child_by_field_name('condition')
-                return 'chain_of_responsibility' if scrutinee is not None and any(is_self_field(x, field) for x in walk(scrutinee)) else 'proxy'
-            up = up.parent
-        return 'decorator'
-
-    def composite(self, impl, struct):
-        for field, (node, _) in struct.fields.items():
-            held = list_held(node)
-            if not held or not self.matches_trait(held, impl, struct, impl.source, impl.space):
-                continue
-            if len(self.trait_impls.get(impl.trait_key, ())) < 2:
-                continue  # one holder of a list is a list, not a group: another type must act through the trait
-            for function in impl.functions:
-                own = text(function.child_by_field_name('name'))
-                for one in walk(function):
-                    if one.type == 'for_expression' and field_root(one.child_by_field_name('value')) == field:
-                        part = text(one.child_by_field_name('pattern'))
-                        if any(call_on(x, own) and x.child_by_field_name('function').child_by_field_name('value').type == 'identifier'
-                               and text(x.child_by_field_name('function').child_by_field_name('value')) == part
-                               for x in walk(one.child_by_field_name('body'))):
-                            add(self.language.records[impl.record], 'composite', impl.trait_full, impl.source.rel,
-                                one.start_point.row + 1, [impl.record])
-                            return
-                    if one.type == 'call_expression' and call_on(one, 'for_each') \
-                            and field_root(one.child_by_field_name('function').child_by_field_name('value')) == field:
-                        args = one.child_by_field_name('arguments').named_children
-                        if args and args[0].type == 'closure_expression' and any(
-                                call_on(x, own) and x.child_by_field_name('function').child_by_field_name('value').type == 'identifier'
-                                and text(x.child_by_field_name('function').child_by_field_name('value')) in closure_params(args[0])
-                                for x in walk(args[0].child_by_field_name('body'))):
-                            add(self.language.records[impl.record], 'composite', impl.trait_full, impl.source.rel,
-                                one.start_point.row + 1, [impl.record])
-                            return
 
     # ---- iterator ----
 

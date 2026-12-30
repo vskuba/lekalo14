@@ -17,73 +17,11 @@ def groups(tmp_path, text):
     return {(g['kind'], g['name'].split('.')[-1], len(g['parts'])) for one in at.values() for g in one.get('groups', ())}
 
 
-SHOP = 'pub trait Shop { fn sell(&self, a: i32) -> i32; fn other(&self) -> i32; }\n'
 
 
-def test_rust_decorator_wraps_box_dyn_and_generic(tmp_path):
-    assert groups(tmp_path, SHOP + '''pub struct Wrap { inner: Box<dyn Shop> }
-        impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) + 1 } fn other(&self) -> i32 { 0 } }''') == {
-        ('decorator', 'Shop', 1)}
-    assert groups(tmp_path, SHOP + '''pub struct GenericWrap<T: Shop> { inner: T }
-        impl<T: Shop> Shop for GenericWrap<T> { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) } fn other(&self) -> i32 { 0 } }''') == {
-        ('decorator', 'Shop', 1)}
-    # look-alikes: a box of another trait, and a bound that is not the trait of the impl
-    assert not groups(tmp_path, SHOP + '''pub trait Other { fn sell(&self, a: i32) -> i32; }
-        pub struct Wrap { inner: Box<dyn Other> }
-        impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) } fn other(&self) -> i32 { 0 } }''')
-    assert not groups(tmp_path, SHOP + '''pub struct GenericWrap<T: Clone> { inner: T }
-        impl<T: Shop> Shop for GenericWrap<T> { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) } fn other(&self) -> i32 { 0 } }''')
-    # a concrete field that does not implement the trait is not a wrapper of it
-    assert not groups(tmp_path, SHOP + '''pub struct Far; impl Far { pub fn sell(&self, a: i32) -> i32 { 0 } }
-        pub struct Wrap { inner: Far }
-        impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) } fn other(&self) -> i32 { 0 } }''')
 
 
-def test_rust_proxy_lets_the_call_through_only_on_a_condition(tmp_path):
-    assert groups(tmp_path, SHOP + '''pub struct Guard { inner: Box<dyn Shop>, enabled: bool }
-        impl Shop for Guard { fn sell(&self, a: i32) -> i32 { if self.enabled { self.inner.sell(a) } else { 0 } }
-            fn other(&self) -> i32 { 0 } }''') == {('proxy', 'Shop', 1)}
-    # look-alikes: unconditional pass is a decorator, a bound next one is a chain
-    assert groups(tmp_path, SHOP + '''pub struct Wrap { inner: Box<dyn Shop> }
-        impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { self.inner.sell(a) } fn other(&self) -> i32 { 0 } }''') == {
-        ('decorator', 'Shop', 1)}
-    assert groups(tmp_path, SHOP + '''pub struct Chain { next: Option<Box<dyn Shop>> }
-        impl Shop for Chain { fn sell(&self, a: i32) -> i32 { if let Some(n) = &self.next { n.sell(a) } else { 0 } }
-            fn other(&self) -> i32 { 0 } }''') == {('chain_of_responsibility', 'Shop', 1)}
 
-
-def test_rust_chain_passes_to_the_next_one_or_works_itself(tmp_path):
-    assert groups(tmp_path, SHOP + '''pub struct Chain { next: Option<Box<dyn Shop>> }
-        impl Shop for Chain { fn sell(&self, a: i32) -> i32 { if let Some(n) = &self.next { n.sell(a) } else { 0 } }
-            fn other(&self) -> i32 { 0 } }''') == {('chain_of_responsibility', 'Shop', 1)}
-    assert groups(tmp_path, SHOP + '''pub struct Chain { next: Option<Box<dyn Shop>> }
-        impl Shop for Chain { fn sell(&self, a: i32) -> i32 { if a < 5 { return a * 2; } if let Some(n) = &self.next { n.sell(a) } else { 0 } }
-            fn other(&self) -> i32 { 0 } }''') == {('chain_of_responsibility', 'Shop', 1)}
-    # look-alikes: no next one at all, and a next one called without any condition
-    assert not groups(tmp_path, SHOP + '''pub struct Only { }
-        impl Shop for Only { fn sell(&self, a: i32) -> i32 { a * 2 } fn other(&self) -> i32 { 0 } }''')
-    assert groups(tmp_path, SHOP + '''pub struct Wrap { next: Box<dyn Shop> }
-        impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { self.next.sell(a) } fn other(&self) -> i32 { 0 } }''') == {
-        ('decorator', 'Shop', 1)}
-
-
-def test_rust_composite_calls_the_same_method_on_each(tmp_path):
-    # `Far` answers the trait with nothing everywhere: beside the composite it is the null object of `Shop`
-    head = SHOP + '''pub struct Far; impl Shop for Far { fn sell(&self, a: i32) -> i32 { 0 } fn other(&self) -> i32 { 0 } }
-        '''
-    assert groups(tmp_path, head + '''pub struct Many { parts: Vec<Box<dyn Shop>> }
-        impl Shop for Many { fn sell(&self, a: i32) -> i32 { for p in &self.parts { p.sell(a); } 0 }
-            fn other(&self) -> i32 { 0 } }''') == {('composite', 'Shop', 1), ('null_object', 'Shop', 2)}
-    assert groups(tmp_path, head + '''pub struct Many { parts: Vec<Box<dyn Shop>> }
-        impl Shop for Many { fn sell(&self, a: i32) -> i32 { self.parts.iter().for_each(|p| { p.sell(a); }); 0 }
-            fn other(&self) -> i32 { 0 } }''') == {('composite', 'Shop', 1), ('null_object', 'Shop', 2)}
-    # look-alikes: a different method on each, and a lone holder with no other type of the trait
-    assert groups(tmp_path, head + '''pub struct Many { parts: Vec<Box<dyn Shop>> }
-        impl Shop for Many { fn sell(&self, a: i32) -> i32 { for p in &self.parts { p.other(); } 0 }
-            fn other(&self) -> i32 { 0 } }''') == {('null_object', 'Shop', 2)}  # Far stays, no composite
-    assert not groups(tmp_path, SHOP + '''pub struct Many { parts: Vec<Box<dyn Shop>> }
-        impl Shop for Many { fn sell(&self, a: i32) -> i32 { for p in &self.parts { p.sell(a); } 0 }
-            fn other(&self) -> i32 { 0 } }''')
 
 
 def test_rust_iterator_walks_its_own_items(tmp_path):
@@ -214,21 +152,7 @@ def test_rust_state_holds_a_box_and_the_states_go_on(tmp_path):
         pub struct Machine { state: Box<dyn State> }''')
 
 
-def test_rust_one_wrapper_is_one_pattern(tmp_path):
-    """One method always passes the call on, the other only on a condition: one decorator, not two patterns."""
-    assert groups(tmp_path, SHOP + '''pub struct Wrap { inner: Box<dyn Shop>, open: bool }
-        impl Shop for Wrap { fn sell(&self, a: i32) -> i32 { if self.open { self.inner.sell(a) } else { 0 } }
-            fn other(&self) -> i32 { self.inner.other() } }''') == {('decorator', 'Shop', 1)}
 
-
-def test_rust_two_sides_and_everyday_traits_are_no_wrappers(tmp_path):
-    """A pair with two sides, and printing passed to a field."""
-    assert not groups(tmp_path, SHOP + '''pub struct Pair { left: Box<dyn Shop>, right: Box<dyn Shop> }
-        impl Shop for Pair { fn sell(&self, a: i32) -> i32 { self.left.sell(a) } fn other(&self) -> i32 { self.right.other() } }''')
-    assert not groups(tmp_path, '''use std::fmt; pub struct Kind; pub struct Fault { kind: Kind, parts: Vec<Kind> }
-        impl fmt::Display for Kind { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { f.write_str("k") } }
-        impl fmt::Display for Fault { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            for part in &self.parts { part.fmt(f)?; } self.kind.fmt(f) } }''')
 
 
 def test_rust_attributes_that_make_code_of_tests():
