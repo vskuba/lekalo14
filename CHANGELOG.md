@@ -2,9 +2,12 @@
 
 A change that finds less is named first.
 
-## Unreleased
+## 1.5.5
 
-- The signs of design patterns now live in folders by pattern, `signs/<pattern>/<language>.*`, and the Go module is at the analyzer root.
+- The analyzer finds the same as 1.5.4. Its signs moved: `signs/<pattern>/<language>.*`, a folder for a design pattern and
+  in it a file for a language, so the folders show which patterns and languages are known.
+- The rules of this repository describe that layout: a file of an unknown language or in a wrong place is an error.
+- The package carries no test files, and a test names every source that would be missing in it.
 
 ## 1.5.4
 
