@@ -61,3 +61,37 @@ def test_a_loop_that_hands_nothing_on_is_no_pipe(tmp_path):
             'STEPS = (str, repr, len)\n\ndef run(x):\n    for step in STEPS:\n        x = step(x)\n    return x\n',
             'STEPS = (trim, join, sort)\n\ndef run(x, others):\n    for step in others:\n        x = step(x)\n    return x\n')):
         assert pipes(tmp_path / str(at), {'shop.py': FILTERS + body}) == []
+
+
+def groups_of(tmp_path, text):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'shop.py').write_text(textwrap.dedent(text))
+    out = tmp_path / 'out.json'
+    subprocess.run([sys.executable, '-m', 'lekalo14_analyzer.scan_py', str(tmp_path), str(out), '.'], check=True, capture_output=True)
+    return [(one['kind'], one['name'], one['parts']) for row in json.loads(out.read_text()) for one in row.get('groups', ())]
+
+STEPS = """
+    def trim(x, n=0): return x[n:] if x else x
+    def join(x): return x if x else [1]
+    def sort(x): return x if x else [2]
+    def fix(x): x.append(3) if x else None
+"""
+
+
+def test_data_that_goes_through_three_functions_is_pipes_and_filters(tmp_path):
+    three = [('pipes_and_filters', 'shop.run', ['shop.join', 'shop.sort', 'shop.trim'])]
+    for body in ("x = trim(x)\n        x = join(x)\n        x = sort(x)\n        return x",
+                 "x = sort(join(trim(x, 2)))\n        return x",
+                 "x, bad = trim(x), 1\n        x = trim(x)\n        if bad:\n            x = join(x)\n        x = sort(x)\n        return x"):
+        assert groups_of(tmp_path, STEPS + f"    def run(x):\n        {body}\n") == three
+    body = "x = join(trim(x))\n        fix(x)\n        return x"
+    assert groups_of(tmp_path, STEPS + f"    def run(x):\n        {body}\n") == [('pipes_and_filters', 'shop.run', ['shop.fix', 'shop.join', 'shop.trim'])]
+
+
+def test_two_steps_a_choice_or_a_change_of_data_are_no_pipes(tmp_path):
+    for body in ("x = trim(x)\n        x = join(x)\n        return x",
+                 "y = trim(x)\n        z = join(y)\n        return sort(z)",
+                 "x = str(int(len(x)))\n        return x",
+                 "if x:\n            x = trim(x)\n        elif n:\n            x = join(x)\n        else:\n            x = sort(x)\n        return x",
+                 "if n:\n            x = trim(x)\n            return x\n        x = join(x)\n        x = sort(x)\n        return x"):
+        assert groups_of(tmp_path, STEPS + f"    def run(x, n=0):\n        {body}\n") == []
