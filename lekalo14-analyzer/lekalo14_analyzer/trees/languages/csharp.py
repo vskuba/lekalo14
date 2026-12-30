@@ -9,6 +9,7 @@ from ..rules import Rules, words
 
 class CSharp(ClassLanguage):
     ending = '.cs'
+    signs_name = 'csharp'
     types_of = words('class_declaration:class record_declaration:class struct_declaration:class enum_declaration:class interface_declaration:interface')
     functions = {'method_declaration', 'constructor_declaration', 'operator_declaration', 'conversion_operator_declaration',
                    'destructor_declaration', 'property_declaration', 'indexer_declaration'}

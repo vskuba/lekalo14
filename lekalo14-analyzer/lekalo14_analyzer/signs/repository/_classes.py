@@ -1,0 +1,65 @@
+"""Common part of Repository for Java and C#: classes or interfaces that extend one repository base."""
+from ...sign_groups import add
+from ...trees.marks import parent_words, resolve_word
+
+
+def is_named(name):
+    return name.rsplit('.', 1)[-1].endswith('Repository')
+
+
+class RepositoryBase:
+    def __init__(self):
+        self.lines = {}  # class -> (file, line)
+        self.parents = {}  # class -> [(raw word, source, space)]
+
+    def read(self, signs, one, source, space):
+        self.lines[one.name] = (source.rel, one.node.start_point.row + 1)
+        self.parents[one.name] = [(word, source, space) for word in parent_words(one.node)]
+
+    def spring(self, direct, types, below, emit):
+        """The base names of the language's own repository family, or none."""
+        return set()
+
+    def join(self, signs, types, records):
+        # direct parents resolved through the imports of each file; the tree of records
+        # alone misses a parent named only by a whole-package import
+        direct = {}
+        for name, rows in self.parents.items():
+            direct[name] = [found for word, source, space in rows if (found := resolve_word(signs, word, source, space))]
+        children = {}
+        for name, parents in direct.items():
+            for parent in parents:
+                children.setdefault(parent, []).append(name)
+
+        def below(base):
+            found, queue, seen = [], [base], {base}
+            while queue:
+                for child in children.get(queue.pop(), ()):
+                    if child not in seen:
+                        seen.add(child)
+                        queue.append(child)
+                        if types.all.get(child, {}).get('kind') in ('class', 'interface'):
+                            found.append(child)
+            return found
+
+        def emit(base, parts):
+            parts = sorted({one for one in parts if one in types.all})
+            if len(parts) >= 3:
+                first = min(parts, key=lambda one: self.lines.get(one, ('', 1 << 30)))
+                rel, line = self.lines.get(first, (types.all[first]['file'], 1))
+                add(types.all[first], 'repository', base, rel, line, parts)
+
+        spring_bases = self.spring(direct, types, below, emit)
+        for base in sorted(children):
+            if base in spring_bases or not is_named(base):
+                continue
+            ancestors = set()  # the upper base tells of all of them
+            queue = list(direct.get(base, ()))
+            while queue:
+                above = queue.pop()
+                if above not in ancestors:
+                    ancestors.add(above)
+                    queue.extend(direct.get(above, ()))
+            if any(is_named(above) for above in ancestors):
+                continue
+            emit(base, [one for one in below(base) if is_named(one)])

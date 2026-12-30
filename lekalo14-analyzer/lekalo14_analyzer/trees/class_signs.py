@@ -3,13 +3,12 @@
 One reader for both: the grammars name the same things a little differently, `Call` and the small questions below hide it.
 The signs are the twins of signs_php.php and signs_py.py; sign_groups.py proves and joins them.
 """
-import importlib
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from .nodes import base, given, text
 from ..sign_groups import Types, join_loops, join_one_class, one_name_per_class
+from ..signs import signs_of
 from ..signs.factory_method._join import join_factory_methods
 from ..signs.prototype._join import join_prototypes
 from ..signs.state._join import join_states
@@ -537,13 +536,7 @@ class ClassSigns:
 
     def __init__(self, language):
         self.language = language
-        self.sign_list = []
-        folder = Path(__file__).resolve().parent.parent / 'signs' / 'classes'
-        for path in sorted(folder.glob('*.py')):
-            if path.stem.startswith('_') or path.stem.endswith('_test'):
-                continue
-            module = importlib.import_module(f'..signs.classes.{path.stem}', __package__)
-            self.sign_list.append(module.SIGN())
+        self.sign_list = signs_of(language.signs_name)
         self.found, self.loops, self.methods = [], [], {}
         self.fields = {}  # class -> field -> (base class, item class, is a collection)
         self.state_calls = []  # (context, family, field, file, line)
@@ -564,6 +557,10 @@ class ClassSigns:
         join_prototypes(self.copies, self.kept_calls, [], types)
         for sign in self.sign_list:
             sign.join(self, types, records)
+        for sign in self.sign_list:
+            settle = getattr(sign, 'settle', None)
+            if settle is not None:
+                settle(self, types, records)
         one_name_per_class(records)
 
     def read(self, node, name, source, space, members, parents):

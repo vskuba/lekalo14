@@ -7,6 +7,7 @@ from ..rules import Rules, words
 
 class Java(ClassLanguage):
     ending = '.java'
+    signs_name = 'java'
     types_of = words('class_declaration:class record_declaration:class enum_declaration:class interface_declaration:interface')
     functions = {'method_declaration', 'constructor_declaration', 'compact_constructor_declaration'}
     direct = words('ternary_expression:ternary for_statement:loop enhanced_for_statement:loop while_statement:loop do_statement:loop '
