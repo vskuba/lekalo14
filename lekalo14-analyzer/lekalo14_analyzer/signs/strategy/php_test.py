@@ -78,3 +78,83 @@ def test_two_classes_or_no_tag_are_no_strategy(tmp_path):
     two = {name: text for name, text in FAMILY.items() if 'Sale' not in name}
     assert found(tmp_path / 'two', {**two, 'config/services.yaml': TAGS}, 'strategy') == []
     assert found(tmp_path / 'none', FAMILY, 'strategy') == []
+
+
+PARTS = '''<?php
+namespace App\\Part;
+interface PartInterface { public function supports($x): bool; public function change($x); }
+abstract class Base implements PartInterface {}
+class One extends Base {}
+class Two extends Base {}
+class Three implements PartInterface {}
+'''
+
+
+def groups(tmp_path, loop, *, parts=PARTS, comment='@var iterable<PartInterface>', more=''):
+    """The groups found for a manager whose method holds this loop."""
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'vendor').symlink_to(VENDOR)
+    (tmp_path / 'src/parts.php').write_text(parts)
+    (tmp_path / 'src/Manager.php').write_text(f'''<?php
+namespace App;
+use App\\Part\\PartInterface;
+class Manager {{
+    /** {comment} */
+    private iterable $parts;
+    {more}
+    public function run($x) {{ {loop} }}
+}}''')
+    out = tmp_path / 'facts.json'
+    subprocess.run(['php', str(SCAN), str(tmp_path), str(out), 'src'], check=True, capture_output=True, timeout=30)
+    return [(g['kind'], [p.split('\\')[-1] for p in g['parts']]) for one in json.loads(out.read_text()) for g in one.get('groups', ())]
+
+
+ALL = ['One', 'Three', 'Two']
+ASK = 'foreach ($this->parts as $p) { if ($p->supports($x)) { return $p->change($x); } }'
+
+
+@pytest.mark.parametrize('loop, kind', [
+    (ASK, 'strategy'),
+    ('foreach ($this->parts as $p) { if (!$p->supports($x)) { continue; } return $p->change($x); }', 'strategy'),
+    ('foreach ($this->parts as $p) { if ($p->supports($x)) { return $this->send($p->change($x)); } }', 'strategy'),
+])
+def test_a_loop_over_parts_is_found(tmp_path, loop, kind):
+    """Both forms of asking, and a sorted copy of the parts."""
+    assert groups(tmp_path, loop) == [(kind, ALL)]
+
+
+@pytest.mark.parametrize('comment', [
+    '@var PartInterface[]|iterable', '@var iterable|PartInterface[]', '@var array<string, PartInterface>', '@var \\App\\Part\\PartInterface[]',
+])
+def test_the_type_is_read_from_every_form_of_comment(tmp_path, comment):
+    """The ways a comment names the type of the parts."""
+    assert groups(tmp_path, ASK, comment=comment) == [('strategy', ALL)]
+
+
+@pytest.mark.parametrize('loop', [
+    'foreach ($this->parts as $p) { $p->change($x); }',
+    'foreach ($this->parts as $p) { $y = $p->change($x); }',
+    'foreach ($this->parts as $p) { if (!$p->supports($x)) { return false; } }',
+    'foreach ($this->parts as $p) { if ($x > 1) { return $p->change($x); } }',
+    '$all = $this->parts; $all = $x; foreach ($all as $p) { $x = $p->change($x); }',
+    'foreach ($x as $p) { $x = $p->change($x); }',
+])
+def test_other_loops_are_not_a_pattern(tmp_path, loop):
+    """A plain walk, a check of all, a choice by something else, a foreign list."""
+    assert groups(tmp_path, loop) == []
+
+
+def test_two_parts_or_plain_objects_are_not_enough(tmp_path):
+    """The base asks for three parts, and a list of plain classes holds data."""
+    assert groups(tmp_path, ASK, parts=PARTS.replace('class Three implements PartInterface {}', '')) == []
+
+
+def test_plain_classes_hold_data(tmp_path):
+    """The type of the parts is a class one can create."""
+    assert groups(tmp_path, ASK, parts=PARTS.replace('interface PartInterface { public function supports($x): bool; public function change($x); }', 'class PartInterface {}').replace('implements', 'extends')) == []
+
+
+def test_a_property_of_the_constructor(tmp_path):
+    """The parts come as a promoted property, the comment names them as a parameter."""
+    more = '/** @param iterable<PartInterface> $list */ public function __construct(private iterable $list) {}'
+    assert groups(tmp_path, ASK.replace('parts', 'list'), more=more) == [('strategy', ALL)]

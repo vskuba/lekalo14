@@ -5,8 +5,6 @@ use PhpParser\NodeFinder;
 
 class PhpSigns
 {
-    /** One entry per loop: [kind, type of the parts, file, line, class with the loop] */
-    private array $loops = [];
     /** Class => field => [base type, item type, is a collection] */
     private array $fields = [];
     private NodeFinder $finder;
@@ -110,23 +108,6 @@ class PhpSigns
         foreach ([0, 1] as $_) { // a second look lets a field name a class declared later in the file
             foreach ($classes as $class) {
                 $this->fields[$class->namespacedName->toString()] = $this->fieldTypes($class, $names);
-            }
-        }
-        foreach ($classes as $class) {
-            $types = $this->partTypes($class, $names);
-            if (!$types) {
-                continue;
-            }
-            foreach ($class->getMethods() as $method) {
-                $copies = $this->copiesOfProperties($method);
-                foreach ($this->finder->findInstanceOf($method->stmts ?? [], Node\Stmt\Foreach_::class) as $loop) {
-                    $property = $this->propertyIn($loop->expr) ?? $copies[$this->variable($loop->expr)] ?? null;
-                    $part = $this->variable($loop->valueVar);
-                    $kind = $part !== null && isset($types[$property]) ? $this->kindOf($loop, $part) : null;
-                    if ($kind) {
-                        $this->loops[] = [$kind, $types[$property], $file, $loop->getStartLine(), $class->namespacedName->toString()];
-                    }
-                }
             }
         }
         foreach ($this->signs as $sign) {
@@ -422,38 +403,13 @@ class PhpSigns
     /** Give the class with the loop its group: the classes that implement the type of the parts, at least three. */
     public function join(array &$records): void
     {
-        $byName = $children = [];
-        foreach ($records as $i => $one) {
-            $byName[$one['name']] = $i;
-            foreach ([...($one['ext'] ?? []), ...($one['impl'] ?? [])] as $parent) {
-                $children[$parent][] = $one['name'];
-            }
-        }
-        foreach ($this->loops as [$kind, $type, $file, $line, $owner]) {
-            $typeKind = $records[$byName[$type] ?? -1]['kind'] ?? null;
-            if (!in_array($typeKind, ['interface', 'abstract'], true)) {
-                continue; // a list of plain objects holds data, not parts
-            }
-            $parts = [];
-            for ($queue = [$type], $seen = []; $queue;) {
-                $name = array_pop($queue);
-                if (isset($seen[$name])) {
-                    continue;
-                }
-                $seen[$name] = true;
-                if ($records[$byName[$name]]['kind'] === 'class' && $name !== $owner) {
-                    $parts[] = $name;
-                }
-                array_push($queue, ...($children[$name] ?? []));
-            }
-            // an owner of the same type is a composite, it does not choose
-            if (count($parts) >= 3 && !isset($seen[$owner])) {
-                sort($parts);
-                $records[$byName[$owner]]['groups'][] = ['kind' => $kind, 'name' => strtr($type, '\\', '.'), 'file' => $file, 'line' => $line, 'parts' => $parts];
-            }
-        }
         foreach ($this->signs as $sign) {
             $sign->join($this, $records);
+        }
+        foreach ($this->signs as $sign) {
+            if (method_exists($sign, 'settle')) {
+                $sign->settle($this, $records);
+            }
         }
     }
 
@@ -621,7 +577,8 @@ class PhpSigns
         return (bool) $returns;
     }
 
-    private function kindOf(Node\Stmt\Foreach_ $loop, string $part): ?string
+    /** What a loop over parts does: pick one that fits, or carry the work through each part. */
+    public function loopKind(Node\Stmt\Foreach_ $loop, string $part): ?string
     {
         foreach ($loop->stmts as $i => $step) {
             if ($step instanceof Node\Stmt\If_) {
@@ -630,7 +587,7 @@ class PhpSigns
                 $first = $step->stmts[0] ?? null;
                 $chosen = $refused ? ($first instanceof Node\Stmt\Continue_ ? array_slice($loop->stmts, $i + 1) : []) : $step->stmts;
                 if ($asked && $this->returnsWorkOf($chosen, $part)) {
-                    return 'strategy';
+                    return 'pick';
                 }
             }
             $assign = $step instanceof Node\Stmt\Expression && $step->expr instanceof Node\Expr\Assign ? $step->expr : null;
@@ -638,7 +595,7 @@ class PhpSigns
             $call = $result !== null ? $this->callOf($assign->expr, $part) : null;
             foreach ($call->args ?? [] as $given) {
                 if ($given instanceof Node\Arg && $this->variable($given->value) === $result) {
-                    return 'pipes_and_filters';
+                    return 'flow';
                 }
             }
         }
