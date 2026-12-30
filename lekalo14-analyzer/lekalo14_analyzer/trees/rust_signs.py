@@ -411,8 +411,6 @@ class RustSigns:
     def join(self, records):
         Types(records)
         self.collect()
-        self.builder()
-        self.state()
         for sign in self.patterns:
             for source in self.language.sources:
                 sign.read(self, source)
@@ -641,82 +639,4 @@ class RustSigns:
         if kind == 'concrete':
             full = self.resolve(word, source, space)
             return bool(full and impl.trait_full in self.language.records.get(full, {}).get('impl', ()))
-        return False
-
-    # ---- builder ----
-
-    def builder(self):
-        for impl in self.impls:
-            if impl.trait_word:
-                continue
-            struct = self.structs.get(impl.record)
-            if struct is None or impl.record not in self.language.records:
-                continue
-            setters = []
-            for function in impl.functions:
-                self_parameter = next((one for one in function.child_by_field_name('parameters').named_children
-                                       if one.type == 'self_parameter'), None)
-                if self_parameter is None or any(one.type == 'reference_type' for one in self_parameter.named_children):
-                    continue  # by value only: `mut self`, not `&mut self`
-                if text(function.child_by_field_name('return_type')) != 'Self':
-                    continue
-                if any(one.type == 'assignment_expression' and is_self_field(one.child_by_field_name('left')) \
-                        and text(one.child_by_field_name('left').child_by_field_name('field')) in struct.fields
-                       for one in walk(function)):
-                    setters.append(function)
-            if len(setters) < 3:
-                continue
-            for function in impl.functions:
-                return_type = function.child_by_field_name('return_type')
-                made = self.resolve(base(return_type), impl.source, impl.space) if return_type is not None else None
-                if not made or made == impl.record or made not in self.language.kinds:
-                    continue
-                if any((one.type == 'struct_expression' and self.resolve(base(one.child_by_field_name('name')),
-                          impl.source, impl.space) == made)
-                       or (one.type == 'call_expression' and one.child_by_field_name('function') is not None
-                           and one.child_by_field_name('function').type == 'scoped_identifier'
-                           and text(one.child_by_field_name('function')).endswith('::new')
-                           and self.resolve(base(one.child_by_field_name('function')).split('.')[0],
-                                                  impl.source, impl.space) == made)
-                       for one in walk(function)):
-                    add(self.language.records[impl.record], 'builder', impl.record, impl.source.rel,
-                        function.start_point.row + 1, {impl.record, made})
-                    break
-
-    # ---- state ----
-
-    def state(self):
-        for record_name, struct in self.structs.items():
-            if record_name not in self.language.records:
-                continue
-            for field, (node, line) in struct.fields.items():
-                h = held(node)
-                if not h or h[0] != 'dyn':
-                    continue
-                key = self.trait_key(h[1], struct.source, struct.space)
-                implementers = self.trait_impls.get(key, set())
-                if len(implementers) >= 3 and self.nexts_one_of(key, h[1]):
-                    name = self.resolve(h[1], struct.source, struct.space) or h[1]
-                    add(self.language.records[record_name], 'state', name, struct.source.rel, line, implementers)
-                    break
-
-    def nexts_one_of(self, key, word):
-        """One of the types of the trait returns or sets the next one: Box<dyn State> or Box::new(...)."""
-        for impl in self.impls:
-            if impl.trait_key != key:
-                continue
-            for function in impl.functions:
-                return_type = function.child_by_field_name('return_type')
-                if return_type is not None:
-                    h = held(return_type)
-                    if h and h[0] == 'dyn' and h[1].split('.')[-1] == word.split('.')[-1]:
-                        return True
-                if any(one.type == 'call_expression' and one.child_by_field_name('function') is not None
-                       and one.child_by_field_name('function').type == 'scoped_identifier'
-                       and text(one.child_by_field_name('function')).endswith('::new')
-                       and base(one.child_by_field_name('function')).split('.')[0] == 'Box'
-                       for one in walk(function)) and any(
-                        one.type == 'assignment_expression' and is_self_field(one.child_by_field_name('left'))
-                        for one in walk(function)):
-                    return True
         return False
