@@ -376,7 +376,12 @@ class RustSigns:
         for sign in self.patterns:
             for source in self.language.sources:
                 sign.read(self, source)
+        for sign in self.patterns:
             sign.join(self, self.language.records)
+        for sign in self.patterns:
+            settle = getattr(sign, 'settle', None)
+            if settle is not None:
+                settle(self, self.language.records)
         one_name_per_class(list(self.language.records.values()))
 
     # ---- collecting ----
