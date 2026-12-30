@@ -39,12 +39,10 @@ class ChainOfResponsibilitySign
                 }
             }
             foreach ($signs->wrapperForwards($class) as $type => $calls) {
-                if (count(array_unique(array_column($calls, 3))) > 1) {
+                if (!$signs->oneWrapperSide($calls)) {
                     continue; // a node with two sides, not a wrapper
                 }
-                $ways = array_unique(array_column($calls, 1));
-                sort($ways);
-                if ((in_array('pass', $ways, true) ? 'pass' : $ways[0]) !== 'choose') {
+                if ($signs->wrapperWay($calls) !== 'choose') {
                     continue;
                 }
                 $this->single[$name] ??= [$name, $type, $file, $calls[0][0]->getStartLine(), array_unique(array_column($calls, 2))];
@@ -52,44 +50,14 @@ class ChainOfResponsibilitySign
         }
     }
 
-    /** One group for all links that pass the call on the same type; a link alone is a group too. */
     public function join(PhpSigns $signs, array &$records): void
     {
-        $byName = [];
-        foreach ($records as $i => $one) {
-            $byName[$one['name']] = $i;
-        }
-        $groups = [];
-        foreach ($this->single as [$name, $type, $file, $line, $same]) {
-            if (!isset($byName[$name])) {
-                continue;
-            }
+        $resolve = function (array $records, array $byName, string $name, array $same) use ($signs): ?string {
             $above = $signs->above($records, $byName, $name);
-            if ($type !== null && !in_array($type, $above, true)) {
-                continue; // it only uses an object with a method of the same name
-            }
-            // a link passes on at least half of what the type can do; one shared name is a question to a parent in a tree
-            $can = array_filter(array_keys($records[$byName[$type ?? ''] ?? -1]['methods'] ?? []), fn (string $one) => !str_starts_with($one, '__'));
-            if ($same && 2 * count(array_intersect($same, $can)) < count($can)) {
-                continue;
-            }
-            if ($type === null) {
-                // the links share the method: a parent has it, or a parent from a library may have it
-                $shared = array_values(array_filter($above, fn (string $one) => !isset($byName[$one]) || isset($records[$byName[$one]]['methods'][$same[0]])));
-                $type = $shared[0] ?? null;
-                if ($type === null) {
-                    continue;
-                }
-            }
-            $groups[$type][] = [$type, $name, $file, $line];
-        }
-        foreach ($groups as $all) {
-            [$type, $name, $file, $line] = $all[0];
-            $parts = array_column($all, 1);
-            sort($parts);
-            $records[$byName[$name]]['groups'][] = ['kind' => 'chain_of_responsibility', 'name' => strtr($type, '\\', '.'),
-                'file' => $file, 'line' => $line, 'parts' => $parts];
-        }
+            $shared = array_values(array_filter($above, fn (string $one) => !isset($byName[$one]) || isset($records[$byName[$one]]['methods'][$same[0]])));
+            return $shared[0] ?? null;
+        };
+        $signs->joinOneClass($records, $this->single, 'chain_of_responsibility', $resolve);
     }
 }
 

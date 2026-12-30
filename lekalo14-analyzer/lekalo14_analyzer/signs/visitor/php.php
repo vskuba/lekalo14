@@ -35,22 +35,14 @@ class VisitorSign
         foreach ($records as $i => $one) {
             $byName[$one['name']] = $i;
         }
-        $groups = [];
+        $rows = [];
         foreach ($this->single as [$name, $file, $line]) {
             if (!isset($byName[$name])) {
                 continue;
             }
-            $above = $signs->above($records, $byName, $name);
-            $type = $above[0] ?? null;
-            $groups[$type ?? $name][] = [$type ?? $name, $name, $file, $line];
+            $rows[] = [$name, $signs->above($records, $byName, $name)[0] ?? null, $file, $line];
         }
-        foreach ($groups as $all) {
-            [$type, $name, $file, $line] = $all[0];
-            $parts = array_column($all, 1);
-            sort($parts);
-            $records[$byName[$name]]['groups'][] = ['kind' => 'visitor', 'name' => strtr($type, '\\', '.'),
-                'file' => $file, 'line' => $line, 'parts' => $parts];
-        }
+        $signs->joinOneClass($records, $rows, 'visitor');
     }
 }
 

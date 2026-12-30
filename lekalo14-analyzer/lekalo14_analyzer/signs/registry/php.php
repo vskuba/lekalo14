@@ -145,15 +145,13 @@ class RegistrySign
         foreach ($records as $i => $one) {
             $byName[$one['name']] = $i;
         }
+        $single = [];
         foreach ($this->found as $owner => [$file, $line, $proofs, $imports]) {
-            if (!$this->realProof($proofs, $imports, $byName, $records)) {
-                continue;
-            }
-            if (isset($byName[$owner])) {
-                $records[$byName[$owner]]['groups'][] = ['kind' => 'registry', 'name' => strtr($owner, '\\', '.'),
-                    'file' => $file, 'line' => $line, 'parts' => [$owner]];
+            if ($this->realProof($proofs, $imports, $byName, $records)) {
+                $single[] = [$owner, $file, $line];
             }
         }
+        $signs->joinSingleClass($records, $single, 'registry');
     }
 
     /** The field of a write that goes straight into the map, not into a list inside it. */

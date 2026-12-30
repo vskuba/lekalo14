@@ -29,17 +29,7 @@ class SingletonSign
 
     public function join(PhpSigns $signs, array &$records): void
     {
-        $byName = [];
-        foreach ($records as $i => $one) {
-            $byName[$one['name']] = $i;
-        }
-        foreach ($this->single as [$name, $file, $line]) {
-            if (!isset($byName[$name])) {
-                continue;
-            }
-            $records[$byName[$name]]['groups'][] = ['kind' => 'singleton', 'name' => strtr($name, '\\', '.'),
-                'file' => $file, 'line' => $line, 'parts' => [$name]];
-        }
+        $signs->joinSingleClass($records, $this->single, 'singleton');
     }
 }
 

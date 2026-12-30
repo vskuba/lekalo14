@@ -28,30 +28,9 @@ class CompositeSign
         }
     }
 
-    /** One group for all classes that go over the same type. */
     public function join(PhpSigns $signs, array &$records): void
     {
-        $byName = [];
-        foreach ($records as $i => $one) {
-            $byName[$one['name']] = $i;
-        }
-        $groups = [];
-        foreach ($this->single as [$name, $type, $file, $line]) {
-            if (!isset($byName[$name])) {
-                continue;
-            }
-            if (!in_array($type, $signs->above($records, $byName, $name), true)) {
-                continue;
-            }
-            $groups[$type][] = [$type, $name, $file, $line];
-        }
-        foreach ($groups as $all) {
-            [$type, $name, $file, $line] = $all[0];
-            $parts = array_column($all, 1);
-            sort($parts);
-            $records[$byName[$name]]['groups'][] = ['kind' => 'composite', 'name' => strtr($type, '\\', '.'),
-                'file' => $file, 'line' => $line, 'parts' => $parts];
-        }
+        $signs->joinOneClass($records, $this->single, 'composite');
     }
 }
 

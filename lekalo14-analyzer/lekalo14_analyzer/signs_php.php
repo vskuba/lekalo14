@@ -407,6 +407,118 @@ class PhpSigns
         }
     }
 
+    /** The way one wrapper takes: a pass wins, else the first way in sorted order. */
+    public function wrapperWay(array $calls): string
+    {
+        $ways = array_unique(array_column($calls, 1));
+        sort($ways);
+
+        return in_array('pass', $ways, true) ? 'pass' : $ways[0];
+    }
+
+    /** Whether all forwards of a class go through one kept property. */
+    public function oneWrapperSide(array $calls): bool
+    {
+        return count(array_unique(array_column($calls, 3))) === 1;
+    }
+
+    /**
+     * One group for all classes that wrap one type; a class alone is a group too.
+     * Rows are [name, type or null, file, line, methods passed on (optional)]; a null type is named by $resolveType.
+     */
+    public function joinOneClass(array &$records, array $single, string $kind, ?callable $resolveType = null): void
+    {
+        $byName = [];
+        foreach ($records as $i => $one) {
+            $byName[$one['name']] = $i;
+        }
+        $groups = [];
+        foreach ($single as $row) {
+            [$name, $type, $file, $line] = $row;
+            if (!isset($byName[$name])) {
+                continue;
+            }
+            $above = $this->above($records, $byName, $name);
+            if ($type !== null && !in_array($type, $above, true)) {
+                continue; // it only uses an object with a method of the same name
+            }
+            $same = $row[4] ?? [];
+            if ($same) {
+                // a wrapper passes on at least half of what the type can do; one shared name is a question to a parent in a tree
+                $can = array_filter(array_keys($records[$byName[$type ?? ''] ?? -1]['methods'] ?? []), fn (string $one) => !str_starts_with($one, '__'));
+                if (2 * count(array_intersect($same, $can)) < count($can)) {
+                    continue;
+                }
+            }
+            if ($type === null && $resolveType !== null) {
+                $type = $resolveType($records, $byName, $name, $same);
+                if ($type === null) {
+                    continue;
+                }
+            }
+            $groups[$type ?? $name][] = [$type ?? $name, $name, $file, $line];
+        }
+        foreach ($groups as $all) {
+            [$type, $name, $file, $line] = $all[0];
+            $parts = array_column($all, 1);
+            sort($parts);
+            $records[$byName[$name]]['groups'][] = ['kind' => $kind, 'name' => strtr($type, '\\', '.'),
+                'file' => $file, 'line' => $line, 'parts' => $parts];
+        }
+    }
+
+    /** One group per class: rows are [name, file, line]. */
+    public function joinSingleClass(array &$records, array $single, string $kind): void
+    {
+        $byName = [];
+        foreach ($records as $i => $one) {
+            $byName[$one['name']] = $i;
+        }
+        foreach ($single as [$name, $file, $line]) {
+            if (!isset($byName[$name])) {
+                continue;
+            }
+            $records[$byName[$name]]['groups'][] = ['kind' => $kind, 'name' => strtr($name, '\\', '.'),
+                'file' => $file, 'line' => $line, 'parts' => [$name]];
+        }
+    }
+
+    /** Give the class with the loop its group: the classes that implement the type of the parts, at least three. */
+    public function joinLoops(array &$records, array $loops, string $kind): void
+    {
+        $byName = $children = [];
+        foreach ($records as $i => $one) {
+            $byName[$one['name']] = $i;
+            foreach ([...($one['ext'] ?? []), ...($one['impl'] ?? [])] as $parent) {
+                $children[$parent][] = $one['name'];
+            }
+        }
+        foreach ($loops as [$type, $file, $line, $owner]) {
+            $typeKind = $records[$byName[$type] ?? -1]['kind'] ?? null;
+            if (!in_array($typeKind, ['interface', 'abstract'], true)) {
+                continue; // a list of plain objects holds data, not parts
+            }
+            $parts = [];
+            for ($queue = [$type], $seen = []; $queue;) {
+                $name = array_pop($queue);
+                if (isset($seen[$name])) {
+                    continue;
+                }
+                $seen[$name] = true;
+                if ($records[$byName[$name]]['kind'] === 'class' && $name !== $owner) {
+                    $parts[] = $name;
+                }
+                array_push($queue, ...($children[$name] ?? []));
+            }
+            // an owner of the same type is a composite, it does not change the work
+            if (count($parts) >= 3 && !isset($seen[$owner])) {
+                sort($parts);
+                $records[$byName[$owner]]['groups'][] = ['kind' => $kind, 'name' => strtr($type, '\\', '.'),
+                    'file' => $file, 'line' => $line, 'parts' => $parts];
+            }
+        }
+    }
+
     /** Calls a class passes to an object it holds: type => [[call, way, own method, property], ...]. */
     public function wrapperForwards(Node\Stmt\Class_ $class): array
     {

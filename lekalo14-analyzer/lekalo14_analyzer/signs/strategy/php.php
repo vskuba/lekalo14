@@ -67,37 +67,7 @@ class StrategySign
     /** Give the class with the loop its group: the classes that implement the type of the parts, at least three. */
     public function join(PhpSigns $signs, array &$records): void
     {
-        $byName = $children = [];
-        foreach ($records as $i => $one) {
-            $byName[$one['name']] = $i;
-            foreach ([...($one['ext'] ?? []), ...($one['impl'] ?? [])] as $parent) {
-                $children[$parent][] = $one['name'];
-            }
-        }
-        foreach ($this->loops as [$type, $file, $line, $owner]) {
-            $typeKind = $records[$byName[$type] ?? -1]['kind'] ?? null;
-            if (!in_array($typeKind, ['interface', 'abstract'], true)) {
-                continue; // a list of plain objects holds data, not parts
-            }
-            $parts = [];
-            for ($queue = [$type], $seen = []; $queue;) {
-                $name = array_pop($queue);
-                if (isset($seen[$name])) {
-                    continue;
-                }
-                $seen[$name] = true;
-                if ($records[$byName[$name]]['kind'] === 'class' && $name !== $owner) {
-                    $parts[] = $name;
-                }
-                array_push($queue, ...($children[$name] ?? []));
-            }
-            // an owner of the same type is a composite, it does not choose
-            if (count($parts) >= 3 && !isset($seen[$owner])) {
-                sort($parts);
-                $records[$byName[$owner]]['groups'][] = ['kind' => 'strategy', 'name' => strtr($type, '\\', '.'),
-                    'file' => $file, 'line' => $line, 'parts' => $parts];
-            }
-        }
+        $signs->joinLoops($records, $this->loops, 'strategy');
     }
 
     public function settle(PhpSigns $signs, array &$records): void

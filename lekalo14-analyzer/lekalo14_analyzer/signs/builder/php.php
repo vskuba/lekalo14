@@ -111,16 +111,11 @@ class BuilderSign
 
     public function join(PhpSigns $signs, array &$records): void
     {
-        $byName = [];
-        foreach ($records as $i => $one) {
-            $byName[$one['name']] = $i;
-        }
+        $single = [];
         foreach ($this->found as $owner => [$file, $line]) {
-            if (isset($byName[$owner])) {
-                $records[$byName[$owner]]['groups'][] = ['kind' => 'builder', 'name' => strtr($owner, '\\', '.'),
-                    'file' => $file, 'line' => $line, 'parts' => [$owner]];
-            }
+            $single[] = [$owner, $file, $line];
         }
+        $signs->joinSingleClass($records, $single, 'builder');
     }
 
     /** The own fields a method sets or fills. */

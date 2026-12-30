@@ -382,21 +382,16 @@ class LazyLoadSign
 
     public function join(PhpSigns $signs, array &$records): void
     {
-        $byName = [];
-        foreach ($records as $i => $one) {
-            $byName[$one['name']] = $i;
-        }
         $seen = [];
+        $single = [];
         foreach ($this->found as [$name, $file, $method, $field, $line]) {
-            if (!isset($byName[$name]) || isset($seen[$name . '|' . $field])) {
+            if (isset($seen[$name . '|' . $field])) {
                 continue;
             }
             $seen[$name . '|' . $field] = true;
-            $records[$byName[$name]]['groups'][] = [
-                'kind' => 'lazy_load', 'name' => strtr($name, '\\', '.'), 'file' => $file, 'line' => $line,
-                'parts' => [$name],
-            ];
+            $single[] = [$name, $file, $line];
         }
+        $signs->joinSingleClass($records, $single, 'lazy_load');
     }
 }
 
