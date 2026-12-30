@@ -17,7 +17,7 @@ from lekalo14_analyzer.trees import scan_tree
 # Patterns whose found() assertions also pin the file of the group.
 FILE_PATTERNS = {'active_record', 'data_transfer_object', 'domain_model', 'page_controller', 'repository'}
 
-# How seen() projects a group, by pattern: (name: 'full' or 'short', line?, parts: 'sorted', 'plain' or None).
+# How seen_src() projects a group, by pattern: (name: 'full' or 'short', line?, parts: 'sorted', 'plain' or None).
 SEEN_SHAPES = {
     'abstract_factory': ('short', True, 'sorted'),
     'active_record': ('full', False, 'sorted'),
@@ -96,12 +96,12 @@ def found(request):
 
 
 @pytest.fixture
-def seen(request):
-    """seen(at, text, kind=None, name='a.rs'): the groups of one kind, projected as the pattern asserts them."""
+def seen_src(request):
+    """seen_src(at, files, kind=None): the groups of one kind, projected as the pattern asserts them."""
 
-    def run(at, text, kind=None, name='a.rs'):
+    def run(at, files, kind=None):
         at.mkdir(parents=True, exist_ok=True)
-        rows = _scan_tree(request, at, {name: text}, 'rust')
+        rows = _scan_tree(request, at, files, 'rust')
         kind = kind or _here(request).parent.name
         name_kind, with_line, parts_kind = SEEN_SHAPES[_here(request).parent.name]
         out = set()
@@ -122,27 +122,11 @@ def seen(request):
 
 
 @pytest.fixture
-def seen_src(request):
-    """seen_src(at, files, kind=None): seen() over several files of one project."""
+def seen(seen_src):
+    """seen(at, text, kind=None, name='a.rs'): seen_src() of a project of one file."""
 
-    def run(at, files, kind=None):
-        at.mkdir(parents=True, exist_ok=True)
-        rows = _scan_tree(request, at, files, 'rust')
-        kind = kind or _here(request).parent.name
-        name_kind, with_line, parts_kind = SEEN_SHAPES[_here(request).parent.name]
-        out = set()
-        for one in rows:
-            for g in one.get('groups', ()):
-                if g['kind'] != kind:
-                    continue
-                row = [_short(g['name']) if name_kind == 'short' else g['name']]
-                if with_line:
-                    row.append(g['line'])
-                if parts_kind is not None:
-                    parts = [_short(part) for part in g['parts']]
-                    row.append(tuple(sorted(parts) if parts_kind == 'sorted' else parts))
-                out.add(tuple(row))
-        return out
+    def run(at, text, kind=None, name='a.rs'):
+        return seen_src(at, {name: text}, kind)
 
     return run
 

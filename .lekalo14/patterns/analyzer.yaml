@@ -211,6 +211,12 @@ criteria:
     - "lekalo14-analyzer/lekalo14_analyzer/catalog.json"
     - "lekalo14-analyzer/lekalo14_analyzer/patterns.json"
 
+criteria_test:
+  description: Proves the words of the criteria, each stands only in the languages that have it
+  files: "lekalo14-analyzer/lekalo14_analyzer/catalog_test.py"
+  anywhere:
+    contain: ["def test_*"]
+
 needs:
   description: What a language needs from outside
   files:
