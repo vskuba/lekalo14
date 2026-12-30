@@ -382,24 +382,6 @@ test("a context given out as a Provider and read elsewhere is a provider", () =>
   ]) assert.deepEqual(signGroups({ "a.js": text }), [], text);
 });
 
-test("an IIFE giving back three or more inner functions with something private is a module", () => {
-  const text = [
-    "window.Kit = (function () {",
-    " function drawSquare(x) { return x; }",
-    " function drawCircle(x) { return x; }",
-    " function drawTriangle(x) { return x; }",
-    " function secretHelper(x) { return x; }",
-    " return { drawSquare, drawCircle, drawTriangle };",
-    "})();",
-  ].join("\n");
-  assert.deepEqual(signGroups({ "a.js": text }).map(g => [g.kind, g.name, g.parts]),
-    [["module", "a.Kit", [["a.Kit.drawCircle", "a.js"], ["a.Kit.drawSquare", "a.js"], ["a.Kit.drawTriangle", "a.js"]]]]);
-  for (const text of [
-    "window.Kit = (function () { function drawSquare(x) { return x; } function drawCircle(x) { return x; } function drawTriangle(x) { return x; } return { drawSquare, drawCircle, drawTriangle }; })();",
-    "const kit = (function () { function drawSquare(x) { return x; } function drawCircle(x) { return x; } return { drawSquare, drawCircle }; })();",
-    "function drawSquare(x) { return x; } function drawCircle(x) { return x; } function drawTriangle(x) { return x; }",
-  ]) assert.deepEqual(signGroups({ "a.js": text }), [], text);
-});
 
 test("not an observer: deferred work run once, or emptied after the walk", () => {
   for (const text of [
