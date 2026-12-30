@@ -58,91 +58,58 @@ def way_of(steps, call):
     return 'decorator'
 
 
-class OneClassSigns:
-    """Patterns one class shows alone, the twins of readOneClass in signs_php.php."""
-
-    def __init__(self):
-        self.found = []  # (kind, class, type it must be or None, file, line, names of the methods passed on)
-
-    def read(self, node, name, rel, resolver):
-        """The signs of one class; the types come from the annotations of the constructor."""
-        methods = [one for one in node.body if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        given, lists = self.given_objects(methods, resolver)
-        forwards = {}
-        seen = set()
-
-        def add(kind, place, of_type=None, same=()):
-            if kind not in seen:
-                seen.add(kind)
-                self.found.append((kind, name, of_type, rel, place.lineno, set(same)))
-
-        for method in methods:
-            params = [one.arg for one in method.args.args[1:]]
-            if method.name == '__iter__':
-                add('iterator', method)
-            for one in ast.walk(method):
-                if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
-                    held = own_property(one.func.value)
-                    if one.func.attr == method.name and held in given:
-                        forwards.setdefault(given[held], []).append((one, way_of(method.body, one), method.name, held))
-                    source = one.func.value.id if isinstance(one.func.value, ast.Name) else None
-                    if one.func.attr == method.name and source in params and len(params) > 1 and source.startswith('next'):
-                        add('chain_of_responsibility', one, same=[method.name])
-                    if (source in params and one.func.attr.startswith('visit') and one.args
-                            and isinstance(one.args[0], ast.Name) and one.args[0].id == 'self'):
-                        add('visitor', one, same=[method.name])
-                elif isinstance(one, ast.Call) and isinstance(one.func, ast.Name) and one.func.id in params and one.func.id in ('next', 'call_next', 'next_'):
-                    add('chain_of_responsibility', one, same=[method.name])
-                elif isinstance(one, ast.For) and own_property(one.iter) in lists and isinstance(one.target, ast.Name):
-                    if any(isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == method.name
-                           and isinstance(call.func.value, ast.Name) and call.func.value.id == one.target.id for call in ast.walk(one)):
-                        add('composite', one, lists[own_property(one.iter)])
-            if method.name == '__new__':
-                kept = next((one for one in ast.walk(method) if isinstance(one, ast.Assign) and isinstance(one.targets[0], ast.Attribute)
-                             and isinstance(one.targets[0].value, ast.Name) and one.targets[0].value.id in ('cls', node.name)
-                             and isinstance(one.value, ast.Call) and isinstance(one.value.func, ast.Attribute)
-                             and one.value.func.attr == '__new__'), None)
-                if kept:
-                    add('singleton', kept)
-        for of_type, calls in forwards.items():
-            if len({held for _, _, _, held in calls}) > 1:
-                continue  # a node with two sides, not a wrapper
-            ways = sorted({way for _, way, _, _ in calls})
-            add('decorator' if 'decorator' in ways else ways[0], calls[0][0], of_type, [own for _, _, own, _ in calls])
-
-    def given_objects(self, methods, resolver):
-        """What __init__ takes and keeps: {property: class}, and the same for lists of objects."""
-        create = next((one for one in methods if one.name == '__init__'), None)
-        single, many = {}, {}
-        if not create:
-            return single, many
-        types, lists = {}, {}
-        for param in create.args.args + create.args.kwonlyargs:
-            note = param.annotation
-            if isinstance(note, ast.Constant) and isinstance(note.value, str):
-                try:
-                    note = ast.parse(note.value, mode='eval').body
-                except SyntaxError:
-                    continue
-            if isinstance(note, ast.BinOp) and isinstance(note.right, ast.Constant):
-                note = note.left  # Part | None
-            into = types
-            if isinstance(note, ast.Subscript):
-                into = types if getattr(note.value, 'id', '') == 'Optional' else lists
-                note = note.slice.elts[0] if isinstance(note.slice, ast.Tuple) else note.slice
-            name = resolver.resolve_dotted(note) if isinstance(note, (ast.Name, ast.Attribute)) else None
-            if name:
-                into[param.arg] = name
-        for one in ast.walk(create):
-            if isinstance(one, ast.Assign) and own_property(one.targets[0]):
-                source = one.value
-                if isinstance(source, ast.Call) and getattr(source.func, 'id', '') in ('list', 'tuple') and source.args:
-                    source = source.args[0]
-                if isinstance(source, ast.Name):
-                    for known, kept in ((types, single), (lists, many)):
-                        if source.id in known:
-                            kept[own_property(one.targets[0])] = known[source.id]
+def given_objects(methods, resolver):
+    """What __init__ takes and keeps: {property: class}, and the same for lists of objects."""
+    create = next((one for one in methods if one.name == '__init__'), None)
+    single, many = {}, {}
+    if not create:
         return single, many
+    types, lists = {}, {}
+    for param in create.args.args + create.args.kwonlyargs:
+        note = param.annotation
+        if isinstance(note, ast.Constant) and isinstance(note.value, str):
+            try:
+                note = ast.parse(note.value, mode='eval').body
+            except SyntaxError:
+                continue
+        if isinstance(note, ast.BinOp) and isinstance(note.right, ast.Constant):
+            note = note.left  # Part | None
+        into = types
+        if isinstance(note, ast.Subscript):
+            into = types if getattr(note.value, 'id', '') == 'Optional' else lists
+            note = note.slice.elts[0] if isinstance(note.slice, ast.Tuple) else note.slice
+        name = resolver.resolve_dotted(note) if isinstance(note, (ast.Name, ast.Attribute)) else None
+        if name:
+            into[param.arg] = name
+    for one in ast.walk(create):
+        if isinstance(one, ast.Assign) and own_property(one.targets[0]):
+            source = one.value
+            if isinstance(source, ast.Call) and getattr(source.func, 'id', '') in ('list', 'tuple') and source.args:
+                source = source.args[0]
+            if isinstance(source, ast.Name):
+                for known, kept in ((types, single), (lists, many)):
+                    if source.id in known:
+                        kept[own_property(one.targets[0])] = known[source.id]
+    return single, many
+
+
+def forwards_of(methods, given):
+    """{type held: [(call, what the method does with the call, method name, held property)]}: a method calls the held
+    object by its own name. The wrapper signs decide what kind of wrapper that is."""
+    forwards = {}
+    for method in methods:
+        for one in ast.walk(method):
+            if isinstance(one, ast.Call) and isinstance(one.func, ast.Attribute):
+                held = own_property(one.func.value)
+                if one.func.attr == method.name and held in given:
+                    forwards.setdefault(given[held], []).append((one, way_of(method.body, one), method.name, held))
+    return forwards
+
+
+def decided_kind(calls):
+    """The kind of a wrapper from what its methods do with the calls to the held object."""
+    ways = sorted({way for _, way, _, _ in calls})
+    return 'decorator' if 'decorator' in ways else ways[0]
 
 
 def collected(function, own):
@@ -583,7 +550,6 @@ class PythonSigns:
     """
 
     def __init__(self):
-        self.one_class = OneClassSigns()
         self.rules = {}  # (file, last word) -> {function that collects: (line, functions whose answers it collects)}
         self.pipes = []  # (file, line, function, its filters)
         self.methods = {}  # class -> method -> {'called': line, 'creates': the classes it returns}
@@ -614,7 +580,6 @@ class PythonSigns:
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
                 self.read_methods(node, module, resolver)
-                self.one_class.read(node, module + '.' + node.name if module else node.name, rel, resolver)
                 self.read_functions(node.body, module + '.' + node.name if module else node.name, rel, resolver)
         self.read_functions(tree.body, module, rel, resolver)
         self.classes = classes_of(tree, module)
@@ -967,7 +932,6 @@ class PythonSigns:
     def join(self, records):
         """Prove what was read: only now all classes and functions of the project are known."""
         types = Types(records)
-        join_one_class(self.one_class.found, types)
         # a method that returns text or a foreign object creates nothing of this project
         ours = {name: {one: {**facts, 'creates': bool(facts['creates']) and set(facts['creates']) <= set(types.all)} if 'creates' in facts else facts
                        for one, facts in own.items()} for name, own in self.methods.items()}
