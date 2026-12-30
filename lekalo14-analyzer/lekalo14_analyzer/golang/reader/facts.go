@@ -526,15 +526,6 @@ func (sg *Facts) WayOf(steps []ast.Stmt, call *ast.CallExpr, recv, method string
 	return WrapPasses
 }
 
-type signRow struct {
-	Kind       string
-	Iface      *TypeInfo
-	StructType *TypeInfo
-	File       string
-	Line       int
-	Methods    map[string]bool
-}
-
 // WrapRow is one wrapper of a contract: its shape and the way it treats the forwarded call.
 type WrapRow struct {
 	Behavior   WrapBehavior
@@ -643,133 +634,6 @@ func (sg *Facts) ExprText(e ast.Expr) string {
 	return b.String()
 }
 
-func (sg *Facts) BodyCallsOn(body ast.Node, name, method string) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != method {
-			return true
-		}
-		if id, ok := sel.X.(*ast.Ident); ok && id.Name == name {
-			found = true
-			return false
-		}
-		return true
-	})
-	return found
-}
-
-func (sg *Facts) BodyCallsOnIndex(body ast.Node, recv, field, method string) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != method {
-			return true
-		}
-		idx, ok := sel.X.(*ast.IndexExpr)
-		if !ok {
-			return true
-		}
-		fs, ok := idx.X.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		if id, ok := fs.X.(*ast.Ident); ok && id.Name == recv && fs.Sel.Name == field {
-			found = true
-			return false
-		}
-		return true
-	})
-	return found
-}
-
-func (sg *Facts) composites() {
-	type key struct {
-		st    *TypeInfo
-		iface *TypeInfo
-	}
-	per := map[key]*signRow{}
-	for _, t := range sg.Structs {
-		r := sg.S.Records[t.Name]
-		if r == nil {
-			continue
-		}
-		for _, ifaceName := range r.Impl {
-			it := sg.ByName[ifaceName]
-			if it == nil || !IsInterface(it) {
-				continue
-			}
-			sliceFields := map[string]bool{}
-			for _, f := range sg.Fields[t] {
-				if f.Slice && f.Elem == it {
-					sliceFields[f.Name] = true
-				}
-			}
-			if len(sliceFields) == 0 {
-				continue
-			}
-			for _, md := range sg.Methods[t] {
-				if md.Decl.Body == nil || md.Recv == "" {
-					continue
-				}
-				found := false
-				ast.Inspect(md.Decl.Body, func(n ast.Node) bool {
-					rs, ok := n.(*ast.RangeStmt)
-					if !ok {
-						return true
-					}
-					fs, ok := rs.X.(*ast.SelectorExpr)
-					if !ok {
-						return true
-					}
-					id, ok := fs.X.(*ast.Ident)
-					if !ok || id.Name != md.Recv || !sliceFields[fs.Sel.Name] {
-						return true
-					}
-					if rs.Value != nil {
-						if id, ok := rs.Value.(*ast.Ident); ok && sg.BodyCallsOn(rs.Body, id.Name, md.Name) {
-							found = true
-							return false
-						}
-					} else if sg.BodyCallsOnIndex(rs.Body, md.Recv, fs.Sel.Name, md.Name) {
-						found = true
-						return false
-					}
-					return true
-				})
-				if found {
-					k := key{t, it}
-					if _, ok := per[k]; !ok {
-						per[k] = &signRow{Kind: "composite", Iface: it, StructType: t, File: md.From.Rel, Line: md.Line}
-					}
-					break
-				}
-			}
-		}
-	}
-	groups := map[*TypeInfo][]*signRow{}
-	for _, row := range per {
-		groups[row.Iface] = append(groups[row.Iface], row)
-	}
-	for it, rows := range groups {
-		sort.Slice(rows, func(i, j int) bool { return rows[i].StructType.Name < rows[j].StructType.Name })
-		parts := make([]string, 0, len(rows))
-		for _, row := range rows {
-			parts = append(parts, row.StructType.Name)
-		}
-		first := rows[0]
-		AddGroup(first.StructType.Name, "composite", it.Name, first.File, first.Line, parts)
-	}
-}
-
 func (sg *Facts) IsSyncOnceExpr(e ast.Expr, from *Source) bool {
 	e = UnwrapParen(e)
 	for {
@@ -809,134 +673,11 @@ done:
 	return ok && p == "sync"
 }
 
-func (sg *Facts) IsSyncOnceVar(v *VarInfo) bool {
-	if v.Typ != nil {
-		return sg.IsSyncOnceExpr(v.Typ, v.From)
-	}
-	return v.Value != nil && sg.IsSyncOnceExpr(v.Value, v.From)
-}
-
 func (sg *Facts) BodyRecordName(b *BodyRef) string {
 	if b.RecvType != nil {
 		return b.From.Module + "." + b.RecvShort
 	}
 	return b.From.Module
-}
-
-func (sg *Facts) ReturnsVar(b *BodyRef, v *VarInfo) bool {
-	found := false
-	ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
-		if _, ok := n.(*ast.FuncLit); ok {
-			return false
-		}
-		ret, ok := n.(*ast.ReturnStmt)
-		if !ok {
-			return true
-		}
-		for _, res := range ret.Results {
-			ast.Inspect(res, func(x ast.Node) bool {
-				if id, ok := x.(*ast.Ident); ok {
-					if got := sg.LookupVar(b.From, id.Name); got == v {
-						found = true
-						return false
-					}
-				}
-				return true
-			})
-		}
-		return !found
-	})
-	return found
-}
-
-func (sg *Facts) singletons() {
-	type hit struct {
-		v    *VarInfo
-		From *Source
-		Line int
-	}
-	var hits []hit
-	for _, b := range sg.Bodies {
-		if b.Decl.Body == nil {
-			continue
-		}
-		ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Do" || len(call.Args) != 1 {
-				return true
-			}
-			id, ok := sel.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			once := sg.LookupVar(b.From, id.Name)
-			if once == nil || !sg.IsSyncOnceVar(once) {
-				return true
-			}
-			fl, ok := call.Args[0].(*ast.FuncLit)
-			if !ok {
-				return true
-			}
-			ast.Inspect(fl.Body, func(x ast.Node) bool {
-				a, ok := x.(*ast.AssignStmt)
-				if !ok {
-					return true
-				}
-				for _, lhs := range a.Lhs {
-					vid, ok := lhs.(*ast.Ident)
-					if !ok {
-						continue
-					}
-					v := sg.LookupVar(b.From, vid.Name)
-					if v == nil || v == once {
-						continue
-					}
-					hits = append(hits, hit{v: v, From: b.From, Line: sg.S.Line(a.Pos())})
-				}
-				return true
-			})
-			return true
-		})
-	}
-	type made struct {
-		v    *VarInfo
-		From *Source
-		Line int
-	}
-	madeBy := map[*VarInfo]*made{}
-	var order []*VarInfo
-	for _, h := range hits {
-		if _, ok := madeBy[h.v]; !ok {
-			madeBy[h.v] = &made{v: h.v, From: h.From, Line: h.Line}
-			order = append(order, h.v)
-		}
-	}
-	for _, v := range order {
-		var givers []*BodyRef
-		for _, b := range sg.Bodies {
-			if b.Decl.Body == nil || b.From.Dir != v.From.Dir {
-				continue
-			}
-			if sg.ReturnsVar(b, v) {
-				givers = append(givers, b)
-			}
-		}
-		if len(givers) != 1 {
-			continue
-		}
-		h := madeBy[v]
-		if t := sg.TypeInfoOf(v.Typ, v.From); t != nil && !IsInterface(t) && sg.S.Records[t.Name] != nil {
-			AddGroup(t.Name, "singleton", t.Name, h.From.Rel, h.Line, []string{t.Name})
-			continue
-		}
-		giver := givers[0]
-		name := giver.FullName
-		AddGroup(sg.BodyRecordName(giver), "singleton", name, h.From.Rel, h.Line, []string{name})
-	}
 }
 
 func (sg *Facts) FuncResult(fn *FuncInfo) *TypeInfo {
@@ -1943,65 +1684,6 @@ func (sg *Facts) channelPipes() {
 	}
 }
 
-func (sg *Facts) IsStruct(t *TypeInfo) bool {
-	if t == nil {
-		return false
-	}
-	_, ok := t.Spec.Type.(*ast.StructType)
-	return ok
-}
-
-func (sg *Facts) visitors() {
-	found := map[*TypeInfo]bool{}
-	for _, b := range sg.Bodies {
-		if b.Decl.Body == nil || b.RecvType == nil || b.RecvName == "" || !sg.IsStruct(b.RecvType) {
-			continue
-		}
-		params := map[string]bool{}
-		if b.Decl.Type.Params != nil {
-			for _, p := range b.Decl.Type.Params.List {
-				for _, n := range p.Names {
-					params[n.Name] = true
-				}
-			}
-		}
-		if len(params) == 0 {
-			continue
-		}
-		ast.Inspect(b.Decl.Body, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) == 0 {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			name := sel.Sel.Name
-			if !(strings.HasPrefix(name, "Visit") || strings.HasPrefix(name, "visit")) || len(name) < 5 {
-				return true
-			}
-			id, ok := sel.X.(*ast.Ident)
-			if !ok || !params[id.Name] {
-				return true
-			}
-			arg := UnwrapParen(call.Args[0])
-			if un, ok := arg.(*ast.UnaryExpr); ok && un.Op == token.AND {
-				arg = UnwrapParen(un.X)
-			}
-			self, ok := arg.(*ast.Ident)
-			if !ok || self.Name != b.RecvName {
-				return true
-			}
-			if !found[b.RecvType] {
-				found[b.RecvType] = true
-				AddGroup(b.RecvType.Name, "visitor", b.RecvType.Name, b.From.Rel, sg.S.Line(call.Pos()), []string{b.RecvType.Name})
-			}
-			return false
-		})
-	}
-}
-
 func (sg *Facts) states() {
 	for _, it := range sg.Ifaces {
 		var impls []*TypeInfo
@@ -2365,12 +2047,9 @@ func (sg *Facts) stateFunctions() {
 
 // legacy runs the sign methods that still live in this file until they move to their pattern packages.
 func (sg *Facts) legacy() {
-	sg.composites()
-	sg.singletons()
 	sg.iterators()
 	sg.strategies()
 	sg.pipes()
-	sg.visitors()
 	sg.states()
 	sg.stateFunctions()
 }
