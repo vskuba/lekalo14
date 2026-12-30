@@ -313,3 +313,6 @@ class PageControllerSign:
             rows.append((framework, source, line, handler))
         for framework, source, line, handler in rows:
             found.setdefault(framework, []).append((source.rel, line, handler, source))
+
+
+SIGN = PageControllerSign

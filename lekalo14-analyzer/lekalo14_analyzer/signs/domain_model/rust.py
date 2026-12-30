@@ -72,3 +72,6 @@ class DomainModelSign:
             rows.sort(key=lambda one: (one[0], one[1], one[2]))
             rel, line, record, _source = rows[0]
             add(records[record], 'domain_model', NAMES[crate], rel, line, parts)
+
+
+SIGN = DomainModelSign

@@ -238,3 +238,6 @@ class RegistrySign:
             if records[word]['kind'] == 'interface' or signs.works(word):
                 return True
         return False
+
+
+SIGN = RegistrySign

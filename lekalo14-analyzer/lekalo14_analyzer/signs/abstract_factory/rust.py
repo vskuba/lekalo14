@@ -105,3 +105,6 @@ def plain_name(word):
 def tail_sign(word):
     """The last name of a product type: gui.Button -> Button."""
     return (word or '').split('.')[-1]
+
+
+SIGN = AbstractFactorySign

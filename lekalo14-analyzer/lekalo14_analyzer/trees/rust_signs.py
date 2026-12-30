@@ -4,11 +4,11 @@ The reader of the language finds a pattern by the shape of the code, not by name
 whose type holds `Box<dyn Trait>`, or a generic field bounded by the same trait, is a wrapper of its own interface.
 The answer is the same for every language: a record gets `groups`, each {kind, name, file, line, parts}.
 """
-import importlib, os, pkgutil, re
+import re
 
 from .nodes import base, text
 from ..sign_groups import Types, add, one_name_per_class
-from ..signs import rust as rust_folder
+from ..signs import signs_of
 
 BOXES = {'Box', 'Arc', 'Rc'}
 # Traits every type may have: printing, comparing, copying. Passing such a call to a field is no pattern.
@@ -84,22 +84,6 @@ def module_items(node):
         yield one
         if one.type == 'mod_item' and one.child_by_field_name('body') is not None:
             yield from module_items(one.child_by_field_name('body'))
-
-
-def patterns():
-    """The signs of the folder signs/rust: every file brings one pattern, the reader knows no pattern by name."""
-    folder = os.path.dirname(rust_folder.__file__)
-    found = []
-    for one in pkgutil.iter_modules([folder]):
-        if one.name.endswith('_test'):
-            continue
-        module = importlib.import_module(rust_folder.__name__ + '.' + one.name)
-        for value in vars(module).values():
-            if isinstance(value, type) and value.__module__ == module.__name__ \
-                    and callable(getattr(value, 'read', None)) and callable(getattr(value, 'join', None)):
-                found.append(value())
-                break
-    return found
 
 
 def walk(node):
@@ -437,7 +421,7 @@ class RustSigns:
         self.traits = {}  # trait record -> TraitInfo
         self.file_impls = {}  # source -> [ImplInfo] of that file
         self.record_impls = {}  # record -> [ImplInfo] of that type, written in several blocks
-        self.patterns = patterns()
+        self.patterns = signs_of('rust')
         self.resolved = {}  # (word, source, space) -> the project name behind it, remembered
 
     def join(self, records):

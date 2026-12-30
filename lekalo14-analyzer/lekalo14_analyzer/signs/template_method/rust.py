@@ -153,3 +153,6 @@ def read_only(node):
             return True   # one call handed to the object itself: `self.screen_lines()` is a getter of it
         return read_only(receiver) and method_of(node)[0] in READERS
     return False
+
+
+SIGN = TemplateMethodSign

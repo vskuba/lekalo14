@@ -60,3 +60,6 @@ class DataTransferObjectSign:
             rows.sort(key=lambda one: (one[0], one[1], one[2]))
             rel, line, record, _source = rows[0]
             add(records[record], 'data_transfer_object', framework, rel, line, parts)
+
+
+SIGN = DataTransferObjectSign

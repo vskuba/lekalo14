@@ -187,3 +187,4 @@ class NullObjectSign:
         return False
 
 
+SIGN = NullObjectSign

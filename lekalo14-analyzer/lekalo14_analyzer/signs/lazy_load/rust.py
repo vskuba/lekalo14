@@ -250,3 +250,6 @@ class LazyLoadSign:
                 continue
             for field, rel, line in rows:
                 add(records[record], 'lazy_load', record, rel, line, [record])
+
+
+SIGN = LazyLoadSign

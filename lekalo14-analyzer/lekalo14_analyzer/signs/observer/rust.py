@@ -294,3 +294,6 @@ class ObserverSign:
             for full in types:
                 parts |= signs.below(full)
             add(records[record], 'observer', record, rel, line, parts)
+
+
+SIGN = ObserverSign

@@ -160,3 +160,6 @@ class AdapterSign:
             if first[0] not in records:
                 continue
             add(records[first[0]], 'adapter', trait_full, first[1], first[2], sorted(set(one[0] for one in rows)))
+
+
+SIGN = AdapterSign

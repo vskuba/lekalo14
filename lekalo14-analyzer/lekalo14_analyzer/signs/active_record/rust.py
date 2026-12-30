@@ -7,7 +7,7 @@ table, sqlx derives FromRow. The type writes itself by handing the receiver to a
 import re
 
 from ...trees.rust_signs import add, module_items, test_marked, text, uses_crate
-from .domain_model import attrs_of, marks_of
+from ..domain_model.rust import attrs_of, marks_of
 
 MARKS = {
     'diesel': {'Queryable', 'QueryableByName'},
@@ -63,3 +63,6 @@ class ActiveRecordSign:
             rows.sort(key=lambda one: (one[0], one[1], one[2]))
             rel, line, record, _source = rows[0]
             add(records[record], 'active_record', NAMES[crate], rel, line, parts)
+
+
+SIGN = ActiveRecordSign
