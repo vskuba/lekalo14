@@ -168,7 +168,9 @@ def test_folder_in_foreign_repo_without_own_history_stays_no_history(tmp_path):
     folder.mkdir()
     (folder / "project.yaml").write_text("format: 1\n")
     (folder / "patterns.yaml").write_text(BASE)
-    assert ratchet_result(alpha).status == "no-history"
+    # Untracked but listed: compared with HEAD, which has no .lekalo14 yet.
+    assert ratchet_result(alpha).status == "first"
     (repo / ".gitignore").write_text("alpha/\n")
     commit(repo, "ignore alpha")
+    # Ignored and never in history: no earlier rules at all.
     assert ratchet_result(alpha).status == "no-history"

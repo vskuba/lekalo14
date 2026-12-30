@@ -296,7 +296,11 @@ def _rules_detail(config: Config) -> str:
 
 
 def _base_archive(root: Path, ref: str):
-    """One cat-file of the base tree: names, blob hashes, links and .lekalo14 bytes."""
+    """One cat-file of the base tree: names, blob hashes, links and .lekalo14 bytes.
+
+    Only the subtree of this folder is read, and its names are relative
+    to the folder, as they are at the top of a repository.
+    """
     try:
         reader = _CatFile(root)
     except OSError:
@@ -310,7 +314,8 @@ def _base_archive(root: Path, ref: str):
         modes: dict[str, str] = {}
         links: list[str] = []
         configs: dict[str, bytes] = {}
-        _walk_tree(reader, f"{first[0]}^{{tree}}", "", names, tree, modes, links, configs)
+        _walk_tree(reader, f"{first[0]}^{{tree}}", "", names, tree, modes, links, configs,
+                   _show_prefix(root))
         contentless = _base_contentless(reader, tree, modes)
         return first[0], sorted(names), tree, sorted(links), configs, contentless
     except (OSError, ValueError, UnicodeDecodeError):
@@ -319,10 +324,19 @@ def _base_archive(root: Path, ref: str):
         reader.close()
 
 
+def _show_prefix(root: Path) -> str:
+    """The path of this folder below the repository top: '' at the top, 'alpha/' in a subfolder."""
+    return _git_stdout(root, "rev-parse", "--show-prefix")
+
+
 def _walk_tree(reader: _CatFile, tree_sha: str, prefix: str,
                names: list[str], tree: dict[str, str], modes: dict[str, str],
-               links: list[str], configs: dict[str, bytes]) -> None:
-    """Walk one tree object, collecting names, modes, blob hashes and .lekalo14 bytes."""
+               links: list[str], configs: dict[str, bytes], target: str = "") -> None:
+    """Walk one tree object, collecting names, modes, blob hashes and .lekalo14 bytes.
+
+    With a target, only the subtree under it is walked and its names
+    are stripped of the target, so they stand relative to the folder.
+    """
     asked = reader.ask(tree_sha)
     if asked is None or asked[1] != "tree":
         return
@@ -339,8 +353,13 @@ def _walk_tree(reader: _CatFile, tree_sha: str, prefix: str,
             continue
         rel = f"{prefix}{name}"
         if mode == "40000":
-            _walk_tree(reader, sha, rel + "/", names, tree, modes, links, configs)
+            if target and not (rel + "/").startswith(target) and not target.startswith(rel + "/"):
+                continue
+            _walk_tree(reader, sha, rel + "/", names, tree, modes, links, configs, target)
         else:
+            if target and not rel.startswith(target):
+                continue
+            rel = rel[len(target):] if target else rel
             names.append(rel)
             tree[rel] = sha
             modes[rel] = mode
@@ -862,7 +881,7 @@ def unreadable_warning(result: RatchetResult, stopped: bool = False,
 
 def _base_ref(root: Path) -> str | None:
     """The description before this work, in the order of the contract."""
-    if not (root / ".git").exists():
+    if not _inside_work_tree(root) or not _lekalo14_known(root):
         return None
     for candidate in _remote_defaults(root):
         if _commit_exists(root, candidate):
@@ -872,6 +891,18 @@ def _base_ref(root: Path) -> str | None:
             if _commit_exists(root, candidate):
                 return candidate
     return _previous_description(root)
+
+
+def _inside_work_tree(root: Path) -> bool:
+    """Whether git sees this folder inside a work tree, subfolder included."""
+    return _git_stdout(root, "rev-parse", "--is-inside-work-tree") == "true"
+
+
+def _lekalo14_known(root: Path) -> bool:
+    """Whether this folder's .lekalo14 is or was known to git: listed now, or in history."""
+    return bool(_git_stdout(root, "ls-files", "--cached", "--others",
+                            "--exclude-standard", "--", ".lekalo14")
+                or _git_stdout(root, "log", "-n", "1", "--format=%H", "--", ".lekalo14"))
 
 
 def _remote_defaults(root: Path) -> list[str]:
