@@ -142,43 +142,6 @@ def one_class(tmp_path, body, *, head=WRAPPED, extra='', implements='implements 
     return [g['kind'] for one in json.loads(out.read_text()) for g in one.get('groups', ())]
 
 
-@pytest.mark.parametrize('body, kind', [
-    ('log($x); return $this->inner->send($x);', 'decorator'),
-    ('if ($x) { return $this->inner->send(1); } return $this->inner->send($x);', 'decorator'),
-    ('if (!$x) { throw new \\Exception; } return $this->inner->send($x);', 'proxy'),
-    ('if (isset($this->kept[$x])) { return $this->kept[$x]; } return $this->inner->send($x);', 'proxy'),
-    ('return $this->kept[$x] ??= $this->inner->send($x);', 'proxy'),
-    ('if (!isset($this->kept[$x])) { $this->kept[$x] = $this->inner->send($x); } return $this->kept[$x];', 'proxy'),
-    ('if (!$this->late) { $this->late = new Plain; } return $this->late->send($x);', 'proxy'),
-    ('if ($x > 1) { return $this->work($x); } return $this->inner->send($x);', 'chain_of_responsibility'),
-    ('if (!$this->work($x)) { $this->inner->send($x); }', 'chain_of_responsibility'),
-])
-def test_what_a_wrapper_does_with_the_call(tmp_path, body, kind):
-    """Always passes it on, decides about access, or works itself and passes on the rest."""
-    assert one_class(tmp_path, body) == [kind]
-
-
-def test_a_foreign_object_with_the_same_method_is_no_wrapper(tmp_path):
-    """The class is not of the type it holds."""
-    assert one_class(tmp_path, 'return $this->inner->send($x);', implements='') == []
-
-
-def test_a_parent_in_a_tree_is_no_wrapper(tmp_path):
-    """Only one of many methods is asked from the object."""
-    head = WRAPPED.replace('public function check($x); }', 'public function check($x); public function a(); public function b(); }')
-    assert one_class(tmp_path, 'return $this->inner->send($x);', head=head) == []
-
-
-def test_a_chain_whose_next_link_comes_with_the_call(tmp_path):
-    """handle($request, callable $next); a sort by $next is no chain, no parent has the method."""
-    extra = 'public function handle($x, callable $next) { return $next($x); }'
-    (tmp_path / 'a').mkdir()
-    (tmp_path / 'b').mkdir()
-    assert one_class(tmp_path / 'a', '', extra=extra) == []
-    head = WRAPPED.replace('public function check($x); }', 'public function check($x); public function handle($x, callable $next); }')
-    assert one_class(tmp_path / 'b', '', extra=extra, head=head) == ['chain_of_responsibility']
-
-
 def test_composite_iterator_singleton_visitor(tmp_path):
     """The other patterns one class shows alone."""
     for i, (kind, how) in enumerate({

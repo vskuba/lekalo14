@@ -1,17 +1,5 @@
 <?php
-// How design patterns look in the words of PHP, the twin of signs_py.py: read() takes one file, join() sees all classes.
-// A manager gets its parts as a property, "@var iterable<PartInterface>", and goes over them in a loop.
-//   Strategy: every part is asked whether it fits, the one that fits does the work:  if ($part->supports($x)) return $part->do($x);
-//   Pipes and Filters: every part changes the result of the part before it:          $x = $part->change($x);
-//   Factory Method: a parent calls its own method, and its children return a new object from it: return new Product(…);
-// One class is enough for these:
-//   Decorator: a class gets an object of its own interface and calls the same method on it: $this->inner->send($x) inside send().
-//   Proxy: the same, but the class decides about the object: it creates it when first needed, or the call may not reach it.
-//   Chain of Responsibility: the class does the work itself or passes it to the next one; the next one is an object it holds,
-//   or comes with the call: handle($request, $next).
-//   Composite: a class goes over a list of objects of its own interface and calls the same method on each.
-//   Iterator: a class implements Iterator or IteratorAggregate.   Singleton: a closed constructor and one kept object.
-//   Visitor: a class hands itself over: $visitor->visitText($this).
+// How design patterns look in the words of PHP: read() takes one file, join() sees all classes, settle() sees all groups.
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 
@@ -839,13 +827,35 @@ class PhpSigns
         }
     }
 
-    /** Signs one class shows alone; join() then asks whether the class is of the type it wraps. */
-    private function readOneClass(Node\Stmt\Class_ $class, array $lists, string $file): void
+    /** Calls a class passes to an object it holds: type => [[call, way, own method, property], ...]. */
+    public function wrapperForwards(Node\Stmt\Class_ $class): array
     {
-        $name = $class->namespacedName->toString();
         $given = $this->givenObjects($class);
         [$late, $getters] = $this->lateObjects($class);
         $forwards = [];
+        foreach ($class->getMethods() as $method) {
+            $steps = $method->stmts ?? [];
+            $own = $method->name->toString();
+            foreach ($this->finder->findInstanceOf($steps, Node\Expr\MethodCall::class) as $call) {
+                if (!$call->name instanceof Node\Identifier) {
+                    continue;
+                }
+                $property = $this->propertyIn($call->var) ?? $getters[$this->ownCall($call->var)] ?? null;
+                if ($call->name->toString() === $own && isset($late[$property])) {
+                    $forwards[$late[$property]][] = [$call, 'decide', $own, $property];
+                } elseif ($call->name->toString() === $own && isset($given[$property])) {
+                    $forwards[$given[$property]][] = [$call, $this->wayOf($steps, $call), $own, $property];
+                }
+            }
+        }
+
+        return $forwards;
+    }
+
+    /** Signs one class shows alone; join() then proves the type it names. */
+    private function readOneClass(Node\Stmt\Class_ $class, array $lists, string $file): void
+    {
+        $name = $class->namespacedName->toString();
         $add = function (string $kind, Node $place, ?string $type = null, array $same = []) use ($name, $file): void {
             $this->single[$kind.$name] ??= [$kind, $name, $type, $file, $place->getStartLine(), $same];
         };
@@ -861,33 +871,11 @@ class PhpSigns
                 if (!$call->name instanceof Node\Identifier) {
                     continue;
                 }
-                $property = $this->propertyIn($call->var) ?? $getters[$this->ownCall($call->var)] ?? null;
-                if ($call->name->toString() === $own && isset($late[$property])) {
-                    $forwards[$late[$property]][] = [$call, 'proxy', $own, $property];
-                } elseif ($call->name->toString() === $own && isset($given[$property])) {
-                    $forwards[$given[$property]][] = [$call, $this->wayOf($steps, $call), $own, $property];
-                }
-                foreach ($method->params as $param) {
-                    // handle($request, $next): $next->handle($request), or $stack->next()->handle($request, $stack)
-                    $next = $call->var instanceof Node\Expr\MethodCall && $call->var->name instanceof Node\Identifier && $call->var->name->toString() === 'next'
-                        ? $call->var->var : $call->var;
-                    $type = $param->type instanceof Node\NullableType ? $param->type->type : $param->type;
-                    if ($call->name->toString() === $own && $type instanceof Node\Name && count($method->params) > 1 && $this->variable($next) === $this->variable($param->var)) {
-                        if ($next !== $call->var || strtolower($param->var->name) === 'next') {
-                            $add('chain_of_responsibility', $call, null, [$own]);
-                        }
-                    }
-                }
                 $visitor = $this->variable($call->var);
                 $handed = $call->args[0] ?? null;
                 if ($visitor !== null && $handed instanceof Node\Arg && $this->variable($handed->value) === 'this' && preg_match('~^(visit|walk)[A-Z]~', $call->name->toString())
                     && array_filter($method->params, fn ($p) => $this->variable($p->var) === $visitor)) {
                     $add('visitor', $call);
-                }
-            }
-            foreach ($this->finder->findInstanceOf($steps, Node\Expr\FuncCall::class) as $call) {
-                if ($this->variable($call->name) === 'next' && array_filter($method->params, fn ($p) => $this->variable($p->var) === 'next')) {
-                    $add('chain_of_responsibility', $call, null, [$own]); // handle($request, callable $next)
                 }
             }
             foreach ($this->finder->findInstanceOf($steps, Node\Stmt\Foreach_::class) as $loop) {
@@ -898,15 +886,6 @@ class PhpSigns
                     $add('composite', $loop, $lists[$property]);
                 }
             }
-        }
-        foreach ($forwards as $type => $calls) {
-            if (count(array_unique(array_column($calls, 3))) > 1) {
-                continue; // a node with two sides, not a wrapper
-            }
-            // a class with one method that always passes the call on only adds something of its own
-            $ways = array_unique(array_column($calls, 1));
-            sort($ways);
-            $add(in_array('decorator', $ways, true) ? 'decorator' : $ways[0], $calls[0][0], $type, array_unique(array_column($calls, 2)));
         }
         $create = $class->getMethod('__construct');
         foreach ($create && !$create->isPublic() ? $class->getMethods() : [] as $method) {
@@ -921,8 +900,8 @@ class PhpSigns
     }
 
     /**
-     * What a method does with the call to the object it holds. Always passes it on: decorator. Refuses, or gives what it
-     * has kept: proxy. Does the work itself on some way and passes it on otherwise: chain_of_responsibility.
+     * What a method does with the call to the object it holds. Always passes it on: pass. Refuses, or gives what it has
+     * kept: decide. Does the work itself on some way and passes it on otherwise: choose.
      */
     private function wayOf(array $steps, Node $call): string
     {
@@ -932,7 +911,7 @@ class PhpSigns
         foreach ($this->finder->find($steps, fn (Node $n) => $n instanceof Node\Expr\BinaryOp\Coalesce || $n instanceof Node\Expr\AssignOp\Coalesce) as $either) {
             [$kept, $made] = $either instanceof Node\Expr\BinaryOp\Coalesce ? [$either->left, $either->right] : [$either->var, $either->expr];
             if ($this->isKept($kept) && $holds([$made])) {
-                return 'proxy';
+                return 'decide';
             }
         }
         foreach ($steps as $i => $step) {
@@ -945,21 +924,21 @@ class PhpSigns
                     && $step->cond->expr->var instanceof Node\Expr\Variable && $step->cond->expr->var->name === 'this';
                 $alone = count($steps) === 1 && !$step->else && !$tried;
 
-                return $keeps || $alone ? 'proxy' : ($passes($rest) ? 'decorator' : 'chain_of_responsibility');
+                return $keeps || $alone ? 'decide' : ($passes($rest) ? 'pass' : 'choose');
             }
             if ($holds([$step])) {
-                return 'decorator';
+                return 'pass';
             }
             $last = $step instanceof Node\Stmt\If_ && !$passes([$step]) ? end($step->stmts) : null;
             if ($last instanceof Node\Stmt\Throw_ || $last instanceof Node\Stmt\Expression && $last->expr instanceof Node\Expr\Throw_) {
-                return 'proxy';
+                return 'decide';
             }
             if ($last instanceof Node\Stmt\Return_) {
-                return !$last->expr || $last->expr instanceof Node\Expr\ConstFetch || $this->isKept($last->expr) ? 'proxy' : 'chain_of_responsibility';
+                return !$last->expr || $last->expr instanceof Node\Expr\ConstFetch || $this->isKept($last->expr) ? 'decide' : 'choose';
             }
         }
 
-        return 'decorator';
+        return 'pass';
     }
 
     /** $this->kept or $this->kept[$key] */
@@ -1059,13 +1038,6 @@ class PhpSigns
             $can = array_filter(array_keys($records[$byName[$type ?? ''] ?? -1]['methods'] ?? []), fn (string $one) => !str_starts_with($one, '__'));
             if ($same && 2 * count(array_intersect($same, $can)) < count($can)) {
                 continue;
-            }
-            if ($type === null && $kind === 'chain_of_responsibility') {
-                // the links share the method: a parent has it, or a parent from a library may have it
-                $type = array_values(array_filter(array_keys($above), fn (string $one) => !isset($byName[$one]) || isset($records[$byName[$one]]['methods'][$same[0]])))[0] ?? null;
-                if ($type === null) {
-                    continue;
-                }
             }
             if ($type === null && $kind === 'visitor') {
                 $type = array_key_first($above);
