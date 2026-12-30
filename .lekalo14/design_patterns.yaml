@@ -31,6 +31,17 @@ languages:
     - language_part+
     - language_test
 
+signs:
+  description: The signs of one design pattern are one folder, a language in it is one file
+  kind: strategy
+  patterns:
+    - sign_folder
+    - sign_shared*: Strategy
+    - sign+: ConcreteStrategy
+    - sign_test*
+    - sign_js_test*
+    - sign_go_test*
+
 page_making:
   description: The facts of the code go through the steps one after another and come out as the page
   kind: pipes_and_filters

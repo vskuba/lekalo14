@@ -33,6 +33,7 @@ language_part:
   files:
     - "lekalo14-analyzer/lekalo14_analyzer/trees/body.py"
     - "lekalo14-analyzer/lekalo14_analyzer/trees/class_signs.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/marks.py"
     - "lekalo14-analyzer/lekalo14_analyzer/trees/nodes.py"
     - "lekalo14-analyzer/lekalo14_analyzer/trees/rules.py"
   anywhere:
@@ -44,16 +45,6 @@ language_test:
   anywhere:
     contain: ["def test_*"]
 
-rust_signs:
-  description: How design patterns look in the words of Rust
-  files: "lekalo14-analyzer/lekalo14_analyzer/trees/rust_signs.py"
-
-rust_signs_test:
-  description: Proves the Rust signs on small sources
-  files: "lekalo14-analyzer/lekalo14_analyzer/trees/rust_signs_test.py"
-  anywhere:
-    contain: ["def test_*"]
-
 # The languages read by a parser of their own.
 reader:
   description: Reads the code of one language and writes its facts
@@ -61,36 +52,63 @@ reader:
     - "lekalo14-analyzer/lekalo14_analyzer/scan.php"
     - "lekalo14-analyzer/lekalo14_analyzer/scan_py.py"
     - "lekalo14-analyzer/lekalo14_analyzer/js/scan_js.js"
-    - "lekalo14-analyzer/lekalo14_analyzer/golang/scan_go.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/main.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/reader/{name}.go"
+  except: "lekalo14-analyzer/lekalo14_analyzer/golang/reader/*_test.go"
 
-signs:
-  description: How design patterns look in the words of one language
+sign_words:
+  description: What every sign of one language asks the code, it names no pattern
   files:
     - "lekalo14-analyzer/lekalo14_analyzer/signs_{language}.*"
     - "lekalo14-analyzer/lekalo14_analyzer/js/signs_js.js"
-    - "lekalo14-analyzer/lekalo14_analyzer/golang/signs_go.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/js/wrappers.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/signs.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/rust_signs.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/rust_wrappers.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/class_wrappers.py"
 
 sign:
-  description: How one design pattern looks in one language, a file for a pattern
+  description: How one design pattern looks in one language, the folder is the pattern and the file is the language
   files:
-    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/{pattern}.*"
-    - "lekalo14-analyzer/lekalo14_analyzer/golang/sign_{pattern}.go"
-  except:
-    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/__init__.py"
-    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/*_test.py"
-    - "lekalo14-analyzer/lekalo14_analyzer/golang/sign_*_test.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/php.php"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/python.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/js.js"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/go.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/java.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/csharp.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/rust.py"
 
 sign_test:
   description: Proves a sign on small sources, what it finds and what it must not find
-  files: "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/{pattern}_test.py"
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/php_test.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/python_test.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/js_test.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/java_test.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/csharp_test.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/rust_test.py"
   anywhere:
     contain: ["def test_*"]
 
+sign_js_test:
+  description: Proves a sign of JavaScript by its own test runner
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/js_test.js"
+  anywhere:
+    contain: ["test(*"]
+
 sign_go_test:
-  description: Proves a sign of Go on small sources, Go keeps a test beside its source
-  files: "lekalo14-analyzer/lekalo14_analyzer/golang/sign_{pattern}_test.go"
+  description: Proves a sign of Go, Go keeps a test beside its source
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/go_test.go"
   anywhere:
     contain: ["func Test*"]
+
+sign_shared:
+  description: What languages of one design pattern have in common, their signs are written in Python
+  files:
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/_classes.py"
+    - "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/_join.py"
 
 import_paths:
   description: Finds the file of the project an import means, the same for the reader and the signs
@@ -99,11 +117,15 @@ import_paths:
     contain: ["class Paths {", "fileOf(rel, source) {"]
     not_contain: ["*require(\"./signs_js.js\")*", "*require(\"./scan_js.js\")*"]
 
-sign_package:
-  description: The folder of the signs, it names no pattern
-  files:
-    - "lekalo14-analyzer/lekalo14_analyzer/signs/__init__.py"
-    - "lekalo14-analyzer/lekalo14_analyzer/signs/{language}/__init__.py"
+sign_loader:
+  description: Takes the signs of a language from the folders of the patterns, it names no pattern
+  files: "lekalo14-analyzer/lekalo14_analyzer/signs/__init__.py"
+  anywhere:
+    contain: ["def signs_of(language):"]
+
+sign_folder:
+  description: Makes the folder of a design pattern a package
+  files: "lekalo14-analyzer/lekalo14_analyzer/signs/{pattern}/__init__.py"
 
 sign_groups:
   description: Joins the signs into groups, the same for every language
@@ -118,8 +140,9 @@ reader_test:
     - "lekalo14-analyzer/lekalo14_analyzer/scan_{language}_test.py"
     - "lekalo14-analyzer/lekalo14_analyzer/js/scan_js_test.js"
     - "lekalo14-analyzer/lekalo14_analyzer/js/paths_test.js"
-    - "lekalo14-analyzer/lekalo14_analyzer/golang/scan_go_test.go"
-    - "lekalo14-analyzer/lekalo14_analyzer/golang/signs_go_test.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/signs_test.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/golang/reader/scan_test.go"
+    - "lekalo14-analyzer/lekalo14_analyzer/trees/rust_signs_test.py"
 
 # From the facts to the page.
 step:
@@ -196,7 +219,7 @@ needs:
     - "lekalo14-analyzer/lekalo14_analyzer/js/vendor/babel-parser/package.json"
     - "lekalo14-analyzer/lekalo14_analyzer/js/vendor/babel-parser/LICENSE"
     - "lekalo14-analyzer/lekalo14_analyzer/js/vendor/babel-parser/lib/index.js"
-    - "lekalo14-analyzer/lekalo14_analyzer/golang/go.mod"
+    - "lekalo14-analyzer/lekalo14_analyzer/go.mod"
 
 page:
   description: Reads one language and puts its logic on the map
