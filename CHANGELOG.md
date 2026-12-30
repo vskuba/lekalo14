@@ -2,9 +2,10 @@
 
 A change that finds less is named first.
 
-## Unreleased
+## 1.5.6
 
-- A project in a subfolder of a git repository keeps its lock: `check` compares its rules with the earlier tree of that subfolder, as for a project at the top.
+- A project in a subfolder of a git repository has a lock of its rules: `check` compares them with the earlier tree of that
+  subfolder. Before, it said "no earlier rules" there, and a lost rule was not noticed.
 
 ## 1.5.5
 
