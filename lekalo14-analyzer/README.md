@@ -83,6 +83,16 @@ python -m lekalo14_analyzer . --language go
 
 `--language` is one of `py`, `php`, `js`, `go`, `java`, `cs`, `rust`.
 
+## Where the signs are
+
+The signs live in `lekalo14_analyzer/signs/<pattern>/<language>.*`: a folder for each design pattern, and inside it one file for each language that knows the pattern. The files are `python.py`, `php.php`, `js.js`, `go.go`, `java.py`, `csharp.py` and `rust.py`. To see which languages know a pattern, list its folder:
+
+```bash
+ls lekalo14-analyzer/lekalo14_analyzer/signs/singleton
+```
+
+To add a sign, add `signs/<pattern>/<language>.*` (and register it in `golang/signs.go` for Go), then add its test beside it as `<language>_test.*`. Run the tests of that language: `pytest` for Python files, `node --test` for `*_test.js`, `go test ./...` for Go.
+
 ## Design patterns it knows by the code
 
 Twenty-nine design patterns, each language by its own signs:

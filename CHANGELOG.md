@@ -2,6 +2,10 @@
 
 A change that finds less is named first.
 
+## Unreleased
+
+- The signs of design patterns now live in folders by pattern, `signs/<pattern>/<language>.*`, and the Go module is at the analyzer root.
+
 ## 1.5.4
 
 - A class that keeps itself in the database is an Active Record now, no longer a Domain Model or a Repository, so those
