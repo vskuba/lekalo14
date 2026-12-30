@@ -122,3 +122,20 @@ def test_csharp_a_project_of_only_tests_is_read_whole(tmp_path):
         'Shop.Tests/Shop.Tests.csproj': '<Project><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" /></ItemGroup></Project>',
     })
     assert not bad and set(at) == {'ShopTest'}
+
+
+def test_csharp_a_question_mark_chain_does_not_spin(tmp_path):
+    # the ?. chain names its own invocations as the objects: the walk must stop, not circle
+    text = '''class Store { public List<Row> Find(string key) => new(); }
+        class Row { public void Use() { } }
+        class Lookup { private Store _store; public void Run(string key) {
+            _store?.Find(key).FirstOrDefault()?.Use();
+            _store?.Find(key).FirstOrDefault().Use();
+        } }'''
+    at, bad = scanned(tmp_path, 'cs', {'a.cs': text})
+    assert not bad and 'Lookup' in at
+
+
+def test_a_csharp_class_outside_the_namespace_of_its_file(tmp_path):
+    at, bad = scanned(tmp_path, 'cs', {'a.cs': 'namespace N { class A { } }\nclass B { }'})
+    assert not bad and set(at) == {'N.A', 'B'}
