@@ -41,8 +41,17 @@ def is_test_file(path):
     return name == 'conftest.py' or name.startswith('test_') or name.endswith('_test.py')
 
 
+def asked_files():
+    """The files the map asked for, or None when the reader is run by hand and reads whole folders."""
+    listed = os.environ.get('LEKALO14_FILES')
+    if not listed:
+        return None
+    with open(listed, 'rb') as fh:
+        return {os.fsdecode(one) for one in fh.read().split(b'\0')}
+
+
 def source_files(root, dirs):
-    found = []
+    found, asked = [], asked_files()
     for one in dirs:
         base = os.path.join(root, one)
         if os.path.isfile(base):
@@ -54,7 +63,9 @@ def source_files(root, dirs):
             for name in sorted(filenames):
                 if not name.endswith('.py') or is_test_file(name):
                     continue
-                found.append(os.path.join(current, name))
+                path = os.path.join(current, name)
+                if asked is None or os.path.relpath(path, root).replace(os.sep, '/') in asked:
+                    found.append(path)
     return found
 
 

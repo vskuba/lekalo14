@@ -17,6 +17,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from lekalo14.config import config_read
+from lekalo14.files import list_files
+
 PACKAGE_DIR = Path(__file__).resolve().parent
 # -P: a json.py in the folder of the user must not stand in for the one of Python
 PYTHON = (sys.executable, '-P')
@@ -75,19 +78,20 @@ class Reading:
 def page_add(page, root, language=None):
     """Add the analyzer to the map at `page` for the project at `root`; the lines to print.
 
-    Every code language of the git-tracked files gets its own logic, or only the given one. The page
+    Every code language of the files `check` reads gets its own logic, or only the given one. The page
     is built in a folder of its own and written over `page` in one move; when no language could be
     read the plain map stays untouched and the lines say why.
     """
     page = Path(page)
     root = Path(root)
-    files = _tracked_files(root)
+    files = _project_files(root)
     languages = [language] if language else _detect_languages(files)
     if not languages:
         return []
     if languages[0] not in READERS:
         return [f'no reader for {languages[0]}']
     with tempfile.TemporaryDirectory(prefix='lekalo14-analyzer-') as tmp:
+        (Path(tmp) / 'files').write_bytes(b'\0'.join(os.fsencode(one) for one in files))
         with ThreadPoolExecutor(3) as pool:
             readings = list(pool.map(lambda one: _read_language(one, root, files, Path(tmp) / one), languages))
         read = [one for one in readings if one.logic]
@@ -114,7 +118,7 @@ def _read_language(language, root, files, folder):
     folder.mkdir()
     facts, items, logic = (folder / name for name in ('facts.json', 'items.json', 'logic.json'))
     reader = _run(_reader_command(language, root, facts, _folders(files, language) if files else ['.']),
-                  _reader_env(language))
+                  dict(_reader_env(language) or os.environ, LEKALO14_FILES=str(folder.parent / 'files')))
     if reader.returncode:
         return Reading(language, missing=_stopped(language, 'reader', reader))
     reading = Reading(language, _files_read(reader))
@@ -205,11 +209,21 @@ def _reader_ready(language, root):
     return True
 
 
-def _tracked_files(root):
-    """The files of the project, relative to `root`: git-tracked, or all of them when not a git folder."""
-    proc = subprocess.run(['git', '-C', str(root), 'ls-files', '-z'], capture_output=True)
-    if proc.returncode == 0 and proc.stdout:
-        return [one.decode() for one in proc.stdout.split(b'\0') if one]
+def _project_files(root):
+    """The files `check` reads, relative to `root`: what git shows without the `ignore` of project.yaml.
+
+    A folder without git gives all its files, except the ones of `ignore`.
+    """
+    config, _errors = config_read(root)
+    ignored = [gap for entry in config.ignore for gap in entry['files']] if config else []
+    names, _expected, no_git = list_files(root)
+    if no_git:
+        names = _walked_files(root)
+    return [one for one in names if not any(gap.match(one) is not None for gap in ignored)]
+
+
+def _walked_files(root):
+    """All files of a folder without git, except what tools put there."""
     found = []
     for base, dirs, names in os.walk(root):
         dirs[:] = [one for one in dirs if one not in ('.git', '.venv', 'node_modules', '__pycache__', 'build')]

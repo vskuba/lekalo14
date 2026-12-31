@@ -2,6 +2,11 @@
 
 A change that finds less is named first.
 
+## Unreleased
+
+- The analyzer reads the same files as `check`: what git shows, without the paths of `ignore` in `.lekalo14/project.yaml`.
+  Before, it walked whole folders, so copies hidden from git, such as `.claude/worktrees/`, came into the logic and the score.
+
 ## 1.5.6
 
 - A project in a subfolder of a git repository has a lock of its rules: `check` compares them with the earlier tree of that

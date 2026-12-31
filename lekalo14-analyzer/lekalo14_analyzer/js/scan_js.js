@@ -567,15 +567,22 @@ function isNoLogic(rel) {
   return /(^|\/)__tests__\//.test(rel) || /(^|\/)migrations\//.test(rel) || /\.(?:test|spec)\.[^.]+$/.test(rel);
 }
 
+/** The files the map asked for, or null when the reader is run by hand and reads whole folders. */
+function askedFiles() {
+  const listed = process.env.LEKALO14_FILES;
+  return listed ? new Set(fs.readFileSync(listed, "utf8").split("\0")) : null;
+}
+
 function sources(root, dirs) {
-  const out = [];
+  const out = [],
+    asked = askedFiles();
   const visit = rel => {
     const full = path.join(root, rel),
       stat = fs.lstatSync(full);
     if (stat.isDirectory()) {
       if (rel === "." || !SKIP.has(path.basename(rel)))
         for (const one of fs.readdirSync(full).sort()) if (!one.startsWith(".")) visit(path.posix.join(rel, one));
-    } else if (stat.isFile() && SOURCE.test(rel) && !NOT_SOURCE.test(rel) && !isBuilt(full, rel)) out.push(rel);
+    } else if (stat.isFile() && (!asked || asked.has(rel)) && SOURCE.test(rel) && !NOT_SOURCE.test(rel) && !isBuilt(full, rel)) out.push(rel);
   };
   for (const one of dirs) visit(one);
   const own = [...new Set(out)].filter(rel => !isNoLogic(rel));

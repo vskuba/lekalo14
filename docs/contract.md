@@ -33,7 +33,7 @@ touched, then the project's patterns run.
 
 `project.yaml` holds only `format`, `profile`, `timeout` and `ignore`. `timeout` is how
 long one validator child may run, in seconds: 60 by default. `ignore` lists the paths
-the check does not read, each with a reason:
+neither the check nor the analyzer reads, each with a reason. What git hides is not read either way:
 
 ```yaml
 ignore:

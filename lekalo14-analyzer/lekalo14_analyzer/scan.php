@@ -47,13 +47,15 @@ class V extends NodeVisitorAbstract{ public $out=[]; public $file; private $st=[
 }
 require __DIR__.'/signs_php.php'; $signs=new PhpSigns($root);
 $res=[];$bad=[];$files=0;
+// the files the map asked for; null when the reader is run by hand and reads whole folders
+$asked=getenv('LEKALO14_FILES')?array_flip(explode("\0",file_get_contents(getenv('LEKALO14_FILES')))):null;
 // no logic of the project: tests, folders composer.json loads only for development, and the steps that once changed a database
 $own=json_decode((string)@file_get_contents("$root/composer.json"),true)?:[]; $loaded=fn($k)=>array_map(fn($p)=>trim(preg_replace('~^\./~','',$p),'/'),array_merge([],...array_map(fn($p)=>(array)$p,array_values(array_merge($own[$k]['psr-4']??[],$own[$k]['psr-0']??[],['classmap'=>$own[$k]['classmap']??[]])))));
 $dev=array_filter(array_diff($loaded('autoload-dev'),$loaded('autoload')),'strlen');
 $other=fn($p)=>preg_match('~(^|/)[Tt]ests?/~',$p)&&!preg_match('~^src/~',$p)||array_filter($dev,fn($d)=>str_starts_with($p,"$d/"));
 $migrates=fn($v)=>$v->out&&!array_filter($v->out,fn($c)=>!array_intersect($c['ext'],['Doctrine\Migrations\AbstractMigration','Doctrine\DBAL\Migrations\AbstractMigration','Illuminate\Database\Migrations\Migration']));
 foreach(array_slice($argv,3) as $dir){ $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/$dir",FilesystemIterator::SKIP_DOTS));
- foreach($it as $f){ $p=$f->getPathname(); if(!str_ends_with($p,'.php')||preg_match('~/(vendor|var|node_modules)/~',substr($p,strlen($root)))||$other(preg_replace('~^(\./)+~','',substr($p,strlen($root)+1))))continue; $files++;
+ foreach($it as $f){ $p=$f->getPathname(); if(!str_ends_with($p,'.php')||preg_match('~/(vendor|var|node_modules)/~',substr($p,strlen($root)))||$other($rel=preg_replace('~^(\./)+~','',substr($p,strlen($root)+1)))||($asked!==null&&!isset($asked[$rel])))continue; $files++;
   try{$ast=$parser->parse(file_get_contents($p));$t=new NodeTraverser;$t->addVisitor(new NameResolver);$ast=$t->traverse($ast);$v=new V;$v->file=substr($p,strlen($root)+1);$t2=new NodeTraverser;$t2->addVisitor($v);$t2->traverse($ast);if($migrates($v)){$files--;continue;}$signs->read($ast,$v->file);foreach($v->out as $o)$res[]=$o;}catch(Throwable $e){$bad[]=substr($p,strlen($root)+1).': '.$e->getMessage();}
  }}
 $signs->join($res);

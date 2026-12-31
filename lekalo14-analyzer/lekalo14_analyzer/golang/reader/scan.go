@@ -107,8 +107,29 @@ func dotted(rel string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(strings.TrimSuffix(rel, ".go"), ".", "_"), "/", ".")
 }
 
+// askedFiles answers the files the map asked for, or nil when the reader is run by hand and reads whole folders.
+func askedFiles() (map[string]bool, error) {
+	listed := os.Getenv("LEKALO14_FILES")
+	if listed == "" {
+		return nil, nil
+	}
+	text, err := os.ReadFile(listed)
+	if err != nil {
+		return nil, err
+	}
+	asked := map[string]bool{}
+	for _, one := range strings.Split(string(text), "\x00") {
+		asked[one] = true
+	}
+	return asked, nil
+}
+
 func (s *Scanner) Read(dirs []string) (files int, bad []string) {
 	seen := map[string]bool{}
+	asked, err := askedFiles()
+	if err != nil {
+		return 0, []string{err.Error()}
+	}
 	for _, one := range dirs {
 		_ = filepath.WalkDir(filepath.Join(s.Root, one), func(full string, d os.DirEntry, err error) error {
 			if err != nil {
@@ -123,7 +144,7 @@ func (s *Scanner) Read(dirs []string) (files int, bad []string) {
 			}
 			rel, _ := filepath.Rel(s.Root, full)
 			rel = filepath.ToSlash(rel)
-			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || seen[rel] {
+			if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || seen[rel] || asked != nil && !asked[rel] {
 				return nil
 			}
 			seen[rel] = true

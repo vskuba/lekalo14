@@ -1,7 +1,9 @@
 """Tests for page.py: the language, the folders, the add-ons and the finished page."""
 import json
 import re
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -152,3 +154,52 @@ def test_the_go_reader_runs_from_the_package_without_a_workspace(tmp_path):
                        str(root.resolve()), str(facts.resolve()), 'cmd', 'pkg']
     assert page._reader_env('go')['GOWORK'] == 'off'
     assert page._reader_env('py') is None
+
+
+CODE = {
+    'py': ('py', 'import json\n\ndef fetch(url):\n    return json.loads(url) if url else None\n'),
+    'js': ('js', 'export function total(rows) {\n  if (!rows) return 0;\n  return rows.map(r => r.sum).length;\n}\n'),
+    'go': ('go', 'package shop\n\nimport "os"\n\nfunc Fetch(name string) string {\n\tif name == "" {\n\t\treturn ""\n\t}\n\treturn os.Getenv(name)\n}\n'),
+    'java': ('java', 'package shop;\nclass Cart {\n  int total(int a) { if (a > 1) { return a * 2; } return 0; }\n}\n'),
+    'cs': ('cs', 'namespace Shop;\nclass Cart {\n  int Total(int a) { if (a > 1) { return a * 2; } return 0; }\n}\n'),
+    'rust': ('rs', 'pub fn total(a: i32) -> i32 {\n    if a > 1 { return a * 2; }\n    0\n}\n'),
+    'php': ('php', '<?php\nnamespace Shop;\nclass Cart { function total($a) { if ($a > 1) { return $a * 2; } return 0; } }\n'),
+}
+
+
+@pytest.mark.parametrize('language', sorted(CODE))
+def test_the_analyzer_reads_only_the_files_the_check_reads(tmp_path, plain_map, language):
+    """A copy hidden from git and a folder under `ignore` stay out, though their top folders hold project files."""
+    from lekalo14_analyzer.page import _reader_ready
+    root = tmp_path / 'proj'
+    if not _reader_ready(language, root):
+        pytest.skip(f'no reader for {language} here')
+    ending, code = CODE[language]
+    for place in ('app/real', 'app/copies/one/real', 'app/old/real', 'app/new/real'):
+        path = root / f'{place}.{ending}'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(code.replace('Cart', 'Cart' + path.parent.name.title()))  # one class name would be one record
+    (root / '.gitignore').write_text('copies/\n')
+    (root / '.lekalo14').mkdir()
+    (root / '.lekalo14/project.yaml').write_text(
+        'format: 1\nignore:\n  - files: "app/old/**"\n    description: code nobody runs any more\n')
+    (root / '.lekalo14/patterns.yaml').write_text('code:\n  description: all code\n  files: "app/**"\n')
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    subprocess.run(['git', 'init', '-q', str(root)], check=True, env=env)
+    subprocess.run(['git', '-C', str(root), 'add', f'app/real.{ending}'], check=True, env=env)
+    lines = page_add(plain_map, root)
+    assert re.match(r'the analyzer read 2 \S+ files$', lines[0]), lines
+    assert block(plain_map, 'logic-data')['files'] == [f'app/new/real.{ending}', f'app/real.{ending}']
+
+
+def test_ignore_works_in_a_folder_without_git(tmp_path):
+    """The paths of `ignore` stay out there too."""
+    from lekalo14_analyzer.page import _project_files
+    for place in ('app/real.py', 'old/real.py'):
+        (tmp_path / place).parent.mkdir()
+        (tmp_path / place).write_text('')
+    (tmp_path / '.lekalo14').mkdir()
+    (tmp_path / '.lekalo14/project.yaml').write_text(
+        'format: 1\nignore:\n  - files: "old/**"\n    description: code nobody runs any more\n')
+    (tmp_path / '.lekalo14/patterns.yaml').write_text('code:\n  description: all code\n  files: "app/**"\n')
+    assert [one for one in _project_files(tmp_path) if one.endswith('.py')] == ['app/real.py']

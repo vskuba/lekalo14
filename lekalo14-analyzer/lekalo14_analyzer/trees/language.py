@@ -3,6 +3,7 @@ import abc, os, re
 
 import tree_sitter
 
+from ..scan_py import asked_files
 from .body import Body
 from .nodes import given, hole
 
@@ -62,11 +63,14 @@ class Language(abc.ABC):
         return ''
 
     def read(self, dirs):
-        seen = set()
+        seen, asked = set(), asked_files()
         for one in dirs:
             for folder, inner, files in os.walk(os.path.join(self.root, one)):
                 inner[:] = sorted(d for d in inner if not d.startswith('.') and (d.lower() not in SKIP or d in self.folders
                                   or self.include_test_folders and d.lower() == 'test'))
+                if asked is not None:
+                    here = os.path.relpath(folder, self.root).replace(os.sep, '/')
+                    files = [one for one in files if (one if here == '.' else f'{here}/{one}') in asked]
                 self.folder(folder, files)
                 for name in sorted(files):
                     rel = os.path.relpath(os.path.join(folder, name), self.root).replace(os.sep, '/')
