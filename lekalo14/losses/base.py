@@ -66,7 +66,7 @@ class Change:
 def pattern_file(rel: str) -> bool:
     """Whether a path is a pattern file rather than a checked project file."""
     return (rel.startswith(".lekalo14/") and rel.endswith(".yaml")
-            and rel not in {".lekalo14/project.yaml", ".lekalo14/exceptions.yaml",
+            and rel not in {".lekalo14/project.yaml", ".lekalo14/project_local.yaml", ".lekalo14/exceptions.yaml",
                             ".lekalo14/debt.yaml"})
 
 

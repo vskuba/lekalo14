@@ -15,7 +15,7 @@ lekalo14 init
 ```
 
 ```text
-wrote: .lekalo14/design_patterns.yaml, .lekalo14/patterns.yaml, .lekalo14/project.yaml
+wrote: .lekalo14/design_patterns.yaml, .lekalo14/patterns.yaml, .lekalo14/project.yaml, .lekalo14/project_local.yaml
 patterns: 1, files: 1
 debt: 0 old error(s)
 TODO: 1 wait for a person
@@ -29,6 +29,10 @@ and in the installed package: the linter cannot judge an external resource,
 so it uses none. When you work on lekalo14 itself, install it from the
 checkout with `pip install -e .`: then `lekalo14 check` in your own project
 uses your code, not a copy.
+
+`project_local.yaml` is for this machine only and git does not see it; the other
+files belong to the project, commit them. After a clone run `lekalo14 init` once
+more: it adds the local file and changes nothing else.
 
 ## 2. Answer what each pattern describes
 
@@ -338,6 +342,14 @@ Run the command again and the page is written over.
 
 The menu also names the [Design Pattern Analyzer](https://github.com/vskuba/lekalo14#design-pattern-analyzer).
 It is a package of its own, `pip install "lekalo14[analyzer]"`; without it the page says so.
+
+**What is not read.** Press `Ignored` above the tree: the folders left out stand in
+pink, each with its reason, a rule of `ignore`, a line of `.gitignore` or a git
+repository of its own. Press a folder or a file to leave it out, press it again to
+take that back; the arrow opens a folder. The page then shows one command, such as
+`lekalo14 map --html --ignore docs/old/ --read scripts/`. Run it and refresh the page. It changes only `.lekalo14/project_local.yaml`, so there
+is nothing to commit. The check still reads these files; to take a path out of the
+check for everybody, write `ignore` in `project.yaml`, and a person consents to it.
 
 Git does not see the page. It is one file, asks nothing from the network and holds the
 paths of the project, its patterns, its validators' bad samples and single lines of code

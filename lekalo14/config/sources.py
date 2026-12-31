@@ -8,7 +8,7 @@ from pathlib import Path
 from ..design import DESIGN_FILE
 from ..read import Error, YList, YMap, read_yaml
 from ..view import Cache, walk_lekalo14
-from .base import (CONTRACT_FILES, Config, Reading, REMOVED_FILES, _key_line,
+from .base import (CONTRACT_FILES, LOCAL, Config, Reading, REMOVED_FILES, _key_line,
                    _line_of, _link_on_way, _rel, _rel_raw)
 
 
@@ -94,7 +94,7 @@ def _read_pattern_map(path: Path, root: Path, errors: list[Error]) -> YMap | Non
 def _read_sources(root: Path, folder: Path, errors: list[Error],
                   raw: dict[str, object]) -> tuple[list[tuple[str, object, str, int]], set[str], bool]:
     """Read project, exceptions, debt and patterns into raw values and real places."""
-    for name in ("project.yaml", "exceptions.yaml", "debt.yaml"):
+    for name in ("project.yaml", LOCAL, "exceptions.yaml", "debt.yaml"):
         path = folder / name
         if path.is_file() and not path.is_symlink():
             value = _read_pattern_yaml(path, root, errors)

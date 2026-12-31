@@ -17,6 +17,8 @@ Open `.lekalo14/map.html` and choose **Design Pattern Analyzer** in the menu. Th
 
 When the code has changed, press **Assemble**: it copies the command that builds the page again.
 
+It reads what git shows, without the paths of `ignore`. To leave a folder out, open **Overview**, press **Ignored** and then the folder: the list lies in `.lekalo14/project_local.yaml`, for your machine only.
+
 ## How it works
 
 <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/analyzer-dark.svg" width="100%" alt="Design Pattern Analyzer, the same code at three places of the slider. At 0 percent every dot is one small action: a condition, a loop, a call outside. At 35 percent alike actions have joined into methods and tasks. At 70 percent they are whole parts: Payment service, an Adapter, orange, described as a design pattern; Order storage, a Repository, and Discount rules, a Strategy, green, found by the analyzer; Order news, blue, a described pattern; and Reports, grey, without a pattern.">

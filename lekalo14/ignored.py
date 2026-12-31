@@ -1,23 +1,149 @@
-"""What the check and the analyzer do not read, for the chip Ignored of the page.
+"""What the map and the analyzer do not read, for the chip Ignored of the page, and the way to change it.
 
 Every hidden folder or file comes with its reason: a rule of `ignore` in project.yaml, a line of a git ignore
 file, or a git repository of its own.
 """
 from __future__ import annotations
 
+import json
 import os
+import re
+from pathlib import Path
 
-from .files import git_run, list_files
+from .config import config_read
+from .config.base import LOCAL
+from .files import files_file_write, git_run, list_files
+from .read import Error
 
+SETTINGS = f".lekalo14/{LOCAL}"
+START = """# The settings of this machine, git does not see this file.
+# What stands here goes instead of the same field of project.yaml.
+import: project.yaml
+"""
 OWN_REPOSITORY = "a git repository of its own"
 # what Python writes beside every module: a row of it in each folder would hide the others
 NOISE = "__pycache__"
 
 
+def ignored_config(root):
+    """The config as the map reads it: `ignore` of project_local.yaml goes instead of the one of project.yaml.
+
+    Only the map and the analyzer ask for it. The check and the lock keep to project.yaml, which everybody has.
+    """
+    config, errors = config_read(Path(root))
+    if config is not None and config.local_ignore is not None:
+        config.ignore = config.local_ignore
+    return config, errors
+
+
 def ignored_rows(root, config) -> list:
-    """[[path, reason]] of what is not read; a folder ends in `/`."""
+    """[[path, reason, own]] of what is not read; a folder ends in `/`, `own` is 1 when one rule holds just this path."""
     hidden = {**_by_git(root), **_by_rules(list_files(root)[0], config)}
-    return sorted([path, reason] for path, reason in hidden.items())
+    alone = {entry["files"][0].raw for entry in config.ignore if len(entry["files"]) == 1}
+    return sorted([path, reason, int(_rule_of(path) in alone)] for path, reason in hidden.items())
+
+
+def ignored_local_write(root) -> bool:
+    """Write project_local.yaml when there is none and hide it from git with the map; whether it was written."""
+    ignored_map_hide(root)
+    try:
+        files_file_write(root, SETTINGS, START)
+    except FileExistsError:
+        return False
+    return True
+
+
+def ignored_map_hide(root) -> None:
+    """Keep the settings and the map out of git by .lekalo14/.gitignore, its other lines stay."""
+    place = ".lekalo14/.gitignore"
+    path = Path(root) / place
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    lacking = [one for one in ("map.html", LOCAL, ".gitignore") if one not in text.splitlines()]
+    if lacking:
+        files_file_write(root, place, text + "\n" * (text != "" and not text.endswith("\n"))
+                         + "\n".join(lacking) + "\n", replace=True)
+
+
+def ignored_write(root, add, remove) -> list:
+    """Put paths under `ignore` of project_local.yaml and take others out; the errors when it cannot be done.
+
+    The first change takes the rules of project.yaml along, since this list goes instead of them. Only the lines
+    of the named paths change, the rest of the file stays as a person wrote it.
+    """
+    config, errors = config_read(Path(root))
+    if errors or config is None:
+        return errors
+    wild = next((one for one in add if re.search(r'[*{}"\\\n]', one) or one.startswith("/") or ".." in one.split("/")), None)
+    if wild is not None:
+        return [Error(SETTINGS, 1, "ignore", f"a plain path of the project, not {wild!r}", "write this rule by hand")]
+    shared = config.ignore
+    rules = shared if config.local_ignore is None else config.local_ignore
+    held = {entry["files"][0].raw for entry in rules if len(entry["files"]) == 1}
+    for one in remove:
+        if _rule_of(one) not in held:
+            return [Error(SETTINGS, 1, "ignore", f"a rule of its own for {one!r}", "change the file by hand")]
+    ignored_local_write(root)
+    if config.local_ignore is None:
+        _change_lines(root, lambda lines, _rules: _with_rules(lines, [
+            ([gap.raw for gap in entry["files"]], entry["description"]) for entry in shared]))
+    gone = {_rule_of(one) for one in remove}
+    _change_lines(root, lambda lines, rules: _without_rules(lines, rules, gone, bool(shared)))
+    _change_lines(root, lambda lines, _rules: _with_rules(lines, [
+        ([_rule_of(one)], "chosen on the map") for one in dict.fromkeys(add) if _rule_of(one) not in held]))
+    return []
+
+
+def _change_lines(root, change):
+    """Write the settings again with what `change` makes of their lines and rules."""
+    lines = (Path(root) / SETTINGS).read_text(encoding="utf-8").splitlines()
+    rules = config_read(Path(root))[0].local_ignore or []
+    files_file_write(root, SETTINGS, "\n".join(change(list(lines), rules)) + "\n", replace=True)
+
+
+def _without_rules(lines, rules, gone, keep_empty):
+    """The lines without the rules of `gone`; an empty `ignore` stays only when it hides the one of project.yaml."""
+    drop = [entry["line"] for entry in rules if len(entry["files"]) == 1 and entry["files"][0].raw in gone]
+    for line in sorted(drop, reverse=True):
+        del lines[line - 1:_entry_end(lines, line)]
+    if drop and len(drop) == len(rules):
+        at = _ignore_line(lines)
+        lines[at:at + 1] = ["ignore: []"] if keep_empty else []
+    return lines
+
+
+def _rule_of(path):
+    """The rule that holds one path: a folder takes everything inside it."""
+    return path + "**" if path.endswith("/") else path
+
+
+def _entry_end(lines, line):
+    """The number of the last line of the entry that begins at `line`."""
+    indent = len(lines[line - 1]) - len(lines[line - 1].lstrip())
+    end = line
+    while end < len(lines) and lines[end].strip() and len(lines[end]) - len(lines[end].lstrip()) > indent:
+        end += 1
+    return end
+
+
+def _ignore_line(lines):
+    """The number of the line that opens `ignore`, None when there is none."""
+    return next((n for n, line in enumerate(lines) if re.match(r"ignore\s*:", line)), None)
+
+
+def _with_rules(lines, rules):
+    """The lines with new rules, pairs of paths and a description, at the top of `ignore`."""
+    if not rules:
+        return lines
+    at = _ignore_line(lines)
+    if at is None:
+        lines, at = [*lines, "ignore:"], len(lines)
+    elif re.fullmatch(r"ignore\s*:\s*\[\s*\]\s*", lines[at]):
+        lines[at] = "ignore:"
+    entry = re.match(r"(\s*)- ", lines[at + 1]) if at + 1 < len(lines) else None
+    space, text = entry[1] if entry else "  ", lambda one: json.dumps(one, ensure_ascii=False)
+    new = [row for files, why in rules for row in (
+        f"{space}- files: {text(files[0]) if len(files) == 1 else text(files)}", f"{space}  description: {text(why)}")]
+    return lines[:at + 1] + new + lines[at + 1:]
 
 
 def _by_rules(names, config):

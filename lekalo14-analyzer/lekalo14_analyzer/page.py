@@ -7,7 +7,6 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -17,8 +16,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from lekalo14.config import config_read
 from lekalo14.files import list_files
+from lekalo14.ignored import ignored_config
+from lekalo14.page import page_command
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 # -P: a json.py in the folder of the user must not stand in for the one of Python
@@ -98,7 +98,7 @@ def page_add(page, root, language=None):
         if not read:
             return [one.missing for one in readings]
         staging = page.parent / (page.name + '.tmp-analyzer')
-        env = dict(os.environ, COMMAND=_full_command(root), LANGUAGES=json.dumps(
+        env = dict(os.environ, COMMAND=page_command(root), LANGUAGES=json.dumps(
             {one.language: {'files': one.files} if one.logic else {'missing': one.missing} for one in readings}))
         build = _run([*PYTHON, '-m', 'lekalo14_analyzer.steps.build', str(page), str(staging), str(root),
                       os.pathsep.join(str(one.logic) for one in read)], env=env)
@@ -126,30 +126,6 @@ def _read_language(language, root, files, folder):
     if not reading.missing:
         reading.logic = logic
     return reading
-
-
-def _full_command(root):
-    """The command that writes this map again from any folder: into the project, then its own lekalo14.
-
-    A lekalo14 that lives inside the project is named from there, the home folder is `~`.
-    """
-    root = Path(os.path.abspath(root))
-    program = Path(sys.executable).with_name('lekalo14')
-    if program.is_relative_to(root):
-        program = shlex.quote(str(program.relative_to(root)))
-    elif program.exists():
-        program = _shell_path(program)
-    else:
-        program = 'lekalo14'
-    return f'cd {_shell_path(root)} && {program} map --html'
-
-
-def _shell_path(path):
-    """The path for a terminal, `~` for the home folder and quotes only where they are needed."""
-    home = Path.home()
-    if path != home and path.is_relative_to(home):
-        return '~/' + shlex.quote(str(path.relative_to(home)))
-    return shlex.quote(str(path))
 
 
 def _items_and_logic(reading, root, facts, items, logic, adds):
@@ -210,11 +186,11 @@ def _reader_ready(language, root):
 
 
 def _project_files(root):
-    """The files `check` reads, relative to `root`: what git shows without the `ignore` of project.yaml.
+    """The files `check` reads, relative to `root`: what git shows without `ignore`.
 
     A folder without git gives all its files, except the ones of `ignore`.
     """
-    config, _errors = config_read(root)
+    config, _errors = ignored_config(root)
     ignored = [gap for entry in config.ignore for gap in entry['files']] if config else []
     names, _expected, no_git = list_files(root)
     if no_git:

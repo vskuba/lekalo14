@@ -6,7 +6,9 @@ from lekalo14 import losses
 from lekalo14.config import FIELDS, Config
 
 # These words change nothing a file must pass.
-HARMLESS = {"pattern.description", "ignore.description", "project.timeout"}
+HARMLESS = {"pattern.description", "ignore.description", "project.timeout",
+            # the check does not follow the `ignore` of one machine, see test_ignored.py
+            "project_local.import", "project_local.timeout", "project_local.ignore", "local_ignore"}
 # How the reader works, not what the description says.
 READER = {"root", "folder", "timeout", "system_only", "pattern_list", "todo_errors"}
 

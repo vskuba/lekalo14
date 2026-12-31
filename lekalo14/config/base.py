@@ -30,6 +30,7 @@ class Config:
     format: int = 1
     patterns: dict[str, dict] = field(default_factory=dict)
     ignore: list[dict] = field(default_factory=list)
+    local_ignore: list[dict] | None = None  # of project_local.yaml: for the map, never for the check
     exceptions: dict[str, dict[str, tuple]] = field(default_factory=dict)
     debt: dict[str, dict[str, tuple]] = field(default_factory=dict)
     profile: str = "soft"
@@ -45,6 +46,11 @@ FIELDS: dict[str, tuple[Field, ...]] = {
     "project": (
         Field("format", "int", required=True),
         Field("profile", "profile"),
+        Field("timeout", "int"),
+        Field("ignore", "ignore", many=True),
+    ),
+    "project_local": (
+        Field("import", "text", required=True),
         Field("timeout", "int"),
         Field("ignore", "ignore", many=True),
     ),
@@ -92,7 +98,8 @@ REMOVED_FILES = {
                       "remove it: copy the pattern into the project"),
 }
 NEWEST_FORMAT = 1
-CONTRACT_FILES = {"project.yaml", "patterns.yaml", "exceptions.yaml", "debt.yaml",
+LOCAL = "project_local.yaml"  # the settings of one machine, kept out of git
+CONTRACT_FILES = {"project.yaml", LOCAL, "patterns.yaml", "exceptions.yaml", "debt.yaml",
                   Path(DESIGN_FILE).name, "map.html", ".gitignore"}
 BAD_LITERAL = "a literal BAD text, a list of texts or a mapping of paths to texts"
 BAD_EMPTY = "a non-empty BAD text, a list of texts or a mapping of paths to texts"

@@ -75,7 +75,7 @@ def _present(root: Path) -> dict[str, bytes]:
 def _entries(files: dict[str, bytes]) -> dict[tuple[str, str], tuple[str, list[str]]]:
     """Every top entry with its file and its lines; a pattern is the same one in any file."""
     entries: dict[tuple[str, str], tuple[str, list[str]]] = {}
-    known = {".lekalo14/project.yaml", ".lekalo14/exceptions.yaml", ".lekalo14/debt.yaml"}
+    known = {".lekalo14/project.yaml", ".lekalo14/project_local.yaml", ".lekalo14/exceptions.yaml", ".lekalo14/debt.yaml"}
     for rel, data in sorted(files.items()):
         if not rel.endswith(".yaml"):
             continue

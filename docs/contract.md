@@ -15,12 +15,13 @@ validators and helpers; the command writes the debt.
 | File | What it holds |
 |---|---|
 | `.lekalo14/project.yaml` | the format number, the profile, the validator timeout and the ignored paths |
+| `.lekalo14/project_local.yaml` | what one machine changes in `project.yaml`, see 1.2; written by `init` and by the map, git does not see it |
 | `.lekalo14/patterns.yaml` | the patterns, and/or the `import` list; `import` may stand anywhere, examples put it at the top |
 | `.lekalo14/<path>.yaml` | patterns imported by `patterns.yaml` from anywhere inside `.lekalo14/`, or the old split form `patterns/<topic>.yaml` when there is no `patterns.yaml` |
 | `.lekalo14/design_patterns.yaml` | the design patterns: which patterns stand together, see 2.5; may have an `import` list too |
 | `.lekalo14/exceptions.yaml` | allowed errors, each with a reason |
 | `.lekalo14/debt.yaml` | old errors; written only by the command |
-| `.lekalo14/map.html` and `.lekalo14/.gitignore` | the page of `lekalo14 map --html` and the file that keeps both out of git; written only by the command |
+| `.lekalo14/map.html` and `.lekalo14/.gitignore` | the page of `lekalo14 map --html` and the file that keeps them and `project_local.yaml` out of git; written only by the commands |
 | `.lekalo14/validators/<name>.py` or `.lekalo14/validators/<folder>/<name>.py` | one validator: one function, its docstring and its `BAD` text or list of texts; its name is the path from `validators/` without `.py` |
 | `.lekalo14/helpers/<name>.py` or `.lekalo14/helpers/<folder>/<name>.py` | one helper: one function of that name, its docstring and no `BAD`; its name is the path from `helpers/` without `.py` |
 | `lekalo14/.lekalo14/` (inside the package) | the system folder: the same shape as a project folder — `project.yaml`, `patterns.yaml`, `validators/`, `helpers/` — shipped with the package and read by the same code |
@@ -60,7 +61,7 @@ import:
 
 A path is counted from `.lekalo14/`, ends in `.yaml`, uses `/`, and stays inside `.lekalo14/`:
 no absolute path, no `..`, no gap or `*`, no address, no symbolic link on the way. It may
-not name `patterns.yaml`, `project.yaml`, `exceptions.yaml`, `debt.yaml`, or a file in
+not name `patterns.yaml`, `project.yaml`, `project_local.yaml`, `exceptions.yaml`, `debt.yaml`, or a file in
 `validators/` or `helpers/`. Each imported file holds patterns in the same form, may not
 import itself, and holds at least one pattern. A missing file, a file imported twice, or a pattern named `import` is an error with the
 file and line. An imported file is read only when an `import` names it; every other YAML file in
@@ -80,6 +81,26 @@ A `#` after a space starts a comment, and a requirement could vanish in it in si
 and the error shows the line with quotes. After a value in quotes, a closed `[list]` or an item
 of a list a comment may stand: in `- app/*.py  # tools` the value is `app/*.py`. Wherever a list is allowed, one
 value may stand without the list.
+
+### 1.2 The settings of one machine
+
+`project.yaml` lies in git and is the same for everybody. Beside it `project_local.yaml` holds what one machine
+changes in it. `init` writes the file and hides it from git; in a fresh clone run `lekalo14 init` again, it adds
+only this file. lekalo14 looks for it first; when it is not there, `project.yaml` works alone.
+
+```yaml
+import: project.yaml
+ignore:
+  - files: "docs/old/**"
+    description: chosen on the map
+```
+
+`import: project.yaml` is required. `ignore` and `timeout` may follow, and each goes instead of the same field of
+`project.yaml`; a field that is not there keeps its value from `project.yaml`. So `ignore: []` reads everything.
+
+This `ignore` is only for the map and the analyzer. The check and the ratchet follow the `ignore` of
+`project.yaml`: a list the others do not see must not make the check weaker, and so it needs no consent. For the
+same reason `profile` is refused here; `lekalo14 check --profile strict` is stricter for one run.
 
 ## 2. Patterns
 
@@ -664,7 +685,7 @@ any `only`.
 | `lekalo14 init` | reads the project and writes `.lekalo14/` (§ 7.1). In a project that has it: prints proposals for files without a pattern and changes nothing; with `--upgrade` it only says the newest format is in use. It ends `patterns.yaml` with a commented deploy pattern, naming a real project file when one already has `lekalo14 check` in its code, and writes `design_patterns.yaml` with an example in comments |
 | `lekalo14 check [--profile …] [--only …]` | the same errors; exit 1 when there are any hard errors. `--changed`: only changed files. `--time`: print phase and validator times after the statistics. Without `--base`, a loss is a warning and exit 0; `--base <ref>`: compare with this commit in the ratchet, a loss is an error until the consent fits, and honour `LEKALO14_CONSENT`. `--deploy <command>` with `--base`: the command the person copies when the deploy stops; refused without `--base`. `--pay`: removes paid debt from the record |
 | `lekalo14 map [path or design pattern]` | patterns, their files, and marks a pattern that checks only the place; for a path: every pattern that names it and the sum of their demands, each with its pattern; may show unused validators and helpers and which validators use a helper; for the name of a design pattern: the tree of everything inside it with the paths |
-| `lekalo14 map --html [folder]` | writes the map of the whole project as one page, `.lekalo14/map.html`, over the former one; git does not see it. The check does not use the page With the package `lekalo14-analyzer` installed the page also holds the Design Pattern Analyzer; the check never uses that package. |
+| `lekalo14 map --html [folder]` | writes the map of the whole project as one page, `.lekalo14/map.html`, over the former one; git does not see it. `--ignore PATH` leaves a file, or a folder with `/` at its end, out of the map and the analyzer, `--read PATH` takes that back; both change only `.lekalo14/project_local.yaml` (§ 1.2) and may stand several times. The check does not use the page. With the package `lekalo14-analyzer` installed the page also holds the Design Pattern Analyzer; the check never uses that package. |
 
 ### 7.1 What init finds out by itself
 

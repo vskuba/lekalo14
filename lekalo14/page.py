@@ -9,6 +9,8 @@ import ast
 import json
 import os
 import re
+import shlex
+import sys
 from pathlib import Path
 
 from .config import SYSTEM_DIR, bad_literal
@@ -16,7 +18,7 @@ from .design import _by_copy, _copies
 from .kinds import CUSTOM, PURPOSE, kind_title
 from .files import files_file_write
 from .gaps import gaps_bind
-from .ignored import ignored_rows
+from .ignored import ignored_map_hide, ignored_rows
 from .modules import helper_users
 from .report import check_outcome
 from .scanner import CannotTakeApart
@@ -33,10 +35,7 @@ def page_write(root, config, infos) -> Path:
     template = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
     before, after = template.split("__DATA__")
     before = before.replace("__TITLE__", root.name.replace("&", "&amp;").replace("<", "&lt;"))
-    try:
-        files_file_write(root, ".lekalo14/.gitignore", "map.html\n.gitignore\n")
-    except FileExistsError:
-        pass
+    ignored_map_hide(root)
     files_file_write(root, PAGE, before + data.replace("<", "\\u003c") + after, replace=True)
     return root / PAGE
 
@@ -46,6 +45,30 @@ def page_reason(root, reason: str) -> None:
     text = json.dumps(reason, ensure_ascii=False).replace("<", "\\u003c")
     page = (root / PAGE).read_text(encoding="utf-8")
     files_file_write(root, PAGE, page.replace('const REASON = "";', f"const REASON = {text};", 1), replace=True)
+
+
+def page_command(root):
+    """The command that writes this map again from any folder: into the project, then its own lekalo14.
+
+    A lekalo14 that lives inside the project is named from there, the home folder is `~`.
+    """
+    root = Path(os.path.abspath(root))
+    program = Path(sys.executable).with_name("lekalo14")
+    if program.is_relative_to(root):
+        program = shlex.quote(str(program.relative_to(root)))
+    elif program.exists():
+        program = _shell_path(program)
+    else:
+        program = "lekalo14"
+    return f"cd {_shell_path(root)} && {program} map --html"
+
+
+def _shell_path(path):
+    """The path for a terminal, `~` for the home folder and quotes only where they are needed."""
+    home = Path.home()
+    if path != home and path.is_relative_to(home):
+        return "~/" + shlex.quote(str(path.relative_to(home)))
+    return shlex.quote(str(path))
 
 
 def _one_line(text):
@@ -77,6 +100,7 @@ def _page_data(root, config, infos):
         "errors": _errors_data(root, config, infos),
         "files": files,
         "ignored": ignored_rows(root, config),
+        "command": page_command(root),
     }
 
 

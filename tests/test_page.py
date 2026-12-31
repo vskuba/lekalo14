@@ -229,9 +229,9 @@ def test_the_page_names_what_is_not_read_and_why(shop):
     (shop / "vendored/x.py").write_text("x = 1\n")
     data = page(shop)[1]
     assert data["ignored"] == [
-        ["legacy/", "nobody runs it"],
-        ["lib/.venv/", ".venv/ in .gitignore:2"],
-        ["shop/old/note.txt", "notes"],
-        ["vendored/", "a git repository of its own"],
+        ["legacy/", "nobody runs it", 1],
+        ["lib/.venv/", ".venv/ in .gitignore:2", 0],
+        ["shop/old/note.txt", "notes", 0],
+        ["vendored/", "a git repository of its own", 0],
     ]
     assert not [one for one in data["files"] if "legacy" in str(one)]

@@ -96,7 +96,7 @@ def _merge_configs(system: Config, project: Config, root: Path, folder: Path) ->
     """One ordered list: every system pattern first, then every project pattern."""
     config = Config(root=root, folder=folder, format=project.format,
                     profile=project.profile, timeout=project.timeout,
-                    ignore=project.ignore, exceptions=project.exceptions,
+                    ignore=project.ignore, local_ignore=project.local_ignore, exceptions=project.exceptions,
                     debt=project.debt,
                     todo_errors=system.todo_errors + project.todo_errors,
                     code_hashes=project.code_hashes, designs=project.designs)

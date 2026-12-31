@@ -6,9 +6,9 @@ import sys
 from pathlib import Path
 
 from ..colour import say
-from ..config import config_read
 from ..design import design_lines, design_tree
 from ..files import assign, list_files, matching_patterns
+from ..ignored import ignored_config, ignored_write
 from ..ratchet import _count
 from ..view import code_files
 from .base import Command, _out, _refused
@@ -24,14 +24,26 @@ class Map(Command):
         parser.add_argument("path", nargs="?")
         parser.add_argument("--html", action="store_true",
                             help="write the map of the whole project as a page, .lekalo14/map.html")
+        parser.add_argument("--ignore", action="append", default=[], metavar="PATH",
+                            help="with --html: leave out a file, or a folder with / at its end")
+        parser.add_argument("--read", action="append", default=[], metavar="PATH",
+                            help="with --html: read again what --ignore left out")
 
     def run(self, args: argparse.Namespace) -> int:
         """Map the path and return its exit code."""
+        if (args.ignore or args.read) and not args.html:
+            print("lekalo14 map: --ignore and --read go with --html", file=sys.stderr)
+            return 2
         if args.html:
             if args.path and not Path(args.path).is_dir():
                 print("lekalo14 map: --html draws the whole project; give a folder or nothing", file=sys.stderr)
                 return 2
-            return _map_html(Path(args.path or ".").resolve())
+            root = Path(args.path or ".").resolve()
+            if args.ignore or args.read:
+                errors = ignored_write(root, args.ignore, args.read)
+                if errors:
+                    return _refused(errors)
+            return _map_html(root)
         if args.path and Path(args.path).is_dir():
             return _map(Path(args.path).resolve(), None)
         return _map(Path(".").resolve(), args.path)
@@ -57,7 +69,7 @@ def _map_owners(info, config) -> list[str]:
 
 
 def _map(root: Path, path: str | None) -> int:
-    config, errors = config_read(root)
+    config, errors = ignored_config(root)
     if errors or config is None:
         return _refused(errors)
     names, _expected, _error = list_files(root)
@@ -105,7 +117,7 @@ def _map(root: Path, path: str | None) -> int:
 
 def _map_html(root: Path) -> int:
     """Write the page of the whole project and say where it lies."""
-    config, errors = config_read(root)
+    config, errors = ignored_config(root)
     if errors or config is None:
         return _refused(errors)
     names, _expected, git_error = list_files(root)

@@ -10,7 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from lekalo14_analyzer.page import _add_ons, _detect_languages, _folders, _full_command, _stopped, page_add
+from lekalo14.page import page_command
+
+from lekalo14_analyzer.page import _add_ons, _detect_languages, _folders, _stopped, page_add
 
 
 def test_detect_languages_puts_the_most_common_code_language_first():
@@ -56,11 +58,11 @@ def test_the_command_of_the_page_runs_from_any_folder(tmp_path, monkeypatch):
         folder.mkdir(parents=True)
         (folder / 'lekalo14').write_text('')
     monkeypatch.setattr(sys, 'executable', str(inside / 'python'))
-    assert _full_command(tmp_path / 'my shop') == "cd ~/'my shop' && .venv/bin/lekalo14 map --html"
+    assert page_command(tmp_path / 'my shop') == "cd ~/'my shop' && .venv/bin/lekalo14 map --html"
     monkeypatch.setattr(sys, 'executable', str(beside / 'python'))
-    assert _full_command(tmp_path / 'shop') == 'cd ~/shop && ~/tools/bin/lekalo14 map --html'
+    assert page_command(tmp_path / 'shop') == 'cd ~/shop && ~/tools/bin/lekalo14 map --html'
     monkeypatch.setattr(sys, 'executable', '/none/bin/python')
-    assert _full_command(Path('/srv/shop')) == 'cd /srv/shop && lekalo14 map --html'
+    assert page_command(Path('/srv/shop')) == 'cd /srv/shop && lekalo14 map --html'
 
 
 def test_page_add_leaves_the_plain_map_when_the_language_is_unknown(tmp_path, plain_map):

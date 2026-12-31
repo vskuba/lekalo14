@@ -6,6 +6,7 @@ from pathlib import Path
 
 from ..config import Error, config_read
 from ..files import (Cache, WriteRefused, assign, files_file_write, git_run, list_files)
+from ..ignored import ignored_local_write
 from ..report import error_value, lekalo14_report
 from .base import Command, _out, _refused, _resolve
 
@@ -32,6 +33,8 @@ def _init(root: Path, upgrade: bool = False) -> int:
              "init needs a git repository to list the project files")
         return 1
     if (root / ".lekalo14" / "project.yaml").is_file():
+        if ignored_local_write(root):  # a fresh clone: git does not bring this file
+            _out("wrote: .lekalo14/project_local.yaml")
         return _init_existing(root, upgrade)
     from ..propose import propose_files
     files = propose_files(root)
@@ -39,6 +42,8 @@ def _init(root: Path, upgrade: bool = False) -> int:
     if check_errors:
         return _refused(check_errors)
     written = _write_files(root, files)
+    if ignored_local_write(root):
+        written.append(".lekalo14/project_local.yaml")
     config, config_errors = config_read(root)
     if config_errors or config is None:
         return _refused(config_errors)
