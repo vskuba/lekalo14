@@ -157,5 +157,6 @@ def test_the_flags_of_map_go_with_the_page(project, capsys):
     assert main(["map", "--html", str(project), "--ignore", "src/old/"]) == 0
     page = (project / ".lekalo14/map.html").read_text()
     assert '"ignored":[["src/old/","chosen on the map",1]]' in page
+    assert '"ignored_file":"project_local.yaml"' in page
     assert main(["map", "--html", str(project), "--read", "src/old/"]) == 0
     assert '"ignored":[]' in (project / ".lekalo14/map.html").read_text()

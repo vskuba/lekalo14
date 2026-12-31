@@ -100,6 +100,7 @@ def _page_data(root, config, infos):
         "errors": _errors_data(root, config, infos),
         "files": files,
         "ignored": ignored_rows(root, config),
+        "ignored_file": "project.yaml" if config.local_ignore is None else "project_local.yaml",
         "command": page_command(root),
     }
 

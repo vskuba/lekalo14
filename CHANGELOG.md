@@ -8,7 +8,7 @@ A change that finds less is named first.
   Before, it walked whole folders, so copies hidden from git, such as `.claude/worktrees/`, came into the logic and the score.
 - The map shows what is not read: the chip `Ignored` on the page of the project puts every hidden folder into the tree with
   its reason: pink for a rule of `ignore`, grey for a line of a git ignore file or a git repository of its own. `IGNORE +`
-  leaves a folder or a file out, `IGNORE −` reads it again; the page gives the command, `lekalo14 map --html --ignore … --read …`.
+  leaves a folder or a file out, `IGNORE −` reads it again, and a hint names the file of the rule; the page gives the command, `lekalo14 map --html --ignore … --read …`.
 - `.lekalo14/project_local.yaml`, the settings of one machine: `init` writes it and hides it from git, it imports
   `project.yaml` and its `ignore` and `timeout` go instead of the ones there. The map and the analyzer follow its `ignore`;
   the check and the lock keep to `project.yaml`.

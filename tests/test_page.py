@@ -234,4 +234,5 @@ def test_the_page_names_what_is_not_read_and_why(shop):
         ["shop/old/note.txt", "notes", 1],
         ["vendored/", "a git repository of its own", 0],
     ]
+    assert data["ignored_file"] == "project.yaml"
     assert not [one for one in data["files"] if "legacy" in str(one)]
