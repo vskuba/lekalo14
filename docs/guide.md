@@ -343,12 +343,13 @@ Run the command again and the page is written over.
 The menu also names the [Design Pattern Analyzer](https://github.com/vskuba/lekalo14#design-pattern-analyzer).
 It is a package of its own, `pip install "lekalo14[analyzer]"`; without it the page says so.
 
-**What is not read.** Press `Ignored` above the tree: the folders left out stand in
-pink, each with its reason, a rule of `ignore`, a line of `.gitignore` or a git
-repository of its own. `IGNORE +` leaves a folder or a file out, `IGNORE −` reads it
-again. The page then shows one command, such as
-`lekalo14 map --html --ignore docs/old/ --read scripts/`. Run it and refresh the page. It changes only `.lekalo14/project_local.yaml`, so there
-is nothing to commit. The check still reads these files; to take a path out of the
+**What is not read.** Press `Ignored` above the tree: every folder left out stands
+there with its reason. `IGNORE +` leaves a folder or a file out, the pink `IGNORE −`
+reads it again. A grey `IGNORE` without a sign is a line of `.gitignore` or a git
+repository of its own: no setting of lekalo14 changes it. The page then shows one
+command, such as `lekalo14 map --html --ignore docs/old/ --read scripts/`. Run it and
+refresh the page. It changes only `.lekalo14/project_local.yaml`, so there is nothing
+to commit. The check still reads these files; to take a path out of the
 check for everybody, write `ignore` in `project.yaml`, and a person consents to it.
 
 Git does not see the page. It is one file, asks nothing from the network and holds the

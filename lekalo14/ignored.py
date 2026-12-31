@@ -37,10 +37,9 @@ def ignored_config(root):
 
 
 def ignored_rows(root, config) -> list:
-    """[[path, reason, own]] of what is not read; a folder ends in `/`, `own` is 1 when one rule holds just this path."""
-    hidden = {**_by_git(root), **_by_rules(list_files(root)[0], config)}
-    alone = {entry["files"][0].raw for entry in config.ignore if len(entry["files"]) == 1}
-    return sorted([path, reason, int(_rule_of(path) in alone)] for path, reason in hidden.items())
+    """[[path, reason, own]] of what is not read; a folder ends in `/`, `own` is 1 when a rule of `ignore` hides it, 0 when git does."""
+    ruled = _by_rules(list_files(root)[0], config)
+    return sorted([path, reason, int(path in ruled)] for path, reason in {**_by_git(root), **ruled}.items())
 
 
 def ignored_local_write(root) -> bool:
@@ -79,14 +78,18 @@ def ignored_write(root, add, remove) -> list:
     shared = config.ignore
     rules = shared if config.local_ignore is None else config.local_ignore
     held = {entry["files"][0].raw for entry in rules if len(entry["files"]) == 1}
+    names, gone = list_files(Path(root))[0], set()
     for one in remove:
-        if _rule_of(one) not in held:
-            return [Error(SETTINGS, 1, "ignore", f"a rule of its own for {one!r}", "change the file by hand")]
+        inside = [name for name in names if name == one or one.endswith("/") and name.startswith(one)]
+        hiding = {gap.raw for entry in rules for gap in entry["files"]
+                  if gap.raw == _rule_of(one) or any(gap.match(name) is not None for name in inside)}
+        if not hiding:
+            return [Error(SETTINGS, 1, "ignore", f"a rule that hides {one!r}", "name a path that `ignore` hides")]
+        gone |= hiding
     ignored_local_write(root)
     if config.local_ignore is None:
         _change_lines(root, lambda lines, _rules: _with_rules(lines, [
             ([gap.raw for gap in entry["files"]], entry["description"]) for entry in shared]))
-    gone = {_rule_of(one) for one in remove}
     _change_lines(root, lambda lines, rules: _without_rules(lines, rules, gone, bool(shared)))
     _change_lines(root, lambda lines, _rules: _with_rules(lines, [
         ([_rule_of(one)], "chosen on the map") for one in dict.fromkeys(add) if _rule_of(one) not in held]))
@@ -101,14 +104,16 @@ def _change_lines(root, change):
 
 
 def _without_rules(lines, rules, gone, keep_empty):
-    """The lines without the rules of `gone`; an empty `ignore` stays only when it hides the one of project.yaml."""
-    drop = [entry["line"] for entry in rules if len(entry["files"]) == 1 and entry["files"][0].raw in gone]
+    """The lines without the paths of `gone`; an empty `ignore` stays only when it hides the one of project.yaml."""
+    left = {entry["line"]: [gap.raw for gap in entry["files"] if gap.raw not in gone] for entry in rules}
+    drop = [entry["line"] for entry in rules if len(left[entry["line"]]) < len(entry["files"])]
     for line in sorted(drop, reverse=True):
         del lines[line - 1:_entry_end(lines, line)]
     if drop and len(drop) == len(rules):
         at = _ignore_line(lines)
         lines[at:at + 1] = ["ignore: []"] if keep_empty else []
-    return lines
+    return _with_rules(lines, [(left[entry["line"]], entry["description"]) for entry in rules
+                               if entry["line"] in drop and left[entry["line"]]])
 
 
 def _rule_of(path):

@@ -231,7 +231,7 @@ def test_the_page_names_what_is_not_read_and_why(shop):
     assert data["ignored"] == [
         ["legacy/", "nobody runs it", 1],
         ["lib/.venv/", ".venv/ in .gitignore:2", 0],
-        ["shop/old/note.txt", "notes", 0],
+        ["shop/old/note.txt", "notes", 1],
         ["vendored/", "a git repository of its own", 0],
     ]
     assert not [one for one in data["files"] if "legacy" in str(one)]

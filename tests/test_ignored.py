@@ -5,7 +5,7 @@ import pytest
 
 from lekalo14.cli import main
 from lekalo14.config import config_read
-from lekalo14.ignored import ignored_config, ignored_write
+from lekalo14.ignored import ignored_config, ignored_rows, ignored_write
 from lekalo14.report import check_outcome
 
 PATTERNS = """code:
@@ -126,6 +126,21 @@ def test_the_first_change_takes_the_shared_rules_along(project):
     (project / ".lekalo14/project.yaml").write_text(IGNORE)
     assert ignored_write(project, [], ["src/old/"]) == [] and ignored(project) == []
     assert ignored_write(project, ["src/new/"], []) == [] and ignored(project) == ["src/new/**"]
+
+
+def test_minus_works_for_every_row_a_rule_hides(project):
+    """For a folder that took its parent along, for one path of a list and for a wide pattern."""
+    def rows():
+        return [path for path, _why, own in ignored_rows(project, ignored_config(project)[0]) if own]
+    (project / "docs/deep").mkdir(parents=True)
+    (project / "docs/deep/a.md").write_text("x")
+    assert ignored_write(project, ["docs/deep/"], []) == [] and rows() == ["docs/"]
+    assert ignored_write(project, [], ["docs/"]) == [] and rows() == []
+    (project / LOCAL).write_text('import: project.yaml\nignore:\n  - files: ["docs/**", "src/old/**"]\n    description: two\n')
+    assert ignored_write(project, [], ["docs/"]) == [] and rows() == ["src/old/"]
+    assert ignored_config(project)[0].ignore[0]["description"] == "two"
+    (project / LOCAL).write_text('import: project.yaml\nignore:\n  - files: "**/*.md"\n    description: texts\n')
+    assert ignored_write(project, [], ["docs/"]) == [] and rows() == []
 
 
 @pytest.mark.parametrize("add, remove", [(["src/*"], []), (["../x"], []), (["/etc/"], []), (['a"b'], []), ([], ["src/new/"])])
