@@ -345,8 +345,8 @@ It is a package of its own, `pip install "lekalo14[analyzer]"`; without it the p
 
 **What is not read.** Press `Ignored` above the tree: the folders left out stand in
 pink, each with its reason, a rule of `ignore`, a line of `.gitignore` or a git
-repository of its own. Press a folder or a file to leave it out, press it again to
-take that back; the arrow opens a folder. The page then shows one command, such as
+repository of its own. `IGNORE +` leaves a folder or a file out, `IGNORE −` reads it
+again. The page then shows one command, such as
 `lekalo14 map --html --ignore docs/old/ --read scripts/`. Run it and refresh the page. It changes only `.lekalo14/project_local.yaml`, so there
 is nothing to commit. The check still reads these files; to take a path out of the
 check for everybody, write `ignore` in `project.yaml`, and a person consents to it.

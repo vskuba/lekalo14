@@ -17,7 +17,7 @@ Open `.lekalo14/map.html` and choose **Design Pattern Analyzer** in the menu. Th
 
 When the code has changed, press **Assemble**: it copies the command that builds the page again.
 
-It reads what git shows, without the paths of `ignore`. To leave a folder out, open **Overview**, press **Ignored** and then the folder: the list lies in `.lekalo14/project_local.yaml`, for your machine only.
+It reads what git shows, without the paths of `ignore`. To leave a folder out, open **Overview**, press **Ignored** and then `IGNORE +` beside the folder: the list lies in `.lekalo14/project_local.yaml`, for your machine only.
 
 ## How it works
 

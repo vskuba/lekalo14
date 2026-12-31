@@ -182,7 +182,7 @@ The map draws it the same way, a circle inside a circle. This is lekalo14 itself
 
 <img src="https://raw.githubusercontent.com/vskuba/lekalo14/master/docs/img/map-whole-project.png" width="100%" alt="The page of the analyzer with the slider at 100 percent: the whole project lekalo14 is one circle. Inside it stand the design patterns Page making and Drafting, both Pipes and Filters, Validation, a Proxy, Commands, a Command, Lock, a Specification, Scanning, a Strategy, and Languages, a Strategy too, which holds smaller circles of its own; beside them the patterns Reader and Signs.">
 
-`lekalo14 map --html` draws the whole architecture as one page, `.lekalo14/map.html`: the folders and files with the design patterns and patterns that cover them, the errors, the exceptions, and every design pattern with its copies, its tree and its project files. Git does not see the page, and it asks nothing from the network. **Ignored** shows what is not read; press a folder to leave it out on your machine.
+`lekalo14 map --html` draws the whole architecture as one page, `.lekalo14/map.html`: the folders and files with the design patterns and patterns that cover them, the errors, the exceptions, and every design pattern with its copies, its tree and its project files. Git does not see the page, and it asks nothing from the network. **Ignored** shows what is not read; `IGNORE +` leaves a folder out on your machine.
 
 Read more in [docs/design_patterns.md](https://github.com/vskuba/lekalo14/blob/master/docs/design_patterns.md) and in the [list of kinds](https://github.com/vskuba/lekalo14/blob/master/docs/design_pattern_kinds.md).
 
