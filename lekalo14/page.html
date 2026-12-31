@@ -304,7 +304,7 @@ div.row .q{column-gap:26px}div.row .q>span{white-space:nowrap}
 .spot{display:grid;place-items:center;min-height:23px}div.row.heads{position:sticky;top:var(--head);z-index:2;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 14px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.ftree .heads .p{font:inherit;padding-left:16px}div.row.heads .q{line-height:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:start;row-gap:0;grid-template-columns:minmax(0,9fr) minmax(0,11fr) auto}.row .q a{white-space:nowrap}.row .q{line-height:22px;row-gap:0}.row .q .gone .kind{width:13px;height:13px;margin-right:5px}
 @media(max-width:1300px){div.row{grid-template-columns:minmax(0,1fr) auto}div.row .q{grid-row:2;grid-column:1/-1;padding-left:calc(var(--d,0)*18px + 16px)}div.row.heads .q{display:none}}
 .row.dir .p{font-weight:700}
-.brick.ignored,.hid .p{color:var(--k-exceptions)}.hid{background:color-mix(in srgb,var(--k-exceptions) 9%,transparent)}.by-git .p{color:var(--muted)}.hid.dir .p i:empty,.by-git.dir .p i:empty{visibility:hidden}.left-out{opacity:.45}.ign{display:inline-flex;align-items:center;justify-content:space-between;box-sizing:border-box;width:82px;height:21px;padding:0 9px;border:1.5px solid var(--hair);border-radius:4px;background:none;color:var(--muted);font:700 12px/18px var(--sans)}.row .ign b{color:inherit;font-size:16px;font-weight:700}.ign{position:relative}.ign:hover::after,.ign:focus-visible::after{content:attr(data-tip);position:absolute;left:-1.5px;bottom:calc(100% + 6px);z-index:9;padding:5px 10px;border:1px solid var(--hair);border-radius:6px;background:var(--bg);color:var(--ink);font:500 13px/18px var(--sans);white-space:nowrap;pointer-events:none;box-shadow:0 4px 14px rgb(0 0 0/.35)}.ign.git{border-color:transparent;background:color-mix(in srgb,var(--muted) 38%,var(--bg));color:var(--ink)}button.ign{cursor:pointer}button.ign:hover{border-color:var(--k-exceptions);color:var(--k-exceptions)}.ign.part,button.ign.part:hover{border-color:transparent;color:var(--ink);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--muted) 38%,var(--bg)) 0 6px,color-mix(in srgb,var(--k-exceptions) 52%,var(--bg)) 6px 12px) border-box}.ign.on{background:var(--k-exceptions);border-color:var(--k-exceptions);color:var(--bg)}button.ign.on:hover{color:var(--bg);filter:brightness(1.12)}.ignore-bar{margin-bottom:12px;font-size:14px}.ignore-bar .command{margin:0 0 6px}
+.brick.ignored,.hid .p{color:var(--k-exceptions)}.hid{background:color-mix(in srgb,var(--k-exceptions) 9%,transparent)}.by-git .p{color:var(--muted)}.hid.dir .p i:empty,.by-git.dir .p i:empty{visibility:hidden}.left-out{opacity:.45}.unsaved{flex:none;color:var(--k-exceptions);font-size:13px}.unsaved[hidden]{display:none}.ign{display:inline-flex;align-items:center;justify-content:space-between;box-sizing:border-box;width:82px;height:21px;padding:0 9px;border:1.5px solid var(--hair);border-radius:4px;background:none;color:var(--muted);font:700 12px/18px var(--sans)}.row .ign b{color:inherit;font-size:16px;font-weight:700}.ign{position:relative}.ign:hover::after,.ign:focus-visible::after{content:attr(data-tip);position:absolute;left:-1.5px;bottom:calc(100% + 6px);z-index:9;padding:5px 10px;border:1px solid var(--hair);border-radius:6px;background:var(--bg);color:var(--ink);font:500 13px/18px var(--sans);white-space:nowrap;pointer-events:none;box-shadow:0 4px 14px rgb(0 0 0/.35)}.ign.git{border-color:transparent;background:color-mix(in srgb,var(--muted) 38%,var(--bg));color:var(--ink)}button.ign{cursor:pointer}button.ign:hover{border-color:var(--k-exceptions);color:var(--k-exceptions)}.ign.part,button.ign.part:hover{border-color:transparent;color:var(--ink);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--muted) 38%,var(--bg)) 0 6px,color-mix(in srgb,var(--k-exceptions) 52%,var(--bg)) 6px 12px) border-box}.ign.on{background:var(--k-exceptions);border-color:var(--k-exceptions);color:var(--bg)}button.ign.on:hover{color:var(--bg);filter:brightness(1.12)}.ignore-bar{margin-bottom:12px;font-size:14px}.ignore-bar .command{margin:0 0 6px}
 .filter{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
 .filter input,.filter select{padding:8px 11px;border-radius:8px;border:1.5px solid var(--line);background:var(--paper);min-width:0;font:inherit;color:inherit}
 .filter input{flex:1 1 260px;max-width:460px}.filter .reset{display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;height:41px}.filter .reset[hidden]{display:none}.reset .kind{width:16px;height:16px}
@@ -1084,11 +1084,12 @@ function ignoreEditor(bar) {
   return { row(line, path, state, kid) {
     /* plus leaves the row out, minus reads it again; what git hides is grey and no button */
     if (state === "fixed") { line.querySelector(".q").prepend(h("span.ign.git", { "data-tip": "Hidden by git, not by a lekalo14 file" }, "IGNORE")); return line; }
-    const turn = h("button.ign", { type: "button" });
+    const turn = h("button.ign", { type: "button" }), unsaved = h("span.unsaved", {}, "not saved");
     const paint = () => {
       const out = pressed.get(path) ?? state !== "read", within = out ? 0 : inside(path);
       line.classList.toggle("hid", out);
       turn.classList.toggle("on", out);
+      unsaved.hidden = !pressed.has(path); // until the command above the table is run
       turn.classList.toggle("part", within > 0);
       turn.replaceChildren("IGNORE", h("b", {}, out ? "−" : "+"));
       turn.setAttribute("aria-label", `${out ? "Read again" : "Ignore"} ${path}`);
@@ -1097,7 +1098,7 @@ function ignoreEditor(bar) {
     };
     paint();
     paints.set(path, paint);
-    line.querySelector(".q").prepend(turn);
+    line.querySelector(".q").prepend(turn, unsaved);
     turn.addEventListener("click", e => {
       e.stopPropagation();
       if (pressed.has(path)) pressed.delete(path); else pressed.set(path, state === "read");

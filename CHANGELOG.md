@@ -2,6 +2,12 @@
 
 A change that finds less is named first.
 
+## 1.5.9
+
+- The map shows a rule for a folder where git hides every file. The rule was written, but the row still offered plus.
+- What git hides inside an ignored folder has no row of its own.
+- A row pressed on the map says `not saved` until the command above the table is run.
+
 ## 1.5.8
 
 - The map: a folder that is read but holds something left out by `ignore` has a striped `IGNORE +`, so a closed folder shows it too.
