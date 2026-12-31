@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## Unreleased
+## 1.5.8
 
 - The map: a folder that is read but holds something left out by `ignore` has a striped `IGNORE +`, so a closed folder shows it too.
 
