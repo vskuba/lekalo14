@@ -2,7 +2,7 @@
 
 A change that finds less is named first.
 
-## Unreleased
+## 1.5.7
 
 - The analyzer reads the same files as `check`: what git shows, without the paths of `ignore`.
   Before, it walked whole folders, so copies hidden from git, such as `.claude/worktrees/`, came into the logic and the score.
