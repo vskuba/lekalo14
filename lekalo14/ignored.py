@@ -38,8 +38,12 @@ def ignored_config(root):
 
 def ignored_rows(root, config) -> list:
     """[[path, reason, own]] of what is not read; a folder ends in `/`, `own` is 1 when a rule of `ignore` hides it, 0 when git does."""
-    ruled = _by_rules(list_files(root)[0], config)
-    return sorted([path, reason, int(path in ruled)] for path, reason in {**_by_git(root), **ruled}.items())
+    names, by_git = list_files(root)[0], _by_git(root)
+    ruled = _by_rules(names, config)
+    ruled |= _by_rules_empty(root, names, config, {**by_git, **ruled})
+    folders = tuple(path for path in ruled if path.endswith("/"))  # what git hides inside them needs no row of its own
+    by_git = {path: reason for path, reason in by_git.items() if not path.startswith(folders)}
+    return sorted([path, reason, int(path in ruled)] for path, reason in {**by_git, **ruled}.items())
 
 
 def ignored_local_write(root) -> bool:
@@ -171,6 +175,20 @@ def _by_rules(names, config):
             place, up = up, _folder(up)
         hidden.setdefault(place, " ".join(why.split()))
     return hidden
+
+
+def _by_rules_empty(root, names, config, shown):
+    """{folder: description} of the rules for a folder where git shows no file: they hide nothing yet, but they are written."""
+    empty = {}
+    for entry in config.ignore:
+        for gap in entry["files"]:
+            place = gap.raw.removesuffix("**")
+            if place == gap.raw or not place.endswith("/") or not (Path(root) / place).is_dir():
+                continue
+            if any(name.startswith(place) for name in names) or any(place.startswith(one) for one in shown if one.endswith("/")):
+                continue
+            empty.setdefault(place, " ".join(entry["description"].split()))
+    return empty
 
 
 def _folder(path):

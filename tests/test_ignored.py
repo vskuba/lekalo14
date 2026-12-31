@@ -143,6 +143,21 @@ def test_minus_works_for_every_row_a_rule_hides(project):
     assert ignored_write(project, [], ["docs/"]) == [] and rows() == []
 
 
+def test_a_rule_for_a_folder_git_hides_from_within_is_on_the_map(project):
+    """A folder whose every file git hides has nothing to read: its rule is shown all the same, and minus takes it back."""
+    def rows():
+        return [[path, own] for path, _why, own in ignored_rows(project, ignored_config(project)[0])]
+    (project / "cache/local").mkdir(parents=True)
+    (project / "cache/local/.gitignore").write_text("*\n")
+    before = rows()
+    assert ["cache/", 1] not in before and any(path.startswith("cache/") for path, _own in before)
+    assert ignored_write(project, ["cache/"], []) == [] and sorted(rows()) == sorted(
+        [one for one in before if not one[0].startswith("cache/")] + [["cache/", 1]])
+    assert ignored_write(project, [], ["cache/"]) == [] and rows() == before
+    (project / LOCAL).write_text('import: project.yaml\nignore:\n  - files: "gone/**"\n    description: no such folder\n')
+    assert rows() == before
+
+
 @pytest.mark.parametrize("add, remove", [(["src/*"], []), (["../x"], []), (["/etc/"], []), (['a"b'], []), ([], ["src/new/"])])
 def test_a_path_the_list_cannot_hold_changes_nothing(project, add, remove):
     """A pattern, a way out of the project and a path without a rule of its own are named."""
