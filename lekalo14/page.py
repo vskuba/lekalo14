@@ -16,6 +16,7 @@ from .design import _by_copy, _copies
 from .kinds import CUSTOM, PURPOSE, kind_title
 from .files import files_file_write
 from .gaps import gaps_bind
+from .ignored import ignored_rows
 from .modules import helper_users
 from .report import check_outcome
 from .scanner import CannotTakeApart
@@ -75,6 +76,7 @@ def _page_data(root, config, infos):
         "debt": _keyed_data(config.debt),
         "errors": _errors_data(root, config, infos),
         "files": files,
+        "ignored": ignored_rows(root, config),
     }
 
 

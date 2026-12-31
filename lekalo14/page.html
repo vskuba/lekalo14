@@ -304,6 +304,7 @@ div.row .q{column-gap:26px}div.row .q>span{white-space:nowrap}
 .spot{display:grid;place-items:center;min-height:23px}div.row.heads{position:sticky;top:var(--head);z-index:2;align-items:end;background:var(--paper);border-bottom:1.5px solid var(--hair);border-radius:12px 12px 0 0;margin-top:-8px;padding:10px 16px 7px 14px;font-size:13px;line-height:1.2;color:var(--muted)}div.row.heads:hover{background:var(--paper)}.ftree .heads .p{font:inherit;padding-left:16px}div.row.heads .q{line-height:inherit}.heads .cover{text-align:center;align-items:end}.heads .cover span:nth-last-child(-n+2){text-align:right}div.row{align-items:start;row-gap:0;grid-template-columns:minmax(0,9fr) minmax(0,11fr) auto}.row .q a{white-space:nowrap}.row .q{line-height:22px;row-gap:0}.row .q .gone .kind{width:13px;height:13px;margin-right:5px}
 @media(max-width:1300px){div.row{grid-template-columns:minmax(0,1fr) auto}div.row .q{grid-row:2;grid-column:1/-1;padding-left:calc(var(--d,0)*18px + 16px)}div.row.heads .q{display:none}}
 .row.dir .p{font-weight:700}
+.brick.ignored,.hid .p{color:var(--k-exceptions)}.hid{background:color-mix(in srgb,var(--k-exceptions) 9%,transparent)}.hid.dir .p i{visibility:hidden}.num.ignored{background:var(--k-exceptions);padding:0 9px}
 .filter{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
 .filter input,.filter select{padding:8px 11px;border-radius:8px;border:1.5px solid var(--line);background:var(--paper);min-width:0;font:inherit;color:inherit}
 .filter input{flex:1 1 260px;max-width:460px}.filter .reset{display:inline-flex;align-items:center;gap:8px;box-sizing:border-box;height:41px}.filter .reset[hidden]{display:none}.reset .kind{width:16px;height:16px}
@@ -415,6 +416,7 @@ const KIND = {
   errors: [["M10 1.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17zM6.700 5.300L10 8.600l3.300-3.300 1.400 1.400L11.400 10l3.300 3.300-1.400 1.400L10 11.400l-3.300 3.300-1.400-1.400L8.600 10 5.300 6.700z", 1]],
   cut: [["M5 3.500l10 11M15 3.500l-10 11", 0], ["M4.500 13.200a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600zM15.500 13.200a2.300 2.300 0 1 0 0 4.600 2.300 2.300 0 0 0 0-4.600z", 1]],
   exceptions: [["M10 1.500a5.500 5.500 0 0 0-1 10.900V18.500h2v-6.100a5.500 5.500 0 0 0-1-10.900z", 1]],
+  ignored: [["M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4.500 4.500l11 11", 0]],
   pattern: [["M4 2l3 0q3 2.600 6 0l3 0q-.2 4 2 5.500V18H2V7.500Q4.200 6 4 2z", 1]],
   design: [["M8.500 1l2.300 0q2.200 2 4.400 0l2.300 0q-.2 3 1.500 4.200V13H7V5.200Q8.700 4 8.500 1z", .45], ["M2.500 6l2.300 0q2.200 2 4.400 0l2.300 0q-.2 3 1.500 4.200V19H1V10.200Q2.700 9 2.500 6z", 1]],
   system: [["M8.300 1h3.400l.5 2.500 1.700.7 2.100-1.400 2.400 2.400-1.400 2.100.7 1.700 2.300.5v3.200l-2.300.6-.7 1.700 1.400 2.100-2.400 2.400-2.100-1.400-1.700.7-.5 2.200H8.300l-.5-2.200-1.700-.7L4 19.500 1.600 17.100 3 15l-.7-1.700L0 12.700V9.500L2.300 9 3 7.300 1.600 5.200 4 2.800l2.100 1.400 1.700-.7zM10 7.700a3.300 3.300 0 1 0 0 6.600 3.300 3.300 0 0 0 0-6.600z", 1]],
@@ -1031,50 +1033,69 @@ const NAMED = ["design", "pattern", "draft", "system"];
 const HEADS = { design: "Design", pattern: "Pattern", draft: "Draft", system: "System", none: "Not covered", errors: "Error", excused: "Exception", cut: "Let go" };
 const heads = () => h("div.row.heads", {}, h("span.p", {}, "Folder"), h("span.q", {}, "Design Patterns and Patterns"), h("span.cover", {}, KINDS.map(k => h("span", { title: COVER[k][0] }, HEADS[k])), h("span", { title: "How many of the files are covered" }, "Covered"), h("span", {}, "Files")));
 /* a folder tree of files; folders with one child are joined */
-function fileTree(files, open) {
+function fileTree(files, open, hidden = []) {
   const root = folder(""), count = n => { n.n = n.own.filter(f => !f.ghost).length; n.c = {}; n.in = new Map(); const lies = (name, copies) => { if (!n.in.has(name)) n.in.set(name, new Set()); copies.forEach(i => n.in.get(name).add(i)); }; n.own.forEach(f => { designsOf(f).forEach(x => lies(x, [])); (COPIES_OF.get(f.path) || []).forEach(([x, i]) => lies(x, [i])); }); n.own.forEach(f => tally(n.c, f)); n.dirs.forEach(m => { count(m); n.n += m.n; m.in.forEach((copies, x) => lies(x, copies)); Object.entries(m.c).forEach(([k, v]) => { n.c[k] = (n.c[k] || 0) + v; }); }); };
-  files.forEach(f => dig(root, dirsOf(f.path)).own.push(f)); count(root);
+  files.forEach(f => dig(root, dirsOf(f.path)).own.push(f));
+  /* a hidden folder or file stands in the folder it lies in, and the way to it is open */
+  hidden.forEach(([path, why]) => { const parts = path.replace(/\/$/, "").split("/"), name = parts.pop() + (path.endsWith("/") ? "/" : "");
+    parts.forEach((_, i) => dig(root, parts.slice(0, i + 1)).way = true); (dig(root, parts).hid ??= []).push([name, why]); });
+  const hiddenRow = ([name, why], d) => h("div.row.hid" + (name.endsWith("/") ? ".dir" : ""), { style: `--d:${d}` }, h("span.p", {}, h("i"), name), h("span.q", {}, h("span.num.ignored", {}, "IGNORE"), h("span", {}, why)), h("span.cover"));
+  count(root);
   const box = h("div.ftree", { style: `--kinds:${KINDS.length}` }), all = files.length <= (open ? 400 : 40);
   const designs = designOrder().map(d => d.name);
   /* a folder names its design patterns and how many copies of each lie in it, a file its own patterns */
   const parts = held => designs.filter(x => held.has(x)).map(x => h("span", { title: held.get(x).size > 1 ? `${many(held.get(x).size, "copy", "copies")} of ${x} in this folder` : "" }, named(x), held.get(x).size > 1 && h("b", {}, " ", num(held.get(x).size))));
   const rows = (node, d) => {
     const out = [];
-    [...node.dirs].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([name, n]) => {
-      while (!n.own.length && n.dirs.size === 1) { const [[k, m]] = n.dirs; name += "/" + k; n = m; }
+    const hid = node.hid || [];
+    [...node.dirs, ...hid.filter(([name]) => name.endsWith("/"))].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([name, n]) => {
+      if (typeof n === "string") return out.push(hiddenRow([name, n], d));
+      while (!n.own.length && !n.hid && n.dirs.size === 1) { const [[k, m]] = n.dirs; name += "/" + k; n = m; }
       const kid = h("div", { hidden: true }), mark = h("i", {}, "›"), turn = h("button.p", { type: "button", "aria-expanded": "false" }, mark, name + "/");
-      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, parts(n.in)), h("span.cover", {}, bricks(n.c, n.at), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
+      const btn = h("div.row.dir", { style: `--d:${d}`, onclick: e => { if (!e.target.closest("a")) flipRow(); } }, turn, h("span.q", {}, parts(n.in)), h("span.cover", {}, n.n || n.own.length ? bricks(n.c, n.at) : KINDS.map(() => h("span")), h("small", {}, n.n ? share(n.n - (n.c.none || 0), n.n) : ""), h("b", {}, num(n.n))));
       const flipRow = () => { if (!kid.firstChild) kid.append(...rows(n, d + 1)); kid.hidden = !kid.hidden; turn.setAttribute("aria-expanded", String(!kid.hidden)); mark.textContent = kid.hidden ? "›" : "⌄"; };
       out.push(btn, kid);
-      if (all) flipRow();
+      if (all || n.way) flipRow();
     });
     node.own.forEach(f => out.push(h("div.row" + (f.ghost ? ".ghost" : ""), { style: `--d:${d}` }, f.ghost ? h("span.p", {}, h("i"), ghostLink(f.path, f.path.split("/").pop())) : h("a.p", { href: fileLink(f.path) }, h("i"), h("span.nm", {}, gaps(f.path.split("/").pop()))), h("span.q", {}, f.ghost && h("span", {}, f.ghost), has(f, "cut") && f.cut.map(([i]) => h("a.lnk.gone", { href: link("pattern", P[i].name, f.path), title: reason(f, "cut") }, kind("cut"), P[i].name)), [...f.judged].sort((a, b) => !!P[a[0]].system - !!P[b[0]].system).map(j => named(P[j[0]].name, undefined, f.path))), h("span.cover", {}, KINDS.map(k => h("span.spot", {}, !NAMED.includes(k) && has(f, k) ? h("span.brick." + k, { title: reason(f, k) }, kind(COVER[k][1])) : ""))))));
+    hid.filter(([name]) => !name.endsWith("/")).forEach(one => out.push(hiddenRow(one, d)));
     return out;
   };
   box.append(heads(), ...rows(root, 0));
   return box;
 }
 
+/* the folders and files nobody reads, each with its reason; they stand in the tree only when the chip Ignored asks */
+const IGNORED = "/ignored";
+
 /* the whole project by folders: what the patterns cover, what is broken, what is let go */
 function projectView(arg = "") {
   const bare = arg === BARE, dressed = arg === COVERED; if (bare || dressed) arg = "";
   const box = h("div"), out = h("div"), note = h("p.muted", { style: "margin-bottom:8px;font-size:14px", "aria-live": "polite" });
   const text = h("input", { type: "search", placeholder: "Part of a path", "aria-label": "Part of a path", value: arg || "" });
-  const pick = h("select", { "aria-label": "Pattern" }, h("option", { value: "" }, "Every pattern"), h("option", { value: "+", selected: dressed }, "Covered"), KINDS.map(k => total[k] ? h("option", { value: "/" + k, selected: k === "none" && bare }, COVER[k][0]) : ""), P.filter(p => p.at.length).map(p => h("option", { value: p.name }, `${p.name} (${num(p.at.length)})`)));
+  const pick = h("select", { "aria-label": "Pattern" }, h("option", { value: "" }, "Every pattern"), h("option", { value: "+", selected: dressed }, "Covered"), KINDS.map(k => total[k] ? h("option", { value: "/" + k, selected: k === "none" && bare }, COVER[k][0]) : ""), D.ignored.length ? h("option", { value: IGNORED }, "Ignored") : "", P.filter(p => p.at.length).map(p => h("option", { value: p.name }, `${p.name} (${num(p.at.length)})`)));
   const shown = KINDS.filter(k => total[k]), keys = shown.map(k => h("button.btn", { type: "button", "aria-pressed": "false", onclick: () => { pick.value = pick.value === "/" + k ? "" : "/" + k; run(); } }, h("span.brick." + k, {}, kind(COVER[k][1])), COVER[k][0], h("b", {}, num(total[k])), ["design", "pattern", "draft", "system", "none"].includes(k) && h("small", {}, share(total[k], D.files.length))));
+  const unread = D.ignored.length ? h("button.btn", { type: "button", "aria-pressed": "false", title: "What the check and the analyzer do not read", onclick: () => { pick.value = pick.value === IGNORED ? "" : IGNORED; run(); } }, h("span.brick.ignored", {}, kind("ignored")), "Ignored", h("b", {}, num(D.ignored.length))) : "";
   /* shows everything again; it stands here only while something is chosen */
   const reset = h("button.btn.reset", { type: "button", title: "Show every file again", hidden: true, onclick: () => {
     text.value = pick.value = ""; if (location.hash.startsWith("#/files")) history.replaceState(null, "", "#/"); run(); text.focus({ preventScroll: true }); } }, kind("reset"), "Reset");
   const run = () => {
     reset.hidden = !text.value && !pick.value;
     keys.forEach((b, i) => b.setAttribute("aria-pressed", String(pick.value === "/" + shown[i])));
-    const q = text.value.trim().toLowerCase(), list = (pick.value === "+" ? D.files.filter(f => !has(f, "none")) : pick.value[0] === "/" ? ALL.filter(f => has(f, pick.value.slice(1))) : pick.value ? byName[pick.value].at.map(a => a[0]) : ALL).filter(f => f.path.toLowerCase().includes(q));
+    if (unread) unread.setAttribute("aria-pressed", String(pick.value === IGNORED));
+    const q = text.value.trim().toLowerCase();
+    if (pick.value === IGNORED) {
+      const fits = path => path.toLowerCase().includes(q), found = D.ignored.filter(([path]) => fits(path)), own = new Set(D.ignored.map(([path]) => path)), files = D.files.filter(f => fits(f.path) && !own.has(f.path + "/")); // git lists a repository inside as one file
+      note.textContent = `${num(found.length)} ignored, ${many(files.length, "file")} read`;
+      return out.replaceChildren(fileTree(files, !!q, found));
+    }
+    const list = (pick.value === "+" ? D.files.filter(f => !has(f, "none")) : pick.value[0] === "/" ? ALL.filter(f => has(f, pick.value.slice(1))) : pick.value ? byName[pick.value].at.map(a => a[0]) : ALL).filter(f => f.path.toLowerCase().includes(q));
     const gone = list.filter(f => f.ghost).length;
     note.textContent = list.length ? many(list.length - gone, "file") + (gone ? `, ${num(gone)} more not there` : "") : "No file has this in its path.";
     out.replaceChildren(list.length ? fileTree(list, !!(q || pick.value)) : "");
   };
   text.addEventListener("input", run); pick.addEventListener("input", run); run();
-  box.append(h("div.keys", {}, keys), h("div.filter", {}, text, pick, reset), note, out);
+  box.append(h("div.keys", {}, keys, unread), h("div.filter", {}, text, pick, reset), note, out);
   return box;
 }
 function viewValidators() {

@@ -6,6 +6,8 @@ A change that finds less is named first.
 
 - The analyzer reads the same files as `check`: what git shows, without the paths of `ignore` in `.lekalo14/project.yaml`.
   Before, it walked whole folders, so copies hidden from git, such as `.claude/worktrees/`, came into the logic and the score.
+- The map shows what is not read: the chip `Ignored` on the page of the project puts every hidden folder into
+  the tree of the project, in pink and with its reason, a rule of `ignore`, a line of a git ignore file or a git repository of its own.
 
 ## 1.5.6
 

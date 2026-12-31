@@ -214,3 +214,24 @@ def test_what_init_guessed_is_a_draft_on_the_page(tmp_path):
     guessed = [one for one in data["patterns"] if not one["system"]]
     assert guessed and {one["description"] for one in guessed} == {"TODO"}
     assert 'const isDraft = p => !p.system && p.description.trim() === "TODO";' in text
+
+
+def test_the_page_names_what_is_not_read_and_why(shop):
+    """A rule, a line of .gitignore and a repository inside; a folder with one read file is not hidden whole."""
+    (shop / ".lekalo14/project.yaml").write_text(
+        'format: 1\nignore:\n  - files: "legacy/**"\n    description: nobody runs it\n'
+        '  - files: "shop/old/*.txt"\n    description: notes\n')
+    (shop / ".gitignore").write_text("# tools\n.venv/\n__pycache__/\n")
+    for name in ("legacy/a/one.py", "legacy/two.py", "shop/old/note.txt", "lib/.venv/deep/x.py", "shop/__pycache__/x.pyc"):
+        (shop / name).parent.mkdir(parents=True, exist_ok=True)
+        (shop / name).write_text("x = 1\n")
+    subprocess.run(["git", "init", "-q", str(shop / "vendored")], check=True)
+    (shop / "vendored/x.py").write_text("x = 1\n")
+    data = page(shop)[1]
+    assert data["ignored"] == [
+        ["legacy/", "nobody runs it"],
+        ["lib/.venv/", ".venv/ in .gitignore:2"],
+        ["shop/old/note.txt", "notes"],
+        ["vendored/", "a git repository of its own"],
+    ]
+    assert not [one for one in data["files"] if "legacy" in str(one)]
